@@ -43,7 +43,6 @@ import {
 import {
   X,
   ArrowRight,
-  ShieldCheck,
   KeyRound,
   UserPlus,
   LogIn,
@@ -57,7 +56,9 @@ import {
   MapPin,
   AlertTriangle,
   MessageCircle,
+  Lock,
 } from 'lucide-react';
+import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
 
 interface ClientLoginModalProps {
   isOpen: boolean;
@@ -766,39 +767,67 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white dark:bg-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border border-amber-300/70 dark:border-slate-700 overflow-hidden max-h-[94vh] flex flex-col">
-        {/* Mobile bottom-sheet drag indicator */}
-        <div className="w-10 h-1 bg-slate-600/40 rounded-full mx-auto mt-2 sm:hidden" />
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-slate-900 w-full sm:max-w-[480px] rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden max-h-[94vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Executive Dark-Navy Header */}
+        <div className="bg-gradient-to-br from-[#07142B] via-[#0B1E3D] to-[#102952] text-white px-5 pt-3 pb-4 border-b border-amber-400/25 shrink-0">
+          {/* Mobile bottom-sheet drag indicator */}
+          <div className="w-10 h-1 bg-white/25 rounded-full mx-auto mb-3 sm:hidden" />
 
-        {/* Header */}
-        <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FEF3C7] to-[#FDE68A] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white px-5 py-4 border-b border-amber-300 dark:border-amber-400/30 flex items-center justify-between shrink-0">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
-              Udaan Finance Mobile App
-            </span>
-            <h3 className="text-lg font-extrabold text-slate-950 dark:text-white tracking-tight">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <UdaanBlueLogo compact tagline="Client Advisory & Loan Portal" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-300 hover:text-white rounded-xl bg-white/10 hover:bg-white/15 transition-colors shrink-0"
+              aria-label="Close authentication modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                {mode === 'register'
+                  ? regOtpStep
+                    ? 'Verify Your Identity'
+                    : 'Create Your Account'
+                  : otpStep
+                  ? 'Enter Verification Code'
+                  : 'Client Sign In'}
+              </h3>
+              <span className="text-[11px] font-medium text-amber-300/90 whitespace-nowrap shrink-0 tabular-nums">
+                {mode === 'register'
+                  ? regOtpStep
+                    ? 'Step 2 of 2'
+                    : 'Step 1 of 2'
+                  : otpStep
+                  ? 'Step 2 of 2'
+                  : 'OTP Access'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
               {mode === 'register'
                 ? regOtpStep
-                  ? regSentChannel === 'whatsapp'
-                    ? 'Verify WhatsApp OTP to Signup'
-                    : 'Verify Email OTP to Signup'
-                  : 'Register & Save Account'
-                : 'Returning Client OTP Login'}
-            </h3>
+                  ? 'Confirm the 6-digit security passcode to activate your client profile.'
+                  : 'Set up your verified borrower profile for instant multi-lender loan eligibility.'
+                : otpStep
+                ? 'Confirm the one-time passcode to unlock your saved applications and documents.'
+                : 'Sign in with your registered email or mobile number to access your account.'}
+            </p>
           </div>
-          <button
-            onClick={onClose}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white rounded-lg hover:bg-amber-200/60 dark:hover:bg-slate-800 transition-colors"
-            aria-label="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
 
-        {/* Mode Switcher Tabs */}
+        {/* Segmented Control: Create Account | Sign In */}
         <div className="px-5 pt-4 shrink-0">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-amber-50/70 dark:bg-slate-800 rounded-xl border border-amber-200 dark:border-slate-700">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
             <button
               type="button"
               onClick={() => {
@@ -807,14 +836,14 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                 setDuplicateAccountHint(null);
                 setNotFoundSwitchHint(false);
               }}
-              className={`min-h-[42px] py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`min-h-[42px] py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                 mode === 'register'
-                  ? 'bg-amber-400 text-slate-950 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>New Client Register</span>
+              <UserPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>Create Account</span>
             </button>
             <button
               type="button"
@@ -824,14 +853,14 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                 setDuplicateAccountHint(null);
                 setNotFoundSwitchHint(false);
               }}
-              className={`min-h-[42px] py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`min-h-[42px] py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                 mode === 'login'
-                  ? 'bg-amber-400 text-slate-950 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Login (Email / Mobile)</span>
+              <LogIn className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>Sign In</span>
             </button>
           </div>
         </div>
@@ -839,92 +868,110 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
         {/* Scrollable Content */}
         <div className="p-5 space-y-5 overflow-y-auto flex-1">
           {sessionNotice && (
-            <div className="p-3 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/60 rounded-xl text-[11px] text-amber-950 dark:text-amber-200 font-medium leading-relaxed flex items-start gap-2">
+            <div className="p-3 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-xl text-xs text-amber-950 dark:text-amber-200 leading-relaxed flex items-start gap-2.5">
               <Clock className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
               <span>{sessionNotice}</span>
             </div>
           )}
+
           {mode === 'register' ? (
             !regOtpStep ? (
-              <form onSubmit={handleRequestRegisterOtp} className="space-y-3.5 text-xs">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">First Name</label>
-                    <input
-                      type="text"
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      placeholder="e.g. Rahul"
-                      className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">Last Name</label>
-                    <input
-                      type="text"
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      placeholder="e.g. Sharma"
-                      className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Email ID (6-Digit OTP Verification)
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="rahul.sharma@gmail.com"
-                      className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">Phone Number</label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 font-mono font-bold text-xs">
-                      +91
+              <form onSubmit={handleRequestRegisterOtp} className="space-y-4 text-xs">
+                {/* Section 1: Personal & Contact */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      01. Personal &amp; Contact Details
                     </span>
-                    <input
-                      type="tel"
-                      maxLength={10}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                      placeholder="10-digit mobile number"
-                      className="w-full min-h-[44px] pl-11 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      required
-                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                        First Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                        placeholder="Rahul"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                        Last Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                        placeholder="Sharma"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                      Email Address <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="name@example.com"
+                        className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                      Mobile Number <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 font-mono font-semibold text-xs tabular-nums">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                        placeholder="10-digit mobile number"
+                        className="w-full min-h-[44px] pl-12 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-semibold tabular-nums text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
+                        required
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* PIN Code -> Auto-Resolved State, City & Area Verification */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                {/* Section 2: Address Verification (PIN Code) */}
+                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 text-[11px]">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>Location Verification (PIN Code &amp; City) *</span>
+                      <span>02. Residential Location</span>
                     </span>
                     {regPincodeData?.valid && doesCityMatchPincode(city, regPincodeData).matched && (
-                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                        Verified ✓
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Verified</span>
                       </span>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                        PIN Code (6 Digits) *
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                        PIN Code (6 Digits) <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
@@ -934,14 +981,14 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                         onChange={(e) =>
                           setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))
                         }
-                        placeholder="e.g. 302017"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        placeholder="302017"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-semibold tabular-nums text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
                         required
                       />
                     </div>
                     <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                        City / District *
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                        City / District <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
@@ -950,49 +997,49 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                           setRegCityTouched(true);
                           setCity(e.target.value);
                         }}
-                        placeholder="e.g. Jaipur / Pune"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        placeholder="Jaipur"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
                         required
                       />
                     </div>
                   </div>
 
                   {regPincodeLoading && (
-                    <div className="text-[11px] text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1.5">
+                    <div className="text-[11px] text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1.5">
                       <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>Verifying PIN code with India Post...</span>
+                      <span>Verifying PIN code with India Post directory...</span>
                     </div>
                   )}
 
                   {regPincodeError && !regPincodeLoading && (
-                    <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-[11px] font-semibold flex items-start gap-1.5">
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-[11px] font-medium flex items-start gap-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>{regPincodeError}</span>
                     </div>
                   )}
 
                   {regPincodeData?.valid && !regPincodeLoading && (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                          <label className="text-slate-600 dark:text-slate-400 font-medium block mb-1">
                             State (Auto-Detected)
                           </label>
                           <input
                             type="text"
                             value={regState}
                             readOnly
-                            className="w-full min-h-[42px] px-3 py-2 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 rounded-xl font-semibold text-xs text-emerald-950 dark:text-emerald-200 cursor-default"
+                            className="w-full min-h-[42px] px-3 py-2 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl font-semibold text-xs text-emerald-950 dark:text-emerald-200 cursor-default"
                           />
                         </div>
                         <div>
-                          <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                            Area / Locality *
+                          <label className="text-slate-600 dark:text-slate-400 font-medium block mb-1">
+                            Area / Locality <span className="text-rose-500">*</span>
                           </label>
                           <select
                             value={regArea}
                             onChange={(e) => setRegArea(e.target.value)}
-                            className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-xs text-slate-900 dark:text-white"
+                            className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
                           >
                             {(regPincodeData.areas && regPincodeData.areas.length > 0
                               ? regPincodeData.areas
@@ -1012,9 +1059,9 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                       </div>
 
                       {!doesCityMatchPincode(city, regPincodeData).matched ? (
-                        <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
                           <span>
-                            City doesn&apos;t match PIN {pincode} ({regPincodeData.city}, {regPincodeData.state}).
+                            Entered city does not match PIN {pincode} ({regPincodeData.city}, {regPincodeData.state}).
                           </span>
                           {regPincodeData.city && (
                             <button
@@ -1024,16 +1071,16 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                                 setRegCityTouched(false);
                                 setErrorMsg(null);
                               }}
-                              className="px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px]"
+                              className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] whitespace-nowrap"
                             >
-                              Use {regPincodeData.city} ✓
+                              Use {regPincodeData.city}
                             </button>
                           )}
                         </div>
                       ) : (
-                        <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                        <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>
+                          <span className="truncate">
                             {regArea}, {city}, {regState} - {pincode}
                           </span>
                         </div>
@@ -1042,58 +1089,72 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                   )}
                 </div>
 
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">Employment Type</label>
-                  <div className="relative">
-                    <Briefcase className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <select
-                      value={employmentType}
-                      onChange={(e) => setEmploymentType(e.target.value as EmploymentOption)}
-                      className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    >
-                      <option value="Salaried">Salaried Employee</option>
-                      <option value="Self Employed Professional">Self Employed Professional</option>
-                      <option value="Business Owner / MSME">Business Owner / MSME</option>
-                    </select>
-                  </div>
-                </div>
+                {/* Section 3: Employment & Income */}
+                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                    03. Income &amp; Eligibility Profile
+                  </span>
 
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Monthly In-Hand Salary / Net Income (₹)
-                  </label>
-                  <div className="relative">
-                    <IndianRupee className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                        Employment Type
+                      </label>
+                      <div className="relative">
+                        <Briefcase className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          value={employmentType}
+                          onChange={(e) => setEmploymentType(e.target.value as EmploymentOption)}
+                          className="w-full min-h-[44px] pl-10 pr-3 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                        >
+                          <option value="Salaried">Salaried Employee</option>
+                          <option value="Self Employed Professional">Self Employed</option>
+                          <option value="Business Owner / MSME">Business / MSME</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
+                        Monthly Net Income (₹)
+                      </label>
+                      <div className="relative">
+                        <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="number"
+                          min={5000}
+                          step={1000}
+                          value={monthlySalary}
+                          onChange={(e) => setMonthlySalary(e.target.value)}
+                          placeholder="45000"
+                          className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-semibold tabular-nums text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-slate-600 dark:text-slate-400 font-medium block mb-1.5">
+                      Partner / Referral Code <span className="text-slate-400 font-normal">(Optional)</span>
+                    </label>
                     <input
-                      type="number"
-                      min={5000}
-                      step={1000}
-                      value={monthlySalary}
-                      onChange={(e) => setMonthlySalary(e.target.value)}
-                      placeholder="45000"
-                      className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      required
+                      type="text"
+                      maxLength={40}
+                      value={referredByCode}
+                      onChange={(e) => setReferredByCode(e.target.value.toUpperCase())}
+                      placeholder="UF-RAH42"
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50/70 dark:bg-slate-800/50 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Referral Code (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={referredByCode}
-                    onChange={(e) => setReferredByCode(e.target.value.toUpperCase())}
-                    placeholder="e.g. UF-RAH42"
-                    className="w-full min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
-
                 {errorMsg && (
-                  <div className="p-2.5 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 border border-amber-300 dark:border-amber-700 rounded-lg text-xs font-medium space-y-2">
-                    <p>{errorMsg}</p>
+                  <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium space-y-2.5">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                      <p>{errorMsg}</p>
+                    </div>
                     {duplicateAccountHint && (
                       <button
                         type="button"
@@ -1105,138 +1166,135 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                           setDuplicateAccountHint(null);
                           void requestLoginOtp(targetIdentifier);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-bold text-[11px] inline-flex items-center gap-1"
+                        className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5"
                       >
-                        <span>Login Now with OTP</span>
-                        <ArrowRight className="w-3 h-3" />
+                        <span>Sign In with OTP Instead</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
                 )}
 
-                {/* OTP Delivery Channel Switcher (WhatsApp Fast2SMS Zero-DLT vs Email OTP) */}
-                <div className="p-2.5 bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
-                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>OTP Verification Channel</span>
+                {/* Verification Channel Selector (clean single-purpose UI, zero technical clutter) */}
+                {whatsappReady ? (
+                  <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                      Verification Method
                     </span>
-                    {whatsappReady ? (
-                      <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">
-                        WhatsApp Ready ✓
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300">
-                        Email Active
-                      </span>
-                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOtpChannel('whatsapp')}
+                        className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
+                          otpChannel === 'whatsapp'
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
+                        }`}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp OTP</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOtpChannel('email')}
+                        className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
+                          otpChannel === 'email'
+                            ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 border-slate-900 dark:border-amber-400 shadow-xs'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-slate-400'
+                        }`}
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Email OTP</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {otpChannel === 'whatsapp'
+                        ? `A 6-digit verification code will be sent via WhatsApp to +91 ${phone || 'your mobile'}.`
+                        : 'A 6-digit verification code will be sent to your email address.'}
+                    </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!whatsappReady}
-                      onClick={() => setOtpChannel('whatsapp')}
-                      className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all ${
-                        otpChannel === 'whatsapp' && whatsappReady
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                          : whatsappReady
-                          ? 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-emerald-300 dark:border-emerald-700'
-                          : 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 cursor-not-allowed'
-                      }`}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>WhatsApp OTP</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOtpChannel('email')}
-                      className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all ${
-                        otpChannel === 'email' || !whatsappReady
-                          ? 'bg-amber-400 text-slate-950 border-amber-500 shadow-xs'
-                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-                      }`}
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>Email OTP</span>
-                    </button>
+                ) : (
+                  <div className="pt-2 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <Mail className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>A 6-digit security passcode will be sent to verify your email address.</span>
                   </div>
-                  <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {otpChannel === 'whatsapp' && whatsappReady
-                      ? `Instant 6-digit OTP aapke WhatsApp (+91 ${phone || 'mobile'}) par aayega (Zero DLT).`
-                      : whatsappReady
-                      ? '6-digit verification OTP aapki Email ID par bheja jayega.'
-                      : 'Email OTP active hai. Fast2SMS WhatsApp keys server par add karte hi WhatsApp OTP apne aap chalu ho jayega.'}
-                  </p>
-                </div>
+                )}
 
                 <button
                   type="submit"
                   disabled={regOtpBusy}
-                  className="w-full min-h-[48px] py-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
+                  className="w-full min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
                 >
                   <span>
                     {regOtpBusy
-                      ? 'Sending OTP...'
+                      ? 'Sending Verification Code...'
                       : otpChannel === 'whatsapp' && whatsappReady
-                      ? 'Send OTP on WhatsApp'
-                      : 'Send OTP to Email & Verify'}
+                      ? 'Continue via WhatsApp OTP'
+                      : 'Continue & Verify Email'}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
             ) : (
-              /* Registration Step 2: Mandatory WhatsApp / Email OTP Gate */
+              /* Registration Step 2: Verification Gate */
               <form onSubmit={handleVerifyRegisterOtp} className="space-y-4 text-xs">
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-slate-900 dark:text-white text-xs">
+                <div className="pb-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <strong className="text-slate-900 dark:text-white text-sm block truncate">
                       {firstName.trim()} {lastName.trim()}
                     </strong>
-                    <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-300 font-bold text-[10px] uppercase">
-                      {regSentChannel === 'whatsapp' ? 'WhatsApp OTP' : 'Email OTP'}
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate block">
+                      {email.trim().toLowerCase()} · +91 {phone}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono truncate">
-                    {email.trim().toLowerCase()} · +91 {phone}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegOtpStep(false);
+                      setErrorMsg(null);
+                    }}
+                    className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Edit Details
+                  </button>
                 </div>
 
-                <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-slate-700 dark:text-slate-300 space-y-1.5">
-                  <span className="text-slate-700 dark:text-slate-300 block text-[11px] font-semibold">
-                    {regOtpDeliveryMsg ||
-                      (regSentChannel === 'whatsapp'
-                        ? `6-digit OTP sent on WhatsApp to +91 ${phone}`
-                        : `6-digit OTP sent to ${email.trim().toLowerCase()}`)}
-                  </span>
-                  <span className="font-bold text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl text-slate-700 dark:text-slate-200 space-y-1">
+                  <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>
                       {regSentChannel === 'whatsapp'
-                        ? 'Check your WhatsApp messages for the 6-digit verification code (valid 5 mins).'
-                        : regLiveDispatched
-                        ? '6-digit OTP sent to your email inbox (check Inbox or Spam, valid 5 mins).'
-                        : '6-digit OTP sent to your registered email (check Inbox or Spam, valid 5 mins).'}
+                        ? 'Passcode dispatched to WhatsApp'
+                        : 'Passcode dispatched to your email'}
                     </span>
+                  </div>
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
+                    {regOtpDeliveryMsg ||
+                      (regSentChannel === 'whatsapp'
+                        ? `Enter the 6-digit code sent to +91 ${phone} (valid for 5 minutes).`
+                        : regLiveDispatched
+                        ? `Enter the 6-digit code sent to ${email.trim().toLowerCase()} (valid for 5 minutes).`
+                        : `Enter the 6-digit code sent to ${email.trim().toLowerCase()} (check Inbox or Spam).`)}
                   </span>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-slate-700 dark:text-slate-300 font-semibold">
-                      {regSentChannel === 'whatsapp' ? 'Enter 6-Digit WhatsApp OTP' : 'Enter 6-Digit Email OTP'}
+                      6-Digit Passcode
                     </label>
                     <button
                       type="button"
                       disabled={regOtpBusy || regResendSeconds > 0}
                       onClick={() => void sendRegistrationOtp()}
-                      className="text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1"
+                      className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 tabular-nums"
                     >
                       <RefreshCw className="w-3 h-3" />
-                      <span>{regResendSeconds > 0 ? `Resend in ${regResendSeconds}s` : 'Resend OTP'}</span>
+                      <span>{regResendSeconds > 0 ? `Resend in ${regResendSeconds}s` : 'Resend Code'}</span>
                     </button>
                   </div>
                   <div className="relative">
-                    <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       inputMode="numeric"
@@ -1244,36 +1302,36 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                       value={regOtp}
                       onChange={(e) => setRegOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="••••••"
-                      className="w-full min-h-[46px] pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-black text-center text-lg tracking-[0.35em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="w-full min-h-[48px] pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold tabular-nums text-center text-lg tracking-[0.4em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
                       required
                     />
                   </div>
                 </div>
 
                 {errorMsg && (
-                  <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-lg text-xs">
+                  <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium">
                     {errorMsg}
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex items-center gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => {
                       setRegOtpStep(false);
                       setErrorMsg(null);
                     }}
-                    className="px-3 py-2.5 min-h-[44px] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold text-xs inline-flex items-center gap-1"
+                    className="px-3.5 py-2.5 min-h-[48px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-xs inline-flex items-center gap-1.5"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Edit Details</span>
+                    <span>Back</span>
                   </button>
                   <button
                     type="submit"
                     disabled={regOtpBusy}
-                    className="flex-1 min-h-[48px] py-3 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 disabled:opacity-60 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm border border-amber-400"
+                    className="flex-1 min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
                   >
-                    <span>{regOtpBusy ? 'Verifying...' : 'Verify OTP & Create Account'}</span>
+                    <span>{regOtpBusy ? 'Verifying...' : 'Verify & Create Account'}</span>
                     <CheckCircle2 className="w-4 h-4" />
                   </button>
                 </div>
@@ -1283,56 +1341,64 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
             <form onSubmit={handleSendOtp} className="space-y-4 text-xs">
               <div>
                 <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                  Registered Email ID or 10-Digit Mobile Number
+                  Registered Email Address or Mobile Number
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={loginIdentifier}
                     onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="rahul.sharma@gmail.com or 9876543210"
-                    className="w-full min-h-[44px] pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    placeholder="name@example.com or 9876543210"
+                    className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
                     required
                   />
                 </div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-                  Aapka account aur loan data saved hai — bina dubara register kiye WhatsApp ya Email OTP se login karein.
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 block leading-relaxed">
+                  Your account profile and loan records are securely saved. Sign in with a one-time passcode to continue.
                 </span>
               </div>
 
               {whatsappReady && (
-                <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setOtpChannel('whatsapp')}
-                    className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      otpChannel === 'whatsapp'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp OTP</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOtpChannel('email')}
-                    className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      otpChannel === 'email'
-                        ? 'bg-amber-400 text-slate-950 shadow-xs'
-                        : 'text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Email OTP</span>
-                  </button>
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                    Receive Passcode Via
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOtpChannel('whatsapp')}
+                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
+                        otpChannel === 'whatsapp'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp OTP</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOtpChannel('email')}
+                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
+                        otpChannel === 'email'
+                          ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 border-slate-900 dark:border-amber-400 shadow-xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Email OTP</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
               {errorMsg && (
-                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-lg text-xs space-y-2">
-                  <p>{errorMsg}</p>
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-xl text-xs space-y-2.5 font-medium">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    <p>{errorMsg}</p>
+                  </div>
                   {notFoundSwitchHint && (
                     <button
                       type="button"
@@ -1344,10 +1410,10 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                         setErrorMsg(null);
                         setNotFoundSwitchHint(false);
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-bold text-[11px] inline-flex items-center gap-1"
+                      className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5"
                     >
                       <span>Create New Account</span>
-                      <ArrowRight className="w-3 h-3" />
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -1356,55 +1422,58 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
               <button
                 type="submit"
                 disabled={otpBusy}
-                className="w-full min-h-[48px] py-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
+                className="w-full min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
               >
                 <span>
                   {otpBusy
-                    ? 'Sending OTP...'
+                    ? 'Sending Passcode...'
                     : otpChannel === 'whatsapp' && whatsappReady
-                    ? 'Get OTP on WhatsApp'
-                    : 'Get Login OTP'}
+                    ? 'Continue via WhatsApp OTP'
+                    : 'Send One-Time Passcode'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4 text-xs">
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-slate-700 dark:text-slate-300 space-y-1.5">
-                <span className="text-slate-600 dark:text-slate-400 block text-[11px] font-semibold">
+              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl text-slate-700 dark:text-slate-200 space-y-1">
+                <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    {loginSentChannel === 'whatsapp'
+                      ? 'Passcode delivered on WhatsApp'
+                      : 'Passcode sent to your email'}
+                  </span>
+                </div>
+                <span className="text-slate-600 dark:text-slate-300 block text-[11px] leading-relaxed">
                   {loginViaMobileHint
-                    ? `6-digit OTP sent to email linked with +91 ${loginViaMobileHint}: ${otpDeliveryMsg || resolvedLoginEmail}`
+                    ? `Sent to the email linked with +91 ${loginViaMobileHint}: ${otpDeliveryMsg || resolvedLoginEmail} (valid for 5 minutes).`
                     : otpDeliveryMsg ||
                       (loginSentChannel === 'whatsapp'
-                        ? `6-digit OTP sent on WhatsApp to +91 ${resolvedLoginMobile}`
-                        : `6-digit OTP sent to ${resolvedLoginEmail || loginIdentifier}`)}
-                </span>
-                <span className="font-bold text-emerald-700 dark:text-emerald-300 text-xs block">
-                  {loginSentChannel === 'whatsapp'
-                    ? 'OTP delivered to your WhatsApp (valid 5 mins).'
-                    : otpLiveDispatched
-                    ? 'OTP delivered to your registered email inbox (check Inbox/Spam, valid 5 mins).'
-                    : 'OTP sent to your registered email inbox (check Inbox/Spam, valid 5 mins).'}
+                        ? `Enter the 6-digit code sent to +91 ${resolvedLoginMobile} (valid for 5 minutes).`
+                        : otpLiveDispatched
+                        ? `Enter the 6-digit code sent to ${resolvedLoginEmail || loginIdentifier} (valid for 5 minutes).`
+                        : `Enter the 6-digit code sent to ${resolvedLoginEmail || loginIdentifier} (check Inbox or Spam).`)}
                 </span>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-slate-700 dark:text-slate-300 font-semibold">
-                    {loginSentChannel === 'whatsapp' ? 'Enter 6-Digit WhatsApp OTP' : 'Enter 6-Digit Email OTP'}
+                    {loginSentChannel === 'whatsapp' ? '6-Digit WhatsApp Passcode' : '6-Digit Email Passcode'}
                   </label>
                   <button
                     type="button"
                     disabled={otpBusy || resendSeconds > 0}
                     onClick={() => void requestLoginOtp()}
-                    className="text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1"
+                    className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 tabular-nums"
                   >
                     <RefreshCw className="w-3 h-3" />
-                    <span>{resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend OTP'}</span>
+                    <span>{resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend Code'}</span>
                   </button>
                 </div>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1412,35 +1481,36 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="••••••"
-                    className="w-full min-h-[46px] pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-black text-center text-lg tracking-[0.35em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full min-h-[48px] pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold tabular-nums text-center text-lg tracking-[0.4em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
                     required
                   />
                 </div>
               </div>
 
               {errorMsg && (
-                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-lg text-xs">
+                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium">
                   {errorMsg}
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setOtpStep(false);
                     setErrorMsg(null);
                   }}
-                  className="px-3 py-2.5 min-h-[44px] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold text-xs"
+                  className="px-3.5 py-2.5 min-h-[48px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  Change Email / Mobile
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
                 </button>
                 <button
                   type="submit"
                   disabled={otpBusy}
-                  className="flex-1 min-h-[48px] py-3 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 disabled:opacity-60 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm border border-amber-400"
+                  className="flex-1 min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
                 >
-                  <span>{otpBusy ? 'Verifying...' : 'Verify & Open App'}</span>
+                  <span>{otpBusy ? 'Verifying...' : 'Verify & Sign In'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -1448,27 +1518,29 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
           )}
 
           {onTrackStatusWithoutLogin && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onTrackStatusWithoutLogin();
-              }}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-300 font-bold text-xs flex items-center justify-between gap-2 transition-colors"
-            >
-              <span>Only checking loan status? Track File ID without login</span>
-              <ArrowRight className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
-            </button>
+            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onTrackStatusWithoutLogin();
+                }}
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <span>Only checking loan status? Track by File ID</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           )}
         </div>
 
-        {/* Security & Session Policy Footer */}
-        <div className="bg-slate-50 dark:bg-slate-950 p-3 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5 shrink-0">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        {/* Security & Encryption Footer */}
+        <div className="bg-slate-50 dark:bg-slate-950 px-5 py-3 border-t border-slate-200/80 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2 shrink-0">
+          <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>
             {isStandaloneAppContext()
-              ? 'Installed App · Stays logged in until Sign Out · 256-Bit SSL'
-              : 'Browser: Re-login every 4 hrs · Installed App stays logged in'}
+              ? 'Installed App · Persistent Session · 256-Bit TLS Encrypted'
+              : '256-Bit TLS Encrypted · RBI-Aligned Data Privacy'}
           </span>
         </div>
       </div>

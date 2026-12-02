@@ -124,7 +124,7 @@ export default function App() {
         setActiveCustomerTab((prev) => (prev === 'app' ? 'home' : prev));
         setClientAuthMode('login');
         setClientSessionNotice(
-          'Browser session 4 ghante baad expire ho gayi hai. Aapka account aur loan data safely saved hai — aage badhne ke liye Email/Mobile OTP se dubara login karein (Installed App me bina Sign Out ke login rehta hai).'
+          'For your security, browser sessions expire after 4 hours. Your profile and loan records are safely saved — verify via OTP to continue.'
         );
         if (currentView === 'customer') {
           setIsClientLoginOpen(true);
