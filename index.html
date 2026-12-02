@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Udaan Loan" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>Udaan Finance Private Limited | Mobile Loan App & Agency Portal</title>
+    <meta name="description" content="Udaan Finance Private Limited — Mobile-first loan app partnered with Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit & TVS Credit. Prime & 500+ CIBIL loans." />
+    <meta property="og:title" content="Udaan Finance Private Limited | Mobile Loan App & Agency Portal" />
+    <meta property="og:description" content="Register on mobile, check eligibility across 8 RBI-regulated banks & NBFCs, and track real-time approvals from 500+ CIBIL onwards." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        window.__udaanDeferredPrompt = null;
+        window.__udaanAppInstalled = false;
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          window.__udaanDeferredPrompt = e;
+          window.dispatchEvent(new CustomEvent('udaan_beforeinstallprompt_captured'));
+        });
+        window.addEventListener('appinstalled', function () {
+          window.__udaanDeferredPrompt = null;
+          window.__udaanAppInstalled = true;
+          window.dispatchEvent(new CustomEvent('udaan_appinstalled_captured'));
+        });
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased selection:bg-amber-400 selection:text-slate-950 transition-colors duration-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

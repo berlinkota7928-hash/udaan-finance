@@ -1,0 +1,2376 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  LoanType,
+  LendingPartnerName,
+  LoanApplication,
+  RegisteredClient,
+  DocumentItem,
+} from '../../types/loan';
+import {
+  addApplication,
+  getApplications,
+  setActiveCustomerId,
+  getWebsiteConfig,
+  getAppConfig,
+  addClientNotification,
+  buildNotificationForApplication,
+  buildPremiumBankingEmailHtml,
+  formatFormalEmailText,
+  findClientByPhoneOrEmail,
+  registerClient,
+  updateRegisteredClient,
+  getRegisteredClients,
+} from '../../utils/storage';
+import {
+  deriveLoanAccountId,
+  deriveUniqueQrToken,
+  generateUniqueApplicationId,
+  generateUniqueClientId,
+} from '../../utils/hdDocumentGenerator';
+import { recordClientSecurityEvent, fetchRealGeoTelemetry } from '../../utils/fraudTelemetry';
+import { evaluateGeoFenceAccess } from '../../utils/riskScore';
+import {
+  verifyBankPennyDropApi,
+  verifySelfieKycApi,
+  emitFinTechWebhookEvent,
+  sendTransactionalEmailApi,
+  resolveBankFromIfsc,
+  isValidIndianIfsc,
+} from '../../utils/webhookClient';
+import {
+  lookupIndianPincode,
+  doesCityMatchPincode,
+  PincodeLookupResult,
+} from '../../utils/pincodeLookup';
+import { formatINR, calculateEMI } from '../../utils/formatters';
+import { LENDING_PARTNERS } from '../../data/partners';
+import { useLanguage } from '../../utils/i18n';
+import { PartnerLogo } from '../common/BankLogos';
+import {
+  X,
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  FileText,
+  ShieldCheck,
+  Lock,
+  AlertTriangle,
+  Camera,
+  Landmark,
+  CheckCircle2,
+  RefreshCw,
+  UploadCloud,
+  UserCheck,
+  Sparkles,
+  HeartPulse,
+  Home,
+  Plane,
+  GraduationCap,
+  Briefcase,
+  Wrench,
+  Sprout,
+  Car,
+  ShieldAlert,
+  PencilLine,
+  ChevronDown,
+  MapPin,
+} from 'lucide-react';
+
+interface ApplyLoanModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onApplicationCreated: (appId: string) => void;
+  defaultPartner?: LendingPartnerName | 'Best Match';
+  defaultLoanType?: LoanType;
+  defaultAmount?: number;
+  defaultTenure?: number;
+  prefillClient?: RegisteredClient | null;
+}
+
+interface AttachedFileMeta {
+  fileName: string;
+  fileSize: string;
+  attached: boolean;
+  userUploaded?: boolean;
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '1.2 MB';
+  if (bytes < 1024 * 1024) return `${Math.max(18, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const LOAN_PURPOSE_OPTIONS = [
+  {
+    value: 'Household Expenses (Ghar ke kharche)',
+    title: 'Household Expenses',
+    subtitle: 'Ghar ke kharche',
+    Icon: Home,
+  },
+  {
+    value: 'Medical Expenses (Dawai ya ilaaj)',
+    title: 'Medical Expenses',
+    subtitle: 'Dawai ya ilaaj',
+    Icon: HeartPulse,
+  },
+  {
+    value: 'Children’s Education (Bachchon ki padhai)',
+    title: 'Children’s Education',
+    subtitle: 'Bachchon ki padhai',
+    Icon: GraduationCap,
+  },
+  {
+    value: 'Small Business (Chhota business)',
+    title: 'Small Business',
+    subtitle: 'Chhota business',
+    Icon: Briefcase,
+  },
+  {
+    value: 'Home Repair (Ghar ki marammat)',
+    title: 'Home Repair',
+    subtitle: 'Ghar ki marammat',
+    Icon: Wrench,
+  },
+  {
+    value: 'Agriculture / Farming (Kheti ke liye)',
+    title: 'Agriculture / Farming',
+    subtitle: 'Kheti ke liye',
+    Icon: Sprout,
+  },
+  {
+    value: 'Vehicle Repair / Purchase (Gaadi ke liye)',
+    title: 'Vehicle Repair / Purchase',
+    subtitle: 'Gaadi ke liye',
+    Icon: Car,
+  },
+  {
+    value: 'Emergency Financial Needs (Achanak zaroorat)',
+    title: 'Emergency Financial Needs',
+    subtitle: 'Achanak zaroorat',
+    Icon: ShieldAlert,
+  },
+  {
+    value: 'Trip Loan (Yatra / Travel)',
+    title: 'Trip Loan',
+    subtitle: 'Yatra / Travel expenses',
+    Icon: Plane,
+  },
+] as const;
+
+export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
+  isOpen,
+  onClose,
+  onApplicationCreated,
+  defaultPartner = 'Best Match',
+  defaultLoanType = 'Personal Loan',
+  defaultAmount = 1000000,
+  defaultTenure = 48,
+  prefillClient = null,
+}) => {
+  const { t } = useLanguage();
+  const [step, setStep] = useState<number>(1);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Step 1: Loan Config
+  const [loanType, setLoanType] = useState<LoanType>(defaultLoanType);
+  const [amount, setAmount] = useState<number>(defaultAmount);
+  const [tenure, setTenure] = useState<number>(defaultTenure);
+  const [purpose, setPurpose] = useState<string>('');
+  const [isPurposePickerOpen, setIsPurposePickerOpen] = useState<boolean>(false);
+  const [isCustomPurposeMode, setIsCustomPurposeMode] = useState<boolean>(false);
+  const [preferredPartner, setPreferredPartner] =
+    useState<LendingPartnerName | 'Best Match'>(defaultPartner);
+
+  // Step 2: Identity & Address KYC
+  const [fullName, setFullName] = useState<string>('');
+  const [mobile, setMobile] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [city, setCity] = useState<string>('');
+  const [state, setState] = useState<string>('');
+  const [area, setArea] = useState<string>('');
+  const [pincode, setPincode] = useState<string>('');
+  const [pincodeData, setPincodeData] = useState<PincodeLookupResult | null>(null);
+  const [pincodeLoading, setPincodeLoading] = useState<boolean>(false);
+  const [pincodeError, setPincodeError] = useState<string | null>(null);
+  const [cityTouchedManually, setCityTouchedManually] = useState<boolean>(false);
+  const [panNumber, setPanNumber] = useState<string>('');
+  const [aadhaarLast4, setAadhaarLast4] = useState<string>('');
+  const [dob, setDob] = useState<string>('1992-05-15');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [residenceType, setResidenceType] = useState<
+    'Owned' | 'Rented' | 'Company Provided'
+  >('Owned');
+
+  // Step 3: Live Camera Face Selfie KYC
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraActive, setCameraActive] = useState<boolean>(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [selfiePreviewUrl, setSelfiePreviewUrl] = useState<string | null>(null);
+  const [selfieFileName, setSelfieFileName] = useState<string>('');
+  const [selfieSizeLabel, setSelfieSizeLabel] = useState<string>('');
+  const [selfieVerifyRef, setSelfieVerifyRef] = useState<string | null>(null);
+  const [selfieBusy, setSelfieBusy] = useState<boolean>(false);
+
+  // Step 4: Disbursal Bank Account (where client wants loan credited)
+  const [bankAccountNumber, setBankAccountNumber] = useState<string>('');
+  const [confirmBankAccountNumber, setConfirmBankAccountNumber] = useState<string>('');
+  const [ifscCode, setIfscCode] = useState<string>('');
+  const [bankName, setBankName] = useState<string>('HDFC Bank');
+  const [bankAccountType, setBankAccountType] = useState<
+    'Savings Account' | 'Current Account' | 'Salary Account'
+  >('Savings Account');
+  const [pennyDropVerified, setPennyDropVerified] = useState<boolean>(false);
+  const [pennyDropRef, setPennyDropRef] = useState<string | null>(null);
+  const [pennyDropBusy, setPennyDropBusy] = useState<boolean>(false);
+  const [pennyDropStatusText, setPennyDropStatusText] = useState<string | null>(null);
+
+  // Step 5: Income, Partner & Documents Upload
+  const [employmentType, setEmploymentType] = useState<
+    'Salaried' | 'Self Employed Professional' | 'Business Owner / MSME'
+  >('Salaried');
+  const [employerName, setEmployerName] = useState<string>('');
+  const [designation] = useState<string>('Senior Executive');
+  const [monthlyIncome, setMonthlyIncome] = useState<number>(65000);
+  const [existingEmis, setExistingEmis] = useState<number>(0);
+  const [cibilScore, setCibilScore] = useState<number>(740);
+  const [noSpamConsent, setNoSpamConsent] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const [docUploadNotice, setDocUploadNotice] = useState<string | null>(null);
+  const [docAttachments, setDocAttachments] = useState<Record<string, AttachedFileMeta>>({
+    pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+    aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+    income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+    bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+  });
+
+  const stopCameraStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+  };
+
+  // Cleanup camera whenever modal closes, unmounts, or user moves away from Step 3
+  useEffect(() => {
+    if (!isOpen || step !== 3) {
+      stopCameraStream();
+    }
+    return () => {
+      stopCameraStream();
+    };
+  }, [isOpen, step]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(1);
+      setValidationError(null);
+      setLoanType(defaultLoanType);
+      setAmount(defaultAmount);
+      setTenure(defaultTenure);
+      setPreferredPartner(defaultPartner);
+      setIsPurposePickerOpen(false);
+      setIsCustomPurposeMode(false);
+      setDocUploadNotice(null);
+      setDocAttachments({
+        pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+        aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+        income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+        bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+      });
+      setSelfiePreviewUrl(null);
+      setSelfieFileName('');
+      setSelfieSizeLabel('');
+      setSelfieVerifyRef(null);
+      setCameraError(null);
+      setPennyDropVerified(false);
+      setPennyDropRef(null);
+      setPennyDropStatusText(null);
+      setBankAccountNumber('');
+      setConfirmBankAccountNumber('');
+      setIfscCode('');
+      setArea('');
+      setState('');
+      setPincode('');
+      setPincodeData(null);
+      setPincodeLoading(false);
+      setPincodeError(null);
+      setCityTouchedManually(false);
+
+      if (prefillClient) {
+        setFullName(`${prefillClient.firstName} ${prefillClient.lastName}`.trim());
+        setMobile(prefillClient.phone);
+        setEmail(prefillClient.email);
+        setCity(prefillClient.city || '');
+        const pinMatch = prefillClient.adminNote?.match(/\bPIN[:\s]+([1-8][0-9]{5})\b/i);
+        if (pinMatch?.[1]) {
+          setPincode(pinMatch[1]);
+        }
+        setEmploymentType(prefillClient.employmentType);
+        setMonthlyIncome(prefillClient.monthlySalary);
+        if (prefillClient.panNumber) setPanNumber(prefillClient.panNumber);
+      } else {
+        setCity('');
+      }
+    }
+  }, [isOpen, defaultLoanType, defaultAmount, defaultTenure, defaultPartner, prefillClient]);
+
+  // Live Indian PIN Code -> State, City/District & Area Lookup
+  useEffect(() => {
+    if (!isOpen) return;
+    const cleanPin = pincode.replace(/\D/g, '').slice(0, 6);
+    if (cleanPin.length < 6) {
+      setPincodeData(null);
+      setPincodeError(null);
+      setPincodeLoading(false);
+      setState('');
+      setArea('');
+      return;
+    }
+
+    let cancelled = false;
+    setPincodeLoading(true);
+    setPincodeError(null);
+
+    void lookupIndianPincode(cleanPin).then((res) => {
+      if (cancelled) return;
+      setPincodeLoading(false);
+      if (!res.valid) {
+        setPincodeData(null);
+        setState('');
+        setArea('');
+        setPincodeError(res.error || `PIN code ${cleanPin} is invalid.`);
+        return;
+      }
+
+      setPincodeData(res);
+      setPincodeError(null);
+      setState(res.state || '');
+      const defaultArea = res.areas?.[0]?.name || res.block || res.city || '';
+      setArea(defaultArea);
+      if (!cityTouchedManually && !city.trim()) {
+        setCity(res.city || res.district || '');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, pincode]);
+
+  if (!isOpen) return null;
+
+  const appConfig = getAppConfig();
+  const cms = getWebsiteConfig();
+  const isPausedByAdmin = !!appConfig.pauseNewApplications;
+  const isSuspendedClient = prefillClient?.accountStatus === 'Suspended';
+
+  const cityPinCheck = pincodeData?.valid ? doesCityMatchPincode(city, pincodeData) : null;
+  const isAddressPinVerified = Boolean(
+    pincodeData?.valid && state.trim() && area.trim() && cityPinCheck?.matched
+  );
+
+  const isPrime = cibilScore >= 700;
+  const estFeePct = isPrime ? cms.kfsPrimeFeePct : cms.kfsStandardFeePct;
+  const estFeeWithGst = Math.round(amount * (estFeePct / 100) * (1 + cms.kfsGstPct / 100));
+  const estNetDisbursal = Math.max(0, amount - estFeeWithGst);
+  const estRoi = isPrime ? cms.kfsPrimeRoi : cibilScore >= 600 ? cms.kfsStandardRoi : cms.kfsInclusionRoi;
+  const estEmi = calculateEMI(amount, estRoi, tenure);
+
+  const handleStartLiveCamera = async () => {
+    setCameraError(null);
+    setValidationError(null);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraError(
+        'Live camera preview is not supported in this browser view. Use "Take Photo / Upload" below.'
+      );
+      return;
+    }
+    try {
+      stopCameraStream();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+      });
+    } catch {
+      setCameraError(
+        'Camera permission was blocked or no webcam detected. Use the "Capture via Phone Camera / Photo" button below.'
+      );
+      setCameraActive(false);
+    }
+  };
+
+  const handleCaptureSelfieSnapshot = async () => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    const width = video.videoWidth || 480;
+    const height = video.videoHeight || 360;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Draw mirrored front-camera image cleanly
+    ctx.save();
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, width, height);
+    ctx.restore();
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    const approxBytes = Math.round((dataUrl.length * 3) / 4);
+    const fname = `live_selfie_${Date.now().toString().slice(-6)}.jpg`;
+
+    stopCameraStream();
+    setSelfiePreviewUrl(dataUrl);
+    setSelfieFileName(fname);
+    setSelfieSizeLabel(formatFileSize(approxBytes));
+    setSelfieBusy(true);
+    try {
+      const resp = await verifySelfieKycApi({
+        applicantName: fullName || 'Applicant',
+        fileName: fname,
+        captureMode: 'webcam_live',
+        byteLength: approxBytes,
+      });
+      setSelfieVerifyRef(resp.selfieVerificationRef);
+    } finally {
+      setSelfieBusy(false);
+    }
+  };
+
+  const handleSelfieFileFallback = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setCameraError('Selfie image exceeds 8 MB. Please capture a standard photo.');
+      return;
+    }
+    stopCameraStream();
+    setCameraError(null);
+    setValidationError(null);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setSelfiePreviewUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+
+    setSelfieFileName(file.name.slice(0, 80));
+    setSelfieSizeLabel(formatFileSize(file.size));
+    setSelfieBusy(true);
+    try {
+      const resp = await verifySelfieKycApi({
+        applicantName: fullName || 'Applicant',
+        fileName: file.name,
+        captureMode: 'camera_file',
+        byteLength: file.size,
+      });
+      setSelfieVerifyRef(resp.selfieVerificationRef);
+    } finally {
+      setSelfieBusy(false);
+    }
+  };
+
+  const handleIfscChange = (val: string) => {
+    const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11);
+    setIfscCode(upper);
+    setPennyDropVerified(false);
+    setPennyDropStatusText(null);
+    const detected = resolveBankFromIfsc(upper);
+    if (detected) {
+      setBankName(detected);
+    }
+  };
+
+  const handleRunPennyDropInIntake = async () => {
+    setValidationError(null);
+    const cleanAcct = bankAccountNumber.replace(/\D/g, '');
+    const cleanConfirm = confirmBankAccountNumber.replace(/\D/g, '');
+
+    if (cleanAcct.length < 9 || cleanAcct.length > 18) {
+      setValidationError('Enter a valid 9 to 18-digit Bank Account Number where loan funds should be credited.');
+      return;
+    }
+    if (cleanAcct !== cleanConfirm) {
+      setValidationError('Bank Account Number and Confirm Account Number do not match.');
+      return;
+    }
+    if (!isValidIndianIfsc(ifscCode)) {
+      setValidationError('Enter a valid 11-character IFSC Code (e.g., HDFC0001024, SBIN0000300, UTIB0000100).');
+      return;
+    }
+
+    setPennyDropBusy(true);
+    try {
+      const res = await verifyBankPennyDropApi({
+        accountNumber: cleanAcct,
+        ifscCode,
+        bankName,
+        accountType: bankAccountType,
+        accountHolderName: fullName || 'APPLICANT',
+      });
+      setBankName(res.bankName);
+      setPennyDropVerified(true);
+      setPennyDropRef(res.pennyDropRef);
+      setPennyDropStatusText(
+        `Verified: ${res.bankName} (**${res.bankAccountLast4}) · Ref ${res.pennyDropRef}`
+      );
+    } catch (err) {
+      setValidationError(
+        err instanceof Error ? err.message : 'Unable to verify bank account right now.'
+      );
+    } finally {
+      setPennyDropBusy(false);
+    }
+  };
+
+  const handleAttachDocFile = (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setValidationError(
+        t(
+          `"${file.name}" exceeds 15 MB limit. Please choose a smaller PDF or image.`,
+          `"${file.name}" 15 MB से बड़ी फाइल है। कृपया छोटी PDF या फोटो चुनें।`
+        )
+      );
+      return;
+    }
+    setValidationError(null);
+    const cleanName = file.name.slice(0, 90);
+    const sizeLabel = formatFileSize(file.size);
+    setDocAttachments((prev) => ({
+      ...prev,
+      [key]: {
+        fileName: cleanName,
+        fileSize: sizeLabel,
+        attached: true,
+        userUploaded: true,
+      },
+    }));
+    setDocUploadNotice(
+      t(`Uploaded "${cleanName}" (${sizeLabel}) ✓`, `"${cleanName}" (${sizeLabel}) अपलोड हो गया ✓`)
+    );
+  };
+
+  const handleNextStep = () => {
+    setValidationError(null);
+
+    if (step === 1) {
+      if (!purpose.trim()) {
+        setIsPurposePickerOpen(true);
+        setValidationError(
+          t(
+            'Please select your Purpose of Loan (e.g. Medical, Household, Business).',
+            'कृपया लोन का उद्देश्य (Purpose of Loan) चुनें।'
+          )
+        );
+        return;
+      }
+    }
+
+    if (step === 2) {
+      if (!fullName.trim() || mobile.replace(/\D/g, '').length < 10) {
+        setValidationError('Please enter your Full Legal Name and valid 10-digit Mobile Number.');
+        return;
+      }
+      if (!email.trim() || !email.includes('@')) {
+        setValidationError('Please enter a valid Email Address for official Sanction PDF & Alerts.');
+        return;
+      }
+      if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(panNumber.trim())) {
+        setValidationError('Please enter a valid 10-character PAN Card Number (e.g., ABCPS8912K).');
+        return;
+      }
+      if (aadhaarLast4.replace(/\D/g, '').length < 4) {
+        setValidationError('Please enter the last 4 digits of your Aadhaar Number.');
+        return;
+      }
+      const cleanPin = pincode.replace(/\D/g, '');
+      if (cleanPin.length !== 6) {
+        setValidationError(
+          t(
+            'Please enter a valid 6-digit Indian PIN code to verify your State, City & Area.',
+            'कृपया अपना सही 6 अंकों का पिन कोड (PIN Code) दर्ज करें।'
+          )
+        );
+        return;
+      }
+      if (pincodeLoading) {
+        setValidationError('Verifying your PIN code with India Post. Please wait a second...');
+        return;
+      }
+      if (!pincodeData || !pincodeData.valid) {
+        setValidationError(
+          pincodeError ||
+            t(
+              `PIN code ${cleanPin} is not valid in the India Post directory. Please enter a correct PIN code.`,
+              `पिन कोड ${cleanPin} सही नहीं है। कृपया सही भारतीय पिन कोड दर्ज करें।`
+            )
+        );
+        return;
+      }
+      if (!city.trim()) {
+        setValidationError('Please enter your City name matching your PIN code.');
+        return;
+      }
+      const pinCityMatch = doesCityMatchPincode(city, pincodeData);
+      if (!pinCityMatch.matched) {
+        setValidationError(
+          pinCityMatch.reason ||
+            `Entered City "${city.trim()}" does not match PIN ${cleanPin} (${pincodeData.city}, ${pincodeData.state}).`
+        );
+        return;
+      }
+      if (!area.trim()) {
+        setValidationError('Please select your Area / Locality from the PIN code list.');
+        return;
+      }
+      const step2GeoCheck = evaluateGeoFenceAccess({
+        city: city.trim(),
+        state: state.trim(),
+        config: appConfig,
+      });
+      if (!step2GeoCheck.allowed) {
+        setValidationError(
+          step2GeoCheck.reason || 'Applications from your city or network are currently restricted by Admin Geo-Fencing.'
+        );
+        void recordClientSecurityEvent({
+          clientId: prefillClient?.id || 'GUEST-GEO',
+          clientName: fullName.trim() || 'Applicant',
+          phone: mobile.replace(/\D/g, '').slice(-10) || '0000000000',
+          email: email.trim(),
+          declaredCity: city.trim() || 'Unknown',
+          panNumber: panNumber.trim().toUpperCase(),
+          accountStatus: prefillClient?.accountStatus || 'Active',
+          eventType: 'BLOCKED_ATTEMPT',
+        });
+        return;
+      }
+    }
+
+    if (step === 3 && !selfiePreviewUrl) {
+      setValidationError(
+        'Please capture your Live Face Selfie photo (or upload via Phone Camera) for RBI Digital KYC.'
+      );
+      return;
+    }
+
+    if (step === 4) {
+      const cleanAcct = bankAccountNumber.replace(/\D/g, '');
+      const cleanConfirm = confirmBankAccountNumber.replace(/\D/g, '');
+      if (cleanAcct.length < 9 || cleanAcct.length > 18) {
+        setValidationError('Please add your 9–18 digit Bank Account Number where you want the loan credited.');
+        return;
+      }
+      if (cleanAcct !== cleanConfirm) {
+        setValidationError('Bank Account Number and Confirm Account Number must match.');
+        return;
+      }
+      if (!isValidIndianIfsc(ifscCode)) {
+        setValidationError('Please enter a valid 11-character IFSC Code (e.g., HDFC0001024).');
+        return;
+      }
+    }
+
+    setStep((s) => Math.min(5, s + 1));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isPausedByAdmin) {
+      setValidationError(
+        appConfig.maintenanceNotice || 'New loan applications are temporarily paused by Admin.'
+      );
+      return;
+    }
+    if (isSuspendedClient) {
+      setValidationError('Your account is currently suspended by Udaan Finance Fraud Shield.');
+      return;
+    }
+    if (!noSpamConsent) {
+      setValidationError('Please confirm single-lender consent so we keep your profile spam-free.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const needLiveGeoCheck = Boolean(
+        appConfig.geoBlockForeignOrVpn ||
+          (appConfig.geoFenceMode && appConfig.geoFenceMode !== 'allow_all') ||
+          (appConfig.geoBlockedStates && appConfig.geoBlockedStates.length > 0)
+      );
+      if (needLiveGeoCheck) {
+        const liveGeo = await fetchRealGeoTelemetry(false).catch(() => null);
+        const tz =
+          typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+        const declaredGeoCheck = evaluateGeoFenceAccess({
+          city: city.trim() || liveGeo?.city || '',
+          state: state.trim() || liveGeo?.region || '',
+          config: appConfig,
+          country: liveGeo?.country,
+          timezone: tz,
+        });
+        if (!declaredGeoCheck.allowed) {
+          setValidationError(
+            declaredGeoCheck.reason ||
+              'Geo-Fencing Policy: Application blocked from this city, state, or network.'
+          );
+          void recordClientSecurityEvent({
+            clientId: prefillClient?.id || 'GUEST-GEO',
+            clientName: fullName.trim() || 'Applicant',
+            phone: mobile.replace(/\D/g, '').slice(-10) || '0000000000',
+            email: email.trim(),
+            declaredCity: city.trim() || liveGeo?.city || 'Unknown',
+            panNumber: panNumber.trim().toUpperCase(),
+            accountStatus: prefillClient?.accountStatus || 'Active',
+            eventType: 'BLOCKED_ATTEMPT',
+          });
+          return;
+        }
+        if (
+          liveGeo?.city &&
+          liveGeo.city !== 'Location Unavailable' &&
+          liveGeo.city !== 'Unknown'
+        ) {
+          const liveIpCityCheck = evaluateGeoFenceAccess({
+            city: liveGeo.city,
+            state: liveGeo.region || state.trim(),
+            config: appConfig,
+            country: liveGeo.country,
+            timezone: tz,
+          });
+          if (!liveIpCityCheck.allowed) {
+            setValidationError(
+              liveIpCityCheck.reason ||
+                `Geo-Fencing Policy: Live network location (${liveGeo.city}) is restricted.`
+            );
+            void recordClientSecurityEvent({
+              clientId: prefillClient?.id || 'GUEST-GEO',
+              clientName: fullName.trim() || 'Applicant',
+              phone: mobile.replace(/\D/g, '').slice(-10) || '0000000000',
+              email: email.trim(),
+              declaredCity: city.trim() || liveGeo.city,
+              panNumber: panNumber.trim().toUpperCase(),
+              accountStatus: prefillClient?.accountStatus || 'Active',
+              eventType: 'BLOCKED_ATTEMPT',
+            });
+            return;
+          }
+        }
+      }
+
+      const appId = generateUniqueApplicationId(getApplications().map((a) => a.id));
+      const nowIso = new Date().toISOString();
+      const cleanAcct = bankAccountNumber.replace(/\D/g, '');
+      const acctLast4 = cleanAcct.slice(-4) || '0000';
+      const cleanIfsc = ifscCode.trim().toUpperCase();
+
+      // Store local selfie preview safely in sessionStorage (never put raw base64 blobs inside Firestore)
+      if (selfiePreviewUrl) {
+        try {
+          sessionStorage.setItem(`udaan_selfie_${appId}`, selfiePreviewUrl);
+        } catch {
+          // ignore quota errors
+        }
+      }
+
+      const docs: DocumentItem[] = [
+        {
+          id: `doc-${Date.now()}-selfie`,
+          name: 'Live Selfie / Liveness Photo KYC',
+          category: 'Identity Proof',
+          fileName: selfieFileName || `live_selfie_${appId}.jpg`,
+          fileSize: selfieSizeLabel || '240 KB',
+          uploadedAt: nowIso,
+          status: selfieVerifyRef ? 'Verified' : 'Pending Review',
+          reviewNote: selfieVerifyRef
+            ? `Face Liveness Token: ${selfieVerifyRef} · Captured at intake`
+            : 'Live selfie photo captured during online application.',
+        },
+        {
+          id: `doc-${Date.now()}-1`,
+          name: 'PAN Card Copy',
+          category: 'Identity Proof',
+          fileName: docAttachments.pan.fileName,
+          fileSize: docAttachments.pan.fileSize,
+          uploadedAt: nowIso,
+          status: docAttachments.pan.attached ? 'Pending Review' : 'Not Uploaded',
+        },
+        {
+          id: `doc-${Date.now()}-2`,
+          name: 'Aadhaar Card (Front/Back)',
+          category: 'Identity Proof',
+          fileName: docAttachments.aadhaar.fileName,
+          fileSize: docAttachments.aadhaar.fileSize,
+          uploadedAt: nowIso,
+          status: docAttachments.aadhaar.attached ? 'Pending Review' : 'Not Uploaded',
+        },
+        {
+          id: `doc-${Date.now()}-3`,
+          name: 'Last 3 Months Salary Slips / Financials',
+          category: 'Income Proof',
+          fileName: docAttachments.income.fileName,
+          fileSize: docAttachments.income.fileSize,
+          uploadedAt: nowIso,
+          status: docAttachments.income.attached ? 'Pending Review' : 'Not Uploaded',
+        },
+        {
+          id: `doc-${Date.now()}-4`,
+          name: '6 Months Bank Account Statement',
+          category: 'Banking',
+          fileName: docAttachments.bankStmt.fileName,
+          fileSize: docAttachments.bankStmt.fileSize,
+          uploadedAt: nowIso,
+          status: docAttachments.bankStmt.attached ? 'Pending Review' : 'Not Uploaded',
+        },
+      ];
+
+      const newApp: LoanApplication = {
+        id: appId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        customer: {
+          fullName: fullName.trim() || 'Borrower',
+          mobile: mobile.replace(/\D/g, '').slice(-10),
+          email: email.trim(),
+          city: city.trim() || pincodeData?.city || 'Mumbai',
+          state: state.trim() || pincodeData?.state || 'Maharashtra',
+          pincode: pincode.trim() || '400001',
+          panNumber: panNumber.trim().toUpperCase() || 'ABCDE1234F',
+          aadhaarLast4: aadhaarLast4.replace(/\D/g, '').slice(-4) || '1234',
+          dob: dob || '1992-01-01',
+          gender,
+          residenceType,
+          currentAddress: area.trim()
+            ? `${area.trim()}, ${city.trim()}, ${state.trim()} - ${pincode.trim()}`
+            : `${city.trim() || 'Mumbai'}, ${state.trim() || 'Maharashtra'} - ${pincode.trim() || '400001'}`,
+        },
+        financials: {
+          employmentType,
+          employerOrBusinessName: employerName.trim() || 'Private Organization',
+          designationOrNature: designation,
+          monthlyInHandIncome: Number(monthlyIncome) || 50000,
+          salaryCreditBank: `${bankName} (${bankAccountType})`,
+          existingActiveEmis: Number(existingEmis) || 0,
+          estimatedCibilScore: Number(cibilScore) || 720,
+          experienceYears: 4,
+        },
+        loanRequest: {
+          loanType,
+          requestedAmount: Number(amount),
+          requestedTenureMonths: Number(tenure),
+          loanPurpose: purpose.trim() || 'Personal Requirement',
+          preferredPartner,
+          entrySource: prefillClient ? 'Client App · Apply Form' : 'Website Direct Apply',
+        },
+        assignedPartner: preferredPartner === 'Best Match' ? 'Unassigned' : preferredPartner,
+        status: 'submitted',
+        disbursalChecklist: {
+          pennyDropVerified,
+          bankAccountLast4: acctLast4,
+          ifscCode: cleanIfsc,
+          accountHolderName: (fullName || 'APPLICANT').trim().toUpperCase(),
+          ...(pennyDropVerified ? { bankVerifiedAt: nowIso } : {}),
+          eMandateStatus: 'Not Started',
+        },
+        documents: docs,
+        timeline: [
+          {
+            id: `tl-${Date.now()}`,
+            timestamp: nowIso,
+            title: 'Application Submitted · Face Selfie & Disbursal Bank Linked',
+            description: `Applied for ${formatINR(Number(amount))} ${loanType} (Loan Account ID: ${deriveLoanAccountId({ id: appId })}). Live Face KYC (${selfieVerifyRef || 'Captured'}) & Disbursal Bank ${bankName} (**${acctLast4} · ${cleanIfsc}) attached.`,
+            actor: 'Customer FinTech Intake',
+            stage: 'submitted',
+            isClientVisible: true,
+          },
+        ],
+        internalNotes: [
+          {
+            id: `note-${Date.now()}`,
+            timestamp: nowIso,
+            author: 'FinTech Intake API',
+            text: `Disbursal A/C: ${bankName} **${acctLast4} (${cleanIfsc}) · PennyDrop: ${pennyDropVerified ? `Verified (${pennyDropRef})` : 'Pending'} · Selfie Ref: ${selfieVerifyRef || 'Attached'}. Route to ${preferredPartner}.`,
+          },
+        ],
+      };
+
+      addApplication(newApp);
+
+      // Ensure every applicant is saved in Admin Clients Ledger so they can log in later via OTP without re-registering
+      const existingClientProfile =
+        findClientByPhoneOrEmail(newApp.customer.email) ||
+        findClientByPhoneOrEmail(newApp.customer.mobile);
+      let resolvedClientId = prefillClient?.id || existingClientProfile?.id;
+
+      if (!existingClientProfile) {
+        const nameParts = newApp.customer.fullName.trim().split(/\s+/).filter(Boolean);
+        const firstPart = nameParts[0] || 'Valued';
+        const lastPart = nameParts.slice(1).join(' ') || 'Borrower';
+        const cleanPhone = newApp.customer.mobile.replace(/\D/g, '').slice(-10);
+        const cleanEmail = newApp.customer.email.trim().toLowerCase();
+        const monthlySal = Number(newApp.financials.monthlyInHandIncome) || 45000;
+        const computedLimit = Math.min(
+          1000000,
+          Math.max(100000, Math.round((monthlySal * 12) / 50000) * 50000)
+        );
+        const uniqueClientId = generateUniqueClientId(
+          getRegisteredClients().map((c) => c.id)
+        );
+        const uniqueQrPass = deriveUniqueQrToken(`${uniqueClientId}-${cleanPhone}`);
+        const codePrefix = firstPart.slice(0, 3).toUpperCase() || 'CLI';
+
+        const autoClient: RegisteredClient = {
+          id: uniqueClientId,
+          firstName: firstPart,
+          lastName: lastPart,
+          email: cleanEmail,
+          phone: cleanPhone,
+          employmentType: newApp.financials.employmentType,
+          monthlySalary: monthlySal,
+          city: newApp.customer.city || 'Mumbai',
+          panNumber: newApp.customer.panNumber,
+          createdAt: nowIso,
+          kycStatus: 'Pending KYC',
+          accountStatus: 'Active',
+          preApprovedLimit: computedLimit,
+          preferredPartner:
+            newApp.assignedPartner && newApp.assignedPartner !== 'Unassigned'
+              ? newApp.assignedPartner
+              : monthlySal >= 50000
+              ? 'Aditya Birla Capital'
+              : 'Si Creva Capital',
+          referralCode: `UF-${codePrefix}${Math.floor(10 + Math.random() * 89)}`,
+          referralEarnings: 0,
+          verifiedReferralsCount: 0,
+          ...(docAttachments.bankStmt.userUploaded
+            ? {
+                bankStatementFileName: docAttachments.bankStmt.fileName,
+                bankStatementFileSize: docAttachments.bankStmt.fileSize,
+                bankStatementBankName: bankName,
+                bankStatementPeriod: 'Last 6 Months PDF',
+                bankStatementUploadedAt: nowIso,
+                bankStatementStatus: 'Pending Review' as const,
+              }
+            : {}),
+          adminNote: `Auto-saved from Loan Application ${appId} · QR Pass: ${uniqueQrPass}. Returning client can login anytime via Email/Mobile OTP.`,
+        };
+
+        const savedClient = registerClient(autoClient, {
+          activateSession: Boolean(prefillClient),
+        });
+        resolvedClientId = savedClient.id;
+      } else {
+        const enrichPatch: Partial<RegisteredClient> = {};
+        if (!existingClientProfile.panNumber && newApp.customer.panNumber) {
+          enrichPatch.panNumber = newApp.customer.panNumber;
+        }
+        if (!existingClientProfile.city && newApp.customer.city) {
+          enrichPatch.city = newApp.customer.city;
+        }
+        if (
+          docAttachments.bankStmt.userUploaded &&
+          existingClientProfile.bankStatementStatus !== 'Verified'
+        ) {
+          enrichPatch.bankStatementFileName = docAttachments.bankStmt.fileName;
+          enrichPatch.bankStatementFileSize = docAttachments.bankStmt.fileSize;
+          enrichPatch.bankStatementBankName = bankName;
+          enrichPatch.bankStatementPeriod = 'Last 6 Months PDF';
+          enrichPatch.bankStatementUploadedAt = nowIso;
+          enrichPatch.bankStatementStatus = 'Pending Review';
+        }
+        if (Object.keys(enrichPatch).length > 0) {
+          updateRegisteredClient(existingClientProfile.id, enrichPatch);
+        }
+      }
+
+      const intakeNotif = buildNotificationForApplication(newApp);
+      addClientNotification(intakeNotif);
+      setActiveCustomerId(appId);
+      void sendTransactionalEmailApi({
+        toEmail: newApp.customer.email,
+        toName: newApp.customer.fullName,
+        subject: intakeNotif.emailSubject,
+        textBody: formatFormalEmailText(intakeNotif, newApp),
+        htmlBody: buildPremiumBankingEmailHtml(intakeNotif, newApp),
+        applicationId: newApp.id,
+      });
+
+      void recordClientSecurityEvent({
+        clientId: resolvedClientId || appId,
+        clientName: newApp.customer.fullName,
+        phone: newApp.customer.mobile,
+        email: newApp.customer.email,
+        declaredCity: newApp.customer.city,
+        panNumber: newApp.customer.panNumber,
+        accountStatus: prefillClient?.accountStatus || 'Active',
+        eventType: 'LOAN_APPLY',
+      });
+
+      void emitFinTechWebhookEvent({
+        eventType: 'application.submitted',
+        applicationId: appId,
+        partnerName: newApp.assignedPartner,
+        status: 'submitted',
+        summary: `New ${loanType} dossier (${formatINR(Number(amount))}) with Selfie KYC & Bank **${acctLast4}`,
+        payload: {
+          bankName,
+          ifscCode: cleanIfsc,
+          pennyDropVerified,
+          selfieVerifyRef,
+        },
+      });
+
+      onApplicationCreated(appId);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const stepLabels = [
+    { num: 1, label: t('Loan', 'लोन') },
+    { num: 2, label: t('KYC ID', 'पहचान') },
+    { num: 3, label: t('Face Selfie', 'सेल्फी KYC') },
+    { num: 4, label: t('Bank A/C', 'बैंक खाता') },
+    { num: 5, label: t('Docs & Submit', 'दस्तावेज़') },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white dark:bg-slate-900 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[94dvh] flex flex-col">
+        {/* Mobile Drag Affordance */}
+        <div className="w-10 h-1 bg-slate-600/30 dark:bg-slate-400/30 rounded-full mx-auto mt-2 sm:hidden shrink-0" />
+
+        {/* FinTech Header Bar */}
+        <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FEF3C7] to-[#FDE68A] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white px-5 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 shrink-0 border-b border-amber-300 dark:border-amber-400/20">
+          <div className="min-w-0">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-400 font-bold block">
+              Udaan Finance FinTech Onboarding · ₹0 Agent Commission
+            </span>
+            <h2 className="text-base font-extrabold tracking-tight text-slate-950 dark:text-white truncate">
+              {t('Digital Loan Application & Instant KYC', 'डिजिटल लोन आवेदन व तुरंत KYC')}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              stopCameraStream();
+              onClose();
+            }}
+            aria-label="Close application modal"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-amber-200/60 dark:hover:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 5-Step FinTech Stepper Header */}
+        <div className="bg-amber-50/60 dark:bg-slate-950/60 px-3 sm:px-6 py-2.5 border-b border-amber-200 dark:border-slate-800 flex items-center justify-between text-[11px] sm:text-xs shrink-0 overflow-x-auto no-scrollbar gap-1.5">
+          {stepLabels.map((item, idx) => (
+            <React.Fragment key={item.num}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (item.num < step) {
+                    setValidationError(null);
+                    setStep(item.num);
+                  }
+                }}
+                className="flex items-center gap-1.5 shrink-0"
+              >
+                <span
+                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black ${
+                    step === item.num
+                      ? 'bg-amber-400 text-slate-950 border border-amber-500'
+                      : step > item.num
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {step > item.num ? '✓' : item.num}
+                </span>
+                <span
+                  className={`whitespace-nowrap ${
+                    step === item.num
+                      ? 'font-extrabold text-slate-900 dark:text-white'
+                      : step > item.num
+                      ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+              {idx < stepLabels.length - 1 && (
+                <span className="text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true">
+                  ·
+                </span>
+              )}
+            </React.Fragment>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
+            {(isPausedByAdmin || isSuspendedClient) && (
+              <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 flex items-start gap-3 text-xs text-rose-900 dark:text-rose-200">
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <strong className="font-extrabold block text-sm">
+                    {isSuspendedClient
+                      ? 'Account Restricted by Risk Shield'
+                      : 'New Applications Temporarily Paused'}
+                  </strong>
+                  <p className="leading-relaxed">
+                    {isSuspendedClient
+                      ? 'Your account is paused for security verification. Contact Grievance Officer for review.'
+                      : appConfig.maintenanceNotice ||
+                        'New loan intakes are temporarily paused by Admin for banking reconciliation.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 1: LOAN AMOUNT, EMI QUOTE & 6-STAGE ROADMAP */}
+            {step === 1 && (
+              <div className="space-y-4 text-xs">
+                <div>
+                  <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1.5">
+                    {t('Select Loan Product', 'लोन का प्रकार चुनें')}
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {[
+                      'Personal Loan',
+                      'Instant Cash Loan',
+                      'Loan Against Mutual Funds',
+                      'Business Loan',
+                      'Two Wheeler Loan',
+                      'Loan Against Property (LAP)',
+                      'MSME / Machinery Loan',
+                    ].map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => {
+                          setLoanType(type as LoanType);
+                          if (type === 'Instant Cash Loan') {
+                            setAmount((prev) =>
+                              prev >= 10000 && prev <= 100000 ? prev : 50000
+                            );
+                            setTenure((prev) => (prev > 18 ? 12 : prev));
+                          }
+                        }}
+                        className={`min-h-[44px] p-2.5 rounded-xl border text-left font-bold transition-all ${
+                          loanType === type
+                            ? 'bg-gradient-to-r from-amber-300 to-yellow-300 dark:bg-amber-400 text-slate-950 border-amber-500 dark:border-amber-400 shadow-2xs'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        <span>{type}</span>
+                        {type === 'Instant Cash Loan' && (
+                          <span className="block text-[10px] font-mono text-emerald-800 dark:text-emerald-950 font-extrabold mt-0.5">
+                            ₹10,000 – ₹1,00,000
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {loanType === 'Instant Cash Loan'
+                        ? t('Requested Instant Loan (₹10,000 – ₹1,00,000)', 'इंस्टेंट लोन राशि (₹10,000 – ₹1,00,000)')
+                        : t('Requested Loan Amount (₹)', 'लोन राशि (₹)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={10000}
+                      max={loanType === 'Instant Cash Loan' ? 100000 : 10000000}
+                      step={5000}
+                      value={amount}
+                      onChange={(e) => setAmount(Number(e.target.value))}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      {(loanType === 'Instant Cash Loan'
+                        ? [10000, 25000, 50000, 75000, 100000]
+                        : [10000, 50000, 100000, 500000, 1000000]
+                      ).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAmount(preset)}
+                          className={`px-2 py-1 rounded-lg font-mono text-[10px] font-bold border transition-colors ${
+                            amount === preset
+                              ? 'bg-amber-400 text-slate-950 border-amber-500'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                          }`}
+                        >
+                          {preset >= 100000 ? `₹${preset / 100000}L` : `₹${preset / 1000}K`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Repayment Tenure
+                    </label>
+                    <select
+                      value={tenure}
+                      onChange={(e) => setTenure(Number(e.target.value))}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white font-semibold"
+                    >
+                      <option value={3}>3 Months</option>
+                      <option value={6}>6 Months</option>
+                      <option value={9}>9 Months</option>
+                      <option value={12}>12 Months (1 Year)</option>
+                      <option value={18}>18 Months</option>
+                      <option value={24}>24 Months (2 Years)</option>
+                      <option value={36}>36 Months (3 Years)</option>
+                      <option value={48}>48 Months (4 Years)</option>
+                      <option value={60}>60 Months (5 Years)</option>
+                      <option value={84}>84 Months (7 Years)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-slate-700 dark:text-slate-300 font-bold block">
+                    {t('Purpose of Loan', 'लोन का उद्देश्य (Purpose of Loan)')}
+                  </label>
+
+                  {(() => {
+                    const matchedOption = LOAN_PURPOSE_OPTIONS.find((opt) => opt.value === purpose);
+                    const SelectedIcon = matchedOption ? matchedOption.Icon : PencilLine;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setIsPurposePickerOpen((prev) => !prev)}
+                        aria-expanded={isPurposePickerOpen}
+                        className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-all ${
+                          isPurposePickerOpen
+                            ? 'bg-amber-50/70 dark:bg-slate-800 border-amber-500 ring-2 ring-amber-400/25'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              purpose
+                                ? 'bg-amber-400/20 text-amber-800 dark:text-amber-300 border border-amber-400/40'
+                                : 'bg-slate-200/80 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                            }`}
+                          >
+                            <SelectedIcon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            {matchedOption ? (
+                              <>
+                                <strong className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white block truncate">
+                                  {matchedOption.title}
+                                </strong>
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                                  {matchedOption.subtitle}
+                                </span>
+                              </>
+                            ) : purpose ? (
+                              <>
+                                <strong className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white block truncate">
+                                  {purpose}
+                                </strong>
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                                  {t('Custom loan purpose · Tap to change', 'कस्टम उद्देश्य · बदलने के लिए दबाएं')}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <strong className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 block truncate">
+                                  {t(
+                                    'Tap to select Purpose of Loan',
+                                    'लोन का उद्देश्य चुनने के लिए यहाँ दबाएं'
+                                  )}
+                                </strong>
+                                <span className="text-[11px] text-slate-400 dark:text-slate-500 block truncate">
+                                  Medical, Household, Education, Business, Trip, Emergency...
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-200 ${
+                            isPurposePickerOpen ? 'rotate-180 text-amber-600 dark:text-amber-400' : ''
+                          }`}
+                        />
+                      </button>
+                    );
+                  })()}
+
+                  {isPurposePickerOpen && (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-amber-300/80 dark:border-slate-700 space-y-2.5 shadow-sm">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 px-0.5">
+                        <span>{t('Choose your Loan Purpose:', 'अपना लोन उद्देश्य चुनें:')}</span>
+                        <span className="text-amber-700 dark:text-amber-400">
+                          {t('1-Tap Select', '1-टैप चुनें')}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {LOAN_PURPOSE_OPTIONS.map((opt) => {
+                          const IconComp = opt.Icon;
+                          const isSelected = purpose === opt.value && !isCustomPurposeMode;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setPurpose(opt.value);
+                                setIsCustomPurposeMode(false);
+                                setIsPurposePickerOpen(false);
+                                setValidationError(null);
+                              }}
+                              className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-all ${
+                                isSelected
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 ring-1 ring-amber-400 shadow-2xs'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                    isSelected
+                                      ? 'bg-amber-400 text-slate-950'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-300'
+                                  }`}
+                                >
+                                  <IconComp className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <strong className="text-xs font-extrabold text-slate-900 dark:text-white block truncate">
+                                    {opt.title}
+                                  </strong>
+                                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                                    {opt.subtitle}
+                                  </span>
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCustomPurposeMode(true);
+                            if (LOAN_PURPOSE_OPTIONS.some((o) => o.value === purpose)) {
+                              setPurpose('');
+                            }
+                          }}
+                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-all ${
+                            isCustomPurposeMode
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 ring-1 ring-amber-400'
+                              : 'bg-white dark:bg-slate-900 border-dashed border-slate-300 dark:border-slate-600 hover:border-amber-400'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                isCustomPurposeMode
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <PencilLine className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <strong className="text-xs font-extrabold text-slate-900 dark:text-white block truncate">
+                                {t('Other Purpose', 'अन्य उद्देश्य लिखें')}
+                              </strong>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                                {t('Type custom reason', 'अपनी जरूरत लिखें')}
+                              </span>
+                            </div>
+                          </div>
+                          {isCustomPurposeMode && (
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          )}
+                        </button>
+                      </div>
+
+                      {isCustomPurposeMode && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={purpose}
+                            onChange={(e) => setPurpose(e.target.value)}
+                            className="flex-1 min-h-[42px] px-3 py-2 bg-white dark:bg-slate-900 border border-amber-400 rounded-xl text-sm text-slate-900 dark:text-white"
+                            placeholder={t(
+                              'Write your loan purpose (e.g. Wedding, Debt consolidation)',
+                              'अपना उद्देश्य लिखें (जैसे शादी, पुराना कर्ज चुकता)'
+                            )}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (purpose.trim()) setIsPurposePickerOpen(false);
+                            }}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0"
+                          >
+                            {t('Done', 'सेव')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Live FinTech KFS Summary Strip */}
+                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-[#FFFDF7] via-[#FEF3C7] to-[#FDE68A]/80 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white grid grid-cols-3 gap-2 text-[11px] border border-amber-300 dark:border-amber-400/20">
+                  <div>
+                    <span className="text-amber-900/80 dark:text-slate-400 font-semibold block">Est. Monthly EMI</span>
+                    <strong className="font-mono text-sm sm:text-base text-slate-950 dark:text-amber-400 font-black tabular-nums">
+                      {formatINR(estEmi)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-amber-900/80 dark:text-slate-400 font-semibold block">Est. Net Disbursal</span>
+                    <strong className="font-mono text-sm sm:text-base text-emerald-800 dark:text-emerald-400 font-black tabular-nums">
+                      {formatINR(estNetDisbursal)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-amber-900/80 dark:text-slate-400 font-semibold block">Agent Fee</span>
+                    <strong className="font-mono text-sm sm:text-base text-slate-950 dark:text-white font-black">₹0 Zero</strong>
+                  </div>
+                </div>
+
+                {/* Clear Step-by-Step Process Transparency */}
+                <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                  <span className="font-extrabold text-amber-950 dark:text-amber-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>{t('How Your Loan Gets Approved & Credited:', 'आपका लोन कैसे अप्रूव व बैंक में ट्रांसफर होगा:')}</span>
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
+                    <div>1. Identity &amp; PAN KYC</div>
+                    <div>2. Live Face Camera Selfie</div>
+                    <div>3. Add Disbursal Bank A/C</div>
+                    <div>4. Docs Check &amp; Bank Review</div>
+                    <div>5. Sanction &amp; OTP e-Sign</div>
+                    <div className="font-bold text-emerald-800 dark:text-emerald-400">6. Direct NEFT Credit</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: IDENTITY & ADDRESS PROFILE */}
+            {step === 2 && (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Full Legal Name (as per PAN) *
+                    </label>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Full legal name as per PAN Card"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Mobile Number (Aadhaar Linked) *
+                    </label>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={mobile}
+                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="10-digit mobile number"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Email Address *</label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Date of Birth *</label>
+                    <input
+                      type="date"
+                      value={dob}
+                      onChange={(e) => setDob(e.target.value)}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">PAN Card Number *</label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={panNumber}
+                      onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                      placeholder="ABCPS8912K"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white uppercase"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Aadhaar (Last 4 Digits) *
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={4}
+                      value={aadhaarLast4}
+                      onChange={(e) =>
+                        setAadhaarLast4(e.target.value.replace(/\D/g, '').slice(0, 4))
+                      }
+                      placeholder="7721"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* PIN Code + City + State + Area Verification Block */}
+                <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>{t('Address Verification (PIN Code, City & Area) *', 'पता सत्यापन (पिन कोड, शहर और क्षेत्र) *')}</span>
+                    </span>
+                    {isAddressPinVerified && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-bold text-[10px]">
+                        India Post Verified ✓
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                        PIN Code (6 Digits) *
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={pincode}
+                        onChange={(e) =>
+                          setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder="e.g. 302017 / 411057"
+                        className="w-full min-h-[44px] p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                        City / District *
+                      </label>
+                      <input
+                        type="text"
+                        value={city}
+                        onChange={(e) => {
+                          setCityTouchedManually(true);
+                          setCity(e.target.value);
+                        }}
+                        placeholder="Enter your city (e.g. Jaipur, Pune)"
+                        className="w-full min-h-[44px] p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {pincodeLoading && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300 flex items-center gap-2 text-[11px] font-semibold">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>Checking India Post PIN directory for State, City &amp; Area...</span>
+                    </div>
+                  )}
+
+                  {pincodeError && !pincodeLoading && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 flex items-start gap-2 text-[11px] font-semibold">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{pincodeError}</span>
+                    </div>
+                  )}
+
+                  {pincodeData?.valid && !pincodeLoading && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                            State (Auto-Detected)
+                          </label>
+                          <input
+                            type="text"
+                            value={state}
+                            readOnly
+                            className="w-full min-h-[44px] p-2.5 bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700 rounded-xl font-semibold text-base sm:text-sm text-emerald-950 dark:text-emerald-200 cursor-default"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                            Area / Locality (Select from PIN) *
+                          </label>
+                          <select
+                            value={area}
+                            onChange={(e) => setArea(e.target.value)}
+                            className="w-full min-h-[44px] p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-900 dark:text-white"
+                            required
+                          >
+                            {(pincodeData.areas && pincodeData.areas.length > 0
+                              ? pincodeData.areas
+                              : [
+                                  {
+                                    name: pincodeData.block || pincodeData.city || 'Main Area',
+                                    branchType: 'Post Office',
+                                    deliveryStatus: 'Delivery',
+                                    district: pincodeData.district || '',
+                                    block: pincodeData.block || '',
+                                    division: pincodeData.division || '',
+                                    state: pincodeData.state || '',
+                                  },
+                                ]
+                            ).map((opt) => (
+                              <option key={opt.name} value={opt.name}>
+                                {opt.name} ({opt.district || pincodeData.city})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {cityPinCheck && !cityPinCheck.matched ? (
+                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                          <span className="flex items-start gap-1.5">
+                            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <span>
+                              {cityPinCheck.reason ||
+                                `Entered city doesn't match PIN ${pincode} (${pincodeData.city}, ${pincodeData.state}).`}
+                            </span>
+                          </span>
+                          {pincodeData.city && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCity(pincodeData.city || pincodeData.district || '');
+                                setCityTouchedManually(false);
+                                setValidationError(null);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shrink-0"
+                            >
+                              Use {pincodeData.city} ✓
+                            </button>
+                          )}
+                        </div>
+                      ) : isAddressPinVerified ? (
+                        <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 flex items-center gap-2 text-[11px] font-bold">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>
+                            Verified Address: {area}, {city}, {state} - {pincode}
+                          </span>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Gender</label>
+                    <select
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value as any)}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                    >
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Residence</label>
+                    <select
+                      value={residenceType}
+                      onChange={(e) => setResidenceType(e.target.value as any)}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                    >
+                      <option value="Owned">Owned</option>
+                      <option value="Rented">Rented</option>
+                      <option value="Company Provided">Company Provided</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: LIVE CAMERA FACE SELFIE PHOTO CAPTURE */}
+            {step === 3 && (
+              <div className="space-y-4 text-xs">
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-[#FFFDF7] via-[#FEF6DA] to-[#FDE68A]/70 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white space-y-4 border border-amber-300 dark:border-amber-400/30">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-400 font-bold block">
+                        RBI Digital Lending Video / Selfie KYC
+                      </span>
+                      <h3 className="text-base font-black text-slate-950 dark:text-white mt-0.5">
+                        {t('Live Face Selfie Capture', 'लाइव कैमरा फेस सेल्फी फोटो कैप्चर')}
+                      </h3>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                        Look straight into the front camera in good light so our underwriter can match your face with your PAN photo.
+                      </p>
+                    </div>
+                    {selfieVerifyRef && (
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-400/50 text-emerald-900 dark:text-emerald-300 font-bold text-[10px] shrink-0">
+                        Liveness OK ✓
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Camera Preview / Captured Selfie Frame */}
+                  <div className="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 aspect-[4/3] max-h-[260px] mx-auto flex items-center justify-center">
+                    {selfiePreviewUrl ? (
+                      <img
+                        src={selfiePreviewUrl}
+                        alt="Captured KYC Selfie"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : cameraActive ? (
+                      <>
+                        <video
+                          ref={videoRef}
+                          playsInline
+                          muted
+                          autoPlay
+                          className="w-full h-full object-cover -scale-x-100"
+                        />
+                        {/* Face Oval Alignment Ring */}
+                        <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                          <div className="w-40 h-52 rounded-full border-2 border-dashed border-amber-400/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.35)]" />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-center p-6 space-y-2">
+                        <div className="w-14 h-14 rounded-full bg-slate-800 border border-amber-400/40 text-amber-400 flex items-center justify-center mx-auto">
+                          <Camera className="w-7 h-7" />
+                        </div>
+                        <p className="text-slate-300 font-semibold">
+                          Tap &ldquo;Start Live Camera&rdquo; below to take your selfie
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Zero video stored — only an encrypted KYC photo snapshot is verified.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <canvas ref={canvasRef} className="hidden" />
+
+                  {cameraError && (
+                    <div className="p-2.5 rounded-xl bg-amber-950/80 border border-amber-500/40 text-amber-200 text-[11px]">
+                      {cameraError}
+                    </div>
+                  )}
+
+                  {selfieVerifyRef && (
+                    <div className="p-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>Selfie Captured ({selfieSizeLabel})</span>
+                      </span>
+                      <span className="font-mono text-emerald-300">{selfieVerifyRef}</span>
+                    </div>
+                  )}
+
+                  {/* Camera Controls */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {!cameraActive ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleStartLiveCamera()}
+                        className="min-h-[46px] px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2"
+                      >
+                        <Camera className="w-4 h-4" />
+                        <span>
+                          {selfiePreviewUrl
+                            ? t('Retake Live Camera Selfie', 'दोबारा लाइव सेल्फी लें')
+                            : t('Start Live Camera', 'लाइव कैमरा चालू करें')}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={selfieBusy}
+                        onClick={() => void handleCaptureSelfieSnapshot()}
+                        className="min-h-[46px] px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{selfieBusy ? 'Verifying Face...' : t('Capture Face Photo', 'फोटो कैप्चर करें')}</span>
+                      </button>
+                    )}
+
+                    <label className="relative overflow-hidden min-h-[46px] px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer">
+                      <UploadCloud className="w-4 h-4 text-amber-400" />
+                      <span>{t('Phone Camera / Upload Photo', 'फोन कैमरा / फोटो चुनें')}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        onChange={(e) => void handleSelfieFileFallback(e)}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: DISBURSAL BANK ACCOUNT (WHERE LOAN CREDITS) */}
+            {step === 4 && (
+              <div className="space-y-4 text-xs">
+                <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <Landmark className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-emerald-950 dark:text-emerald-200">
+                      {t(
+                        'Add Your Disbursal Bank Account (Loan Credit A/C)',
+                        'अपना बैंक खाता जोड़ें (जिसमें आपको लोन का पैसा चाहिए)'
+                      )}
+                    </h3>
+                    <p className="text-[11px] text-emerald-900 dark:text-emerald-300 leading-relaxed mt-0.5">
+                      Post approval &amp; KFS e-Sign, your sanctioned loan money is credited directly via NEFT/IMPS to this verified bank account. Account must belong to <strong>{fullName || 'you'}</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Bank Account Number *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={18}
+                      value={bankAccountNumber}
+                      onChange={(e) => {
+                        setBankAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 18));
+                        setPennyDropVerified(false);
+                      }}
+                      placeholder="Enter 9–18 digit Account Number"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Re-enter Account Number *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={18}
+                      value={confirmBankAccountNumber}
+                      onChange={(e) => {
+                        setConfirmBankAccountNumber(
+                          e.target.value.replace(/\D/g, '').slice(0, 18)
+                        );
+                        setPennyDropVerified(false);
+                      }}
+                      placeholder="Confirm Account Number"
+                      className={`w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border rounded-xl font-mono font-bold text-base sm:text-sm text-slate-900 dark:text-white ${
+                        confirmBankAccountNumber &&
+                        bankAccountNumber === confirmBankAccountNumber
+                          ? 'border-emerald-500'
+                          : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      11-Digit IFSC Code *
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={11}
+                      value={ifscCode}
+                      onChange={(e) => handleIfscChange(e.target.value)}
+                      placeholder="HDFC0001024"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold uppercase text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Bank Name</label>
+                    <input
+                      type="text"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="e.g. HDFC Bank"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Account Type</label>
+                    <select
+                      value={bankAccountType}
+                      onChange={(e) => setBankAccountType(e.target.value as any)}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-900 dark:text-white"
+                    >
+                      <option value="Savings Account">Savings Account</option>
+                      <option value="Salary Account">Salary Account</option>
+                      <option value="Current Account">Current Account</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Live 1-Tap ₹1 IMPS Penny-Drop Verification Card */}
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-[#FFFDF7] via-[#FEF3C7] to-[#FDE68A]/80 dark:from-slate-900 dark:to-slate-950 text-slate-900 dark:text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-amber-300 dark:border-amber-400/30">
+                  <div className="space-y-0.5">
+                    <strong className="text-sm font-extrabold text-slate-950 dark:text-white block">
+                      {pennyDropVerified
+                        ? 'Bank Account Verified via ₹1 IMPS ✓'
+                        : 'Instant ₹1 IMPS Penny-Drop Check (Recommended)'}
+                    </strong>
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300 block">
+                      {pennyDropStatusText ||
+                        'Confirms account holder name match & active NEFT routing before sanction.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={pennyDropBusy}
+                    onClick={() => void handleRunPennyDropInIntake()}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl font-black text-xs shrink-0 flex items-center justify-center gap-1.5 ${
+                      pennyDropVerified
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    }`}
+                  >
+                    {pennyDropBusy ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4" />
+                    )}
+                    <span>
+                      {pennyDropBusy
+                        ? 'Verifying IFSC...'
+                        : pennyDropVerified
+                        ? 'Re-Verify A/C'
+                        : 'Verify Bank Now'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5: INCOME, PARTNER MATCH, DOCUMENTS & KFS SUBMIT */}
+            {step === 5 && (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Employment Type</label>
+                    <select
+                      value={employmentType}
+                      onChange={(e) => setEmploymentType(e.target.value as any)}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                    >
+                      <option value="Salaried">Salaried (Corporate / Govt)</option>
+                      <option value="Self Employed Professional">
+                        Self Employed (Doctor, CA, Architect)
+                      </option>
+                      <option value="Business Owner / MSME">
+                        Business Owner / Trader / MSME
+                      </option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Company / Business Name
+                    </label>
+                    <input
+                      type="text"
+                      value={employerName}
+                      onChange={(e) => setEmployerName(e.target.value)}
+                      placeholder="e.g. Tata Consultancy Services / Enterprise"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      Monthly Income (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={monthlyIncome}
+                      onChange={(e) => setMonthlyIncome(Number(e.target.value))}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Active EMIs (₹)</label>
+                    <input
+                      type="number"
+                      value={existingEmis}
+                      onChange={(e) => setExistingEmis(Number(e.target.value))}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">Est. CIBIL</label>
+                    <input
+                      type="number"
+                      min={300}
+                      max={900}
+                      value={cibilScore}
+                      onChange={(e) => setCibilScore(Number(e.target.value))}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Preferred Partner with Live Approval Match % */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="text-slate-700 dark:text-slate-300 font-bold">
+                      Choose Lending Partner Desk
+                    </label>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      CIBIL-Aware Approval Match
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[188px] overflow-y-auto pr-1">
+                    {[
+                      { id: 'Best Match', name: 'Agency Best Match (Recommended)' },
+                      { id: 'Aditya Birla Capital', name: 'Aditya Birla Capital' },
+                      { id: 'Axis Bank', name: 'Axis Bank' },
+                      { id: 'Bajaj Finserv', name: 'Bajaj Finserv' },
+                      { id: 'Piramal Finance', name: 'Piramal Finance' },
+                      { id: 'Muthoot Finance', name: 'Muthoot Finance (500+ CIBIL)' },
+                      { id: 'Si Creva Capital', name: 'Si Creva Capital NBFC' },
+                      { id: 'Home Credit', name: 'Home Credit (500+ CIBIL)' },
+                      { id: 'TVS Credit', name: 'TVS Credit' },
+                    ].map((p) => {
+                      const info = LENDING_PARTNERS.find((lp) => lp.name === p.id);
+                      let matchPct = 94;
+                      if (info) {
+                        const cibilGap = cibilScore - info.minCibil;
+                        const foirRatio = monthlyIncome > 0 ? existingEmis / monthlyIncome : 0.4;
+                        const productOk = info.keyProducts.includes(loanType);
+                        let score = 74;
+                        if (cibilGap >= 40) score += 16;
+                        else if (cibilGap >= 0) score += 10;
+                        else if (cibilGap >= -40) score -= 12;
+                        else score -= 24;
+                        if (productOk) score += 4;
+                        if (foirRatio <= 0.35) score += 3;
+                        else if (foirRatio > 0.55) score -= 8;
+                        matchPct = Math.max(48, Math.min(96, score));
+                      }
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setPreferredPartner(p.id as any)}
+                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 ${
+                            preferredPartner === p.id
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-slate-900 dark:text-amber-200 font-bold'
+                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="truncate block">{p.name}</span>
+                            <span
+                              className={`text-[10px] font-mono font-bold block ${
+                                matchPct >= 82
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : matchPct >= 68
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {p.id === 'Best Match'
+                                ? '95% Optimal CIBIL Routing'
+                                : `${matchPct}% Match · Min ${info?.minCibil || 500}+`}
+                            </span>
+                          </div>
+                          {p.id !== 'Best Match' && (
+                            <div className="shrink-0 scale-75 origin-right dark:bg-white dark:p-0.5 dark:rounded">
+                              <PartnerLogo partner={p.id} size="sm" variant="icon" />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Summary Badges: Selfie + Bank A/C Ready */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2.5">
+                    {selfiePreviewUrl ? (
+                      <img
+                        src={selfiePreviewUrl}
+                        alt="Selfie"
+                        className="w-9 h-9 rounded-full object-cover border border-emerald-500 shrink-0"
+                      />
+                    ) : (
+                      <Camera className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <strong className="text-emerald-950 dark:text-emerald-200 block truncate">
+                        Live Face Selfie KYC Ready ✓
+                      </strong>
+                      <span className="text-[10px] font-mono text-emerald-800 dark:text-emerald-300 block truncate">
+                        {selfieVerifyRef || selfieFileName}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2.5">
+                    <Landmark className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <strong className="text-emerald-950 dark:text-emerald-200 block truncate">
+                        Disbursal A/C: {bankName} (**{bankAccountNumber.slice(-4)})
+                      </strong>
+                      <span className="text-[10px] font-mono text-emerald-800 dark:text-emerald-300 block truncate">
+                        IFSC {ifscCode} · {pennyDropVerified ? 'IMPS Verified ✓' : 'Linked'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Document File Attach / Replace */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-700 dark:text-slate-300 block">
+                      {t(
+                        'Attach KYC & Financial PDFs (or upload later in Profile Wizard)',
+                        'KYC व बैंक PDF अपलोड करें (या बाद में प्रोफाइल से जोड़ें)'
+                      )}
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                      {Object.values(docAttachments).filter((d) => d.userUploaded).length}/4 Uploaded
+                    </span>
+                  </div>
+
+                  {docUploadNotice && (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-[11px] font-bold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">{docUploadNotice}</span>
+                    </div>
+                  )}
+
+                  {[
+                    { key: 'pan', label: 'PAN Card Copy' },
+                    { key: 'aadhaar', label: 'Aadhaar Card (Front/Back)' },
+                    { key: 'income', label: '3 Months Salary Slips / ITR' },
+                    { key: 'bankStmt', label: '6 Months Bank Statement PDF' },
+                  ].map((item) => {
+                    const meta = docAttachments[item.key];
+                    const isDone = Boolean(meta.userUploaded);
+                    return (
+                      <div
+                        key={item.key}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
+                          isDone
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                            : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isDone ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          ) : (
+                            <FileText className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <span className="font-semibold text-slate-900 dark:text-white block truncate">
+                              {item.label}
+                            </span>
+                            <span
+                              className={`text-[10px] font-mono block truncate ${
+                                isDone
+                                  ? 'text-emerald-800 dark:text-emerald-300 font-bold'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {isDone
+                                ? `Uploaded ✓ · ${meta.fileName} (${meta.fileSize})`
+                                : `${meta.fileName} · ${meta.fileSize}`}
+                            </span>
+                          </div>
+                        </div>
+                        <label
+                          className={`relative overflow-hidden min-h-[38px] px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 border transition-colors ${
+                            isDone
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-amber-400 text-slate-800 dark:text-slate-100'
+                          }`}
+                        >
+                          <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isDone ? t('Change', 'बदलें') : t('Choose File', 'फाइल चुनें')}</span>
+                          <input
+                            type="file"
+                            accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+                            onChange={(e) => handleAttachDocFile(item.key, e)}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                          />
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <label className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-start gap-2.5 cursor-pointer text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                  <input
+                    type="checkbox"
+                    checked={noSpamConsent}
+                    onChange={(e) => setNoSpamConsent(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 text-slate-900 rounded shrink-0"
+                  />
+                  <span>
+                    <strong className="text-slate-900 dark:text-white inline-flex items-center gap-1">
+                      <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                      Single-Lender CIBIL Protection Consent:
+                    </strong>{' '}
+                    Submit my dossier exclusively to{' '}
+                    <strong>
+                      {preferredPartner === 'Best Match'
+                        ? 'my 1 Admin-matched RBI partner'
+                        : preferredPartner}
+                    </strong>{' '}
+                    and authorize disbursal into A/C **{bankAccountNumber.slice(-4)} ({ifscCode}). Zero unofficial agent fee.
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {validationError && (
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold">
+                {validationError}
+              </div>
+            )}
+          </div>
+
+          {/* Modal Sticky Footer */}
+          <div className="px-5 sm:px-6 py-3.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 pb-safe">
+            {step > 1 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setValidationError(null);
+                  setStep((s) => Math.max(1, s - 1));
+                }}
+                className="min-h-[46px] px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCameraStream();
+                  onClose();
+                }}
+                className="min-h-[46px] px-4 py-2 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white text-xs font-semibold"
+              >
+                Cancel
+              </button>
+            )}
+
+            {step < 5 ? (
+              <button
+                type="button"
+                onClick={handleNextStep}
+                className="min-h-[46px] px-5 py-2.5 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 text-slate-950 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors border border-amber-400 shadow-xs"
+              >
+                <span>Continue</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || isPausedByAdmin || isSuspendedClient}
+                className="min-h-[46px] px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-sm transition-colors"
+              >
+                <span>
+                  {submitting
+                    ? 'Submitting...'
+                    : t('Submit Loan Application', 'लोन आवेदन सबमिट करें')}
+                </span>
+                <Check className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

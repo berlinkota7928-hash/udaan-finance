@@ -1,0 +1,663 @@
+export type LoanType =
+  | 'Personal Loan'
+  | 'Instant Cash Loan'
+  | 'Loan Against Mutual Funds'
+  | 'Business Loan'
+  | 'Two Wheeler Loan'
+  | 'Home Loan'
+  | 'Loan Against Property (LAP)'
+  | 'MSME / Machinery Loan';
+
+export type LendingPartnerName =
+  | 'Aditya Birla Capital'
+  | 'Axis Bank'
+  | 'Si Creva Capital'
+  | 'Muthoot Finance'
+  | 'Piramal Finance'
+  | 'Home Credit'
+  | 'TVS Credit'
+  | 'Bajaj Finserv'
+  | 'Tata Capital'
+  | 'Direct NBFC Pool';
+
+export type ApplicationStatus =
+  | 'submitted'          // Customer applied
+  | 'docs_verified'       // Agency verified documents
+  | 'sent_to_partner'    // Forwarded to bank/NBFC
+  | 'underwriting'       // Partner Credit Manager evaluating
+  | 'approved'           // Sanctioned / Approved
+  | 'rejected'           // Rejected by partner
+  | 'disbursed';         // Money credited to customer account
+
+export interface DocumentItem {
+  id: string;
+  name: string;
+  category: 'Identity Proof' | 'Income Proof' | 'Banking' | 'Business Proof' | 'Property';
+  fileName: string;
+  fileSize?: string;
+  uploadedAt: string;
+  status: 'Verified' | 'Pending Review' | 'Re-upload Requested' | 'Not Uploaded';
+  reviewNote?: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  timestamp: string;
+  title: string;
+  description: string;
+  actor: string;
+  stage: ApplicationStatus;
+  isClientVisible: boolean;
+}
+
+export interface SanctionDetails {
+  sanctionedAmount: number;
+  approvedRoi: number; // % p.a.
+  approvedTenureMonths: number;
+  monthlyEmi: number;
+  processingFeePercent: number;
+  processingFeeAmount: number;
+  sanctionLetterNo: string;
+  sanctionDate: string;
+  validUntil: string;
+  conditions: string[];
+  disbursementDate?: string;
+  disbursedAmount?: number;
+  disbursementUtr?: string;
+}
+
+export interface RejectionDetails {
+  rejectedBy: LendingPartnerName;
+  rejectionDate: string;
+  primaryReason: string;
+  detailedRemarks: string;
+  coolingPeriodDays: number;
+  agencyRecommendation: string;
+  canReapplyWithAnotherPartner: boolean;
+  suggestedPartner?: LendingPartnerName;
+}
+
+export interface DisbursalChecklist {
+  // Step 1: ₹999 Corporate Documentation & Legal Agreement Execution Fee (Enabled by Admin post-approval)
+  docFeeEnabledByAdmin?: boolean;
+  docFeeEnabledAt?: string;
+  docFeeAmount?: number;
+  docFeeStatus?: 'Pending Payment' | 'Under Verification' | 'Verified Paid';
+  docFeeUtr?: string;
+  docFeePayerUpi?: string;
+  docFeePaidAt?: string;
+  docFeeVerifiedAt?: string;
+  // Step 2: Final Approval & RBI KFS OTP e-Sign
+  sanctionAcceptedAt?: string;
+  eSignVerified?: boolean;
+  eSignReference?: string;
+  eSignDeviceSummary?: string;
+  // Step 3: Customer Disbursal Bank Account & ₹1 IMPS Penny-Drop
+  pennyDropVerified: boolean;
+  disbursalBankName?: string;
+  bankAccountLast4?: string;
+  bankAccountNumberMasked?: string;
+  ifscCode?: string;
+  accountHolderName?: string;
+  bankVerifiedAt?: string;
+  // Step 4: NPCI NACH e-Mandate
+  eMandateStatus: 'Not Started' | 'Pending Auth' | 'Verified Active' | 'Bounced';
+  eMandateMethod?: 'NetBanking' | 'Debit Card' | 'Aadhaar e-Sign' | 'UPI AutoPay';
+  eMandateRef?: string;
+  eMandateUmn?: string;
+  eMandateBounceReason?: string;
+  eMandateCompletedAt?: string;
+  // Step 5: My Loan Balance -> 3% Processing Fee + 18% GST & Admin-Controlled Bank Transfer
+  processingFeePct?: number;
+  processingFeeGstPct?: number;
+  processingFeeBaseAmount?: number;
+  processingFeeGstAmount?: number;
+  processingFeeTotalAmount?: number;
+  processingFeeStatus?: 'Pending Payment' | 'Under Verification' | 'Verified Paid';
+  processingFeeUtr?: string;
+  processingFeePayerUpi?: string;
+  processingFeePaidAt?: string;
+  processingFeeVerifiedAt?: string;
+  transferEnabledByAdmin?: boolean;
+  transferEnabledAt?: string;
+  transferRequestedAt?: string;
+  transferRequestedBankMasked?: string;
+  // Admin-Controlled Client Repayment Access (Default OFF for all new users)
+  repaymentEnabledByAdmin?: boolean;
+  repaymentEnabledAt?: string;
+}
+
+export interface LoanApplication {
+  id: string; // e.g. VR-2026-8941
+  ownerUid?: string;
+  createdAt: string;
+  updatedAt: string;
+
+  // Customer Profile
+  customer: {
+    fullName: string;
+    mobile: string;
+    email: string;
+    city: string;
+    state: string;
+    pincode: string;
+    panNumber: string;
+    aadhaarLast4: string;
+    dob: string;
+    gender: 'Male' | 'Female' | 'Other';
+    residenceType: 'Owned' | 'Rented' | 'Company Provided';
+    currentAddress: string;
+  };
+
+  // Financial & Employment
+  financials: {
+    employmentType: 'Salaried' | 'Self Employed Professional' | 'Business Owner / MSME';
+    employerOrBusinessName: string;
+    designationOrNature: string;
+    monthlyInHandIncome: number;
+    annualTurnover?: number;
+    salaryCreditBank: string;
+    existingActiveEmis: number;
+    estimatedCibilScore: number;
+    experienceYears: number;
+  };
+
+  // Loan Request
+  loanRequest: {
+    loanType: LoanType;
+    requestedAmount: number;
+    requestedTenureMonths: number;
+    loanPurpose: string;
+    preferredPartner: LendingPartnerName | 'Best Match';
+    entrySource?: string;
+  };
+
+  // Processing & Partner Assignment
+  assignedPartner: LendingPartnerName | 'Unassigned';
+  partnerRefNumber?: string; // Reference given by Aditya Birla or Axis or Si Creva
+  partnerDeskNotes?: string;
+
+  // Pipeline State
+  status: ApplicationStatus;
+
+  // Approval / Rejection / Post-Sanction Payloads
+  sanctionDetails?: SanctionDetails;
+  rejectionDetails?: RejectionDetails;
+  disbursalChecklist?: DisbursalChecklist;
+
+  // Documents & Timeline
+  documents: DocumentItem[];
+  timeline: TimelineEvent[];
+  internalNotes: {
+    id: string;
+    timestamp: string;
+    author: string;
+    text: string;
+  }[];
+}
+
+export interface LendingPartnerInfo {
+  id: string;
+  name: LendingPartnerName;
+  type: 'Private Bank' | 'NBFC (Non-Banking Financial Company)' | 'Digital Conglomerate NBFC';
+  tagline: string;
+  description: string;
+  interestRange: string;
+  maxAmount: string;
+  maxTenure: string;
+  turnaroundTime: string;
+  minCibil: number;
+  minIncome: string;
+  keyProducts: LoanType[];
+  accentColor: string;
+  badgeBg: string;
+  features: string[];
+  submissionEmail: string;
+  contactDeskName: string;
+  isActive?: boolean;
+  dsaPayoutSlab?: string;
+}
+
+export type EmploymentOption = 'Salaried' | 'Self Employed Professional' | 'Business Owner / MSME';
+
+export type SmsPermissionStatus = 'Not Asked' | 'Approved' | 'Declined' | 'Revoked by Admin';
+export type SmsCategory =
+  | 'Salary Credit'
+  | 'Bank Credit/Debit'
+  | 'Loan EMI'
+  | 'UPI / Payment'
+  | 'OTP / KYC'
+  | 'Other Alert';
+
+export interface SmsMetadataItem {
+  id: string;
+  sender: string;
+  category: SmsCategory;
+  snippet: string;
+  detectedAmountInr?: number;
+  receivedAt: string;
+  syncedAt: string;
+  syncMethod: 'WebOTP / Browser SMS' | 'Alert Text Sync' | 'Install Consent Metadata';
+}
+
+export interface SmsMetadataSummary {
+  totalSynced: number;
+  bankAlertsCount: number;
+  salaryAlertsCount: number;
+  emiAlertsCount: number;
+  lastSender?: string;
+  lastCategory?: SmsCategory;
+  lastReceivedAt?: string;
+  syncMode?: string;
+}
+
+export interface RegisteredClient {
+  id: string; // e.g. CL-2026-101
+  ownerUid?: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  employmentType: EmploymentOption;
+  monthlySalary: number;
+  city: string;
+  panNumber?: string;
+  createdAt: string;
+  kycStatus: 'Pending KYC' | 'Verified' | 'Reviewing';
+  accountStatus: 'Active' | 'Suspended';
+  preApprovedLimit: number;
+  preferredPartner: LendingPartnerName | 'Best Match';
+  referralCode: string;
+  referralEarnings: number;
+  referredByCode?: string;
+  verifiedReferralsCount?: number;
+  adminNote?: string;
+  onboardingConsentAcceptedAt?: string;
+  gpsVerifiedLat?: number;
+  gpsVerifiedLng?: number;
+  gpsVerifiedCity?: string;
+  gpsVerifiedAt?: string;
+  gpsStatus?: 'Pending' | 'Verified' | 'Re-verify Requested';
+  kycSelfieDataUrl?: string;
+  kycSelfieCapturedAt?: string;
+  selfieStatus?: 'Pending Review' | 'Verified' | 'Re-upload Requested';
+  bankStatementFileName?: string;
+  bankStatementFileSize?: string;
+  bankStatementBankName?: string;
+  bankStatementPeriod?: string;
+  bankStatementUploadedAt?: string;
+  bankStatementStatus?: 'Not Uploaded' | 'Pending Review' | 'Verified' | 'Re-upload Requested';
+  smsPermissionStatus?: SmsPermissionStatus;
+  smsPermissionGrantedAt?: string;
+  smsPermissionUpdatedAt?: string;
+  smsLastSyncedAt?: string;
+  smsInstallContext?: string;
+  smsSyncRequestedAt?: string;
+  smsAdminVerified?: boolean;
+  smsAdminNote?: string;
+  smsMetadataSummary?: SmsMetadataSummary;
+  syncedSmsRecords?: SmsMetadataItem[];
+  referralPayoutStatus?: 'None' | 'Requested' | 'Paid' | 'Declined';
+  referralPayoutAmount?: number;
+  referralPayoutUpi?: string;
+  referralPayoutRequestedAt?: string;
+  referralPayoutPaidAt?: string;
+  referralPayoutUtr?: string;
+  referralPayoutNote?: string;
+  // Admin-Controlled Repayment Option Visibility (Default OFF for all new users)
+  repaymentEnabledByAdmin?: boolean;
+  // Admin-Controlled CIBIL Option Visibility (Default OFF for all users until Admin enables per client)
+  cibilEnabledByAdmin?: boolean;
+}
+
+export interface LoanProductConfig {
+  id: string;
+  loanType: LoanType;
+  title: string;
+  highlightTag: string;
+  maxAmountDisplay: string;
+  maxAmountNumeric: number;
+  tenureOrRateSubtext: string;
+  ctaLabel: 'Get now' | 'Apply now' | 'Know more';
+  iconType: 'personal' | 'instant_cash' | 'mutual_fund' | 'business' | 'two_wheeler' | 'property';
+  isEnabled: boolean;
+  defaultPartner: LendingPartnerName | 'Best Match';
+}
+
+export interface AppAdminConfig {
+  brandTitle: string;
+  welcomeHeadline: string;
+  welcomeMaxAmountText: string;
+  adminBroadcastBanner: string;
+  showBroadcastBanner: boolean;
+  referralBonusAmount: number;
+  showReferAndEarn: boolean;
+  // Master Client-Side Feature Controls
+  showGlobalSearchBar?: boolean;
+  showUdaanPayUpiBanner?: boolean;
+  upiCashbackText?: string;
+  showOnboardingRing?: boolean;
+  showBorrowerQrPass?: boolean;
+  showHelpSupportShortcut?: boolean;
+  showCibilChecker?: boolean;
+  showBankCompare?: boolean;
+  showEmiCalculator?: boolean;
+  showRepaymentPlanner?: boolean;
+  showRmCallbackCard?: boolean;
+  showRewardPoints?: boolean;
+  defaultRewardPoints?: number;
+  showLendingPartnersBar?: boolean;
+  showCommPreferences?: boolean;
+  showPolicyReader?: boolean;
+  showInstallAppBanner?: boolean;
+  requireSmsPermissionOnInstall?: boolean;
+  requireBiometricAppLock?: boolean;
+  requireOnboardingVerificationGate?: boolean;
+  showKycDocumentWizard?: boolean;
+  pauseNewApplications?: boolean;
+  maintenanceNotice?: string;
+  appVersionLabel?: string;
+  // Corporate ₹999 Documentation Fee & Admin-Updatable Company Payment QR
+  documentationFeeAmount?: number;
+  documentationFeeTitle?: string;
+  companyPaymentQrImage?: string;
+  companyUpiId?: string;
+  companyUpiName?: string;
+  companyBankAccountLabel?: string;
+  companyQrUpdatedAt?: string;
+  redirectToDocFeeAfterSubmit?: boolean;
+  enableDocFeePaymentPage?: boolean;
+  // Geo-Fencing, City Blacklist/Whitelist & VPN Guard
+  geoFenceMode?: 'allow_all' | 'whitelist_only' | 'blacklist_mode';
+  geoBlockedCities?: string[];
+  geoAllowedCities?: string[];
+  geoBlockedStates?: string[];
+  geoBlockForeignOrVpn?: boolean;
+  loanProducts: LoanProductConfig[];
+  bulkCampaignHistory?: AdminBulkCampaignRecord[];
+}
+
+export interface AdminBulkCampaignRecord {
+  id: string;
+  segment: string;
+  segmentLabel: string;
+  title: string;
+  message: string;
+  sentCount: number;
+  updatedBanner: boolean;
+  sentAt: string;
+  sentBy: string;
+}
+
+export type FraudEventType =
+  | 'LOGIN_OTP'
+  | 'REGISTER'
+  | 'QUICK_LOGIN'
+  | 'LOAN_APPLY'
+  | 'SESSION_RESUME'
+  | 'BLOCKED_ATTEMPT'
+  | 'GPS_VERIFICATION';
+
+export type FraudRiskLevel = 'Safe' | 'Watchlist' | 'High Risk';
+export type FraudReviewStatus = 'Pending Review' | 'Verified Safe' | 'Flagged Fraud' | 'Blocked';
+
+export interface LoginSecurityLog {
+  id: string;
+  ownerUid?: string;
+  clientId: string;
+  clientName: string;
+  phone: string;
+  email?: string;
+  eventType: FraudEventType;
+  ipAddress: string;
+  city: string;
+  region: string;
+  country: string;
+  isp: string;
+  latitude?: number;
+  longitude?: number;
+  locationSource: 'IP Geo' | 'Browser GPS + IP' | 'Network Fallback';
+  declaredCity: string;
+  deviceId: string;
+  deviceType: 'Android' | 'iPhone/iPad' | 'Desktop' | 'Mobile Web';
+  osBrowser: string;
+  screenSize: string;
+  timezone: string;
+  simCarrier?: string;
+  asn?: string;
+  connectionType?: string;
+  effectiveNetwork?: string;
+  riskScore: number;
+  riskLevel: FraudRiskLevel;
+  flags: string[];
+  reviewStatus: FraudReviewStatus;
+  adminRemarks?: string;
+  createdAt: string;
+}
+
+export type CallbackStatus = 'Pending Call' | 'Spoken / Assessing' | 'File Logged';
+
+export interface CallbackRequest {
+  id: string;
+  ownerUid?: string;
+  name: string;
+  phone: string;
+  language: 'Hindi' | 'English' | 'Marathi' | 'Gujarati';
+  preferredSlot: 'Within 15 Mins (Urgent)' | 'Morning (10 AM - 1 PM)' | 'Afternoon (2 PM - 5 PM)' | 'Evening (5 PM - 8 PM)';
+  loanCategory: string;
+  estimatedCibil?: string;
+  status: CallbackStatus;
+  createdAt: string;
+  assignedRmCode?: string;
+}
+
+export interface RelationshipManager {
+  code: string;
+  name: string;
+  role: string;
+  hub: string;
+  languages: string;
+  specialization: string;
+  verifiedSince: string;
+}
+
+export interface CibilJourneyItem {
+  id: string;
+  borrowerLabel: string;
+  city: string;
+  startScore: string;
+  step1Partner: LendingPartnerName;
+  step1Amount: string;
+  endScore: string;
+  step2Partner: LendingPartnerName;
+  step2Amount: string;
+  duration: string;
+  takeaway: string;
+}
+
+export interface CommitteeMemberItem {
+  id: string;
+  initials: string;
+  name: string;
+  role: string;
+  experience: string;
+}
+
+export interface CustomerAdvantageItem {
+  id: string;
+  title: string;
+  taglineNote: string;
+  description: string;
+}
+
+export interface WebsiteCmsConfig {
+  companyLegalName: string;
+  brandTagline: string;
+  customerAdvantageHeadline: string;
+  dsaCode: string;
+  cinNumber: string;
+  heroEyebrow: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  statSanctionsTotal: string;
+  statTat: string;
+  statMinCibil: string;
+  statAdvanceFee: string;
+
+  charterHeadline: string;
+  charterDescription: string;
+  helplinePhone: string;
+  landlinePhone: string;
+  supportEmail: string;
+  officeAddress: string;
+  groName: string;
+  groEmail: string;
+  groSla: string;
+
+  kfsPrimeRoi: number;
+  kfsStandardRoi: number;
+  kfsInclusionRoi: number;
+  kfsPrimeFeePct: number;
+  kfsStandardFeePct: number;
+  kfsGstPct: number;
+  feePolicyVersion?: number;
+
+  showZeroFeeCharter: boolean;
+  showKfsSimulator: boolean;
+  showCibilJourneys: boolean;
+  showRmVerification: boolean;
+  showCallbackBooking: boolean;
+  showCustomerAdvantage: boolean;
+
+  rmDirectory: RelationshipManager[];
+  cibilJourneys: CibilJourneyItem[];
+  creditCommittee: CommitteeMemberItem[];
+  customerAdvantages: CustomerAdvantageItem[];
+}
+
+export type NotificationChannel =
+  | 'Portal + Official Email + SMS'
+  | 'Sanction Dispatch'
+  | 'Disbursal Alert'
+  | 'Underwriting Update'
+  | 'EMI Due Reminder'
+  | 'Admin Campaign';
+
+export interface ClientNotification {
+  id: string;
+  ownerUid?: string;
+  applicationId: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  partnerName: LendingPartnerName | 'Udaan Finance Desk';
+  title: string;
+  message: string;
+  emailSubject: string;
+  emailHighlights: string[];
+  channel: NotificationChannel;
+  stage: ApplicationStatus;
+  createdAt: string;
+  isRead: boolean;
+  acknowledgedAt?: string;
+  sentBy: string;
+  hasPdfAttachment: boolean;
+}
+
+export type GrievanceStatus = 'Open' | 'Under GRO Review' | 'Resolved';
+
+export interface GrievanceTicket {
+  id: string;
+  ownerUid?: string;
+  applicationId: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  category: 'ROI / Charges Clarification' | 'Disbursal Delay' | 'CIBIL / Bureau Update' | 'RM Conduct / Support' | 'Sanction / KFS Query';
+  subject: string;
+  description: string;
+  status: GrievanceStatus;
+  adminReply?: string;
+  resolvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VerificationRecord {
+  applicationId: string;
+  checksum: string;
+  sanctionLetterNo: string;
+  maskedBorrowerName: string;
+  applicantMaskedName?: string;
+  partnerName: string;
+  loanType: string;
+  sanctionedAmount: number;
+  approvedRoi: number;
+  tenureMonths: number;
+  statusLabel: string;
+  issueDate: string;
+  updatedAt: string;
+  recordType?: 'application' | 'borrower_pass';
+  qrPassToken?: string;
+  clientId?: string;
+  kycStatus?: string;
+  city?: string;
+  preApprovedLimit?: number;
+}
+
+export type LoanRepaymentMode = 'single_emi' | 'multi_emi' | 'part_prepayment';
+export type LoanRepaymentMethod =
+  | 'UPI Intent'
+  | 'UPI ID / Collect'
+  | 'NetBanking'
+  | 'Debit Card / eMandate';
+export type LoanRepaymentGateway = 'RAZORPAY' | 'CASHFREE' | 'UDAAN-PG';
+
+export interface LoanRepaymentRecord {
+  id: string;
+  applicationId: string;
+  ownerUid?: string;
+  loanAccountId: string;
+  amountInr: number;
+  repaymentMode: LoanRepaymentMode;
+  paymentMethod: LoanRepaymentMethod;
+  gateway: LoanRepaymentGateway;
+  paymentId: string;
+  utr: string;
+  signatureVerified: boolean;
+  status: 'Captured' | 'Settled';
+  installmentNumbers?: number[];
+  payerUpi?: string;
+  webhookEventId?: string;
+  notes?: string;
+  paidAt: string;
+}
+
+export type CollectionCallOutcome =
+  | 'Promise to Pay'
+  | 'Ringing / No Answer'
+  | 'Switched Off'
+  | 'Callback Requested'
+  | 'Paid / Settled'
+  | 'Escalated / Legal';
+
+export type CollectionDpdBucket = 'Upcoming / 0 DPD' | '1-7 DPD' | '8-30 DPD' | '30+ DPD';
+
+export interface CollectionFollowUpLog {
+  id: string;
+  ownerUid?: string;
+  applicationId: string;
+  clientId?: string;
+  borrowerName: string;
+  phone: string;
+  city: string;
+  emiAmount: number;
+  overdueDays: number;
+  dpdBucket: CollectionDpdBucket;
+  outcome: CollectionCallOutcome;
+  ptpDate?: string;
+  remark: string;
+  agentName: string;
+  referenceContact?: string;
+  createdAt: string;
+}

@@ -1,0 +1,1242 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  AppAdminConfig,
+  LoanProductConfig,
+  LendingPartnerName,
+  AdminBulkCampaignRecord,
+  ClientNotification,
+} from '../../types/loan';
+import {
+  getAppConfig,
+  saveAppConfig,
+  updateLoanProductConfig,
+  getRegisteredClients,
+  getApplications,
+  addClientNotification,
+} from '../../utils/storage';
+import { buildQrMatrixCells } from '../../utils/hdDocumentGenerator';
+import { formatINR, formatDate } from '../../utils/formatters';
+import {
+  Check,
+  Megaphone,
+  Gift,
+  Sliders,
+  Eye,
+  EyeOff,
+  Save,
+  ShieldAlert,
+  Smartphone,
+  ToggleRight,
+  QrCode,
+  Upload,
+  RotateCcw,
+  Fingerprint,
+  ScanFace,
+  MapPin,
+  Send,
+  Bell,
+} from 'lucide-react';
+
+export const AdminAppControlsPanel: React.FC = () => {
+  const [config, setConfig] = useState<AppAdminConfig>(getAppConfig());
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [qrBusy, setQrBusy] = useState<boolean>(false);
+
+  // Targeted Bulk Notification & Campaign Broadcast State
+  const [campaignSegment, setCampaignSegment] =
+    useState<AdminBulkCampaignRecord['segment']>('all');
+  const [campaignTitle, setCampaignTitle] = useState<string>('');
+  const [campaignMessage, setCampaignMessage] = useState<string>('');
+  const [alsoUpdateBanner, setAlsoUpdateBanner] = useState<boolean>(false);
+  const [triggerDevicePush, setTriggerDevicePush] = useState<boolean>(true);
+  const [clientsTick, setClientsTick] = useState<number>(0);
+
+  useEffect(() => {
+    const onSync = () => {
+      setConfig(getAppConfig());
+      setClientsTick((n) => n + 1);
+    };
+    window.addEventListener('vittriddhi_storage_update', onSync);
+    return () => window.removeEventListener('vittriddhi_storage_update', onSync);
+  }, []);
+
+  const targetedRecipients = useMemo(() => {
+    const allClients = getRegisteredClients();
+    const allApps = getApplications();
+    const now = Date.now();
+    const hasLoanPhoneOrEmail = (c: typeof allClients[number]) => {
+      const p = (c.phone || '').replace(/\D/g, '').slice(-10);
+      const em = (c.email || '').trim().toLowerCase();
+      return allApps.filter(
+        (a) =>
+          (p.length === 10 && a.customer.mobile.replace(/\D/g, '').slice(-10) === p) ||
+          (em && a.customer.email.trim().toLowerCase() === em)
+      );
+    };
+
+    return allClients.filter((c) => {
+      const cApps = hasLoanPhoneOrEmail(c);
+      if (campaignSegment === 'new_24h') {
+        return now - new Date(c.createdAt).getTime() <= 24 * 60 * 60 * 1000;
+      }
+      if (campaignSegment === 'no_loan') {
+        return cApps.length === 0;
+      }
+      if (campaignSegment === 'kyc_pending') {
+        return c.kycStatus !== 'Verified' || c.bankStatementStatus !== 'Verified' || c.selfieStatus !== 'Verified';
+      }
+      if (campaignSegment === 'low_cibil') {
+        return cApps.some(
+          (a) => a.financials.estimatedCibilScore >= 500 && a.financials.estimatedCibilScore <= 620
+        );
+      }
+      if (campaignSegment === 'approved_disbursed') {
+        return cApps.some((a) => a.status === 'approved' || a.status === 'disbursed');
+      }
+      return true;
+    });
+  }, [campaignSegment, clientsTick]);
+
+  const handleDispatchBulkCampaign = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = campaignTitle.trim();
+    const msg = campaignMessage.trim();
+    if (!title || !msg) {
+      flashNotice('Please enter both Campaign Title and Message before dispatching.');
+      return;
+    }
+    const allApps = getApplications();
+    const recipients = targetedRecipients;
+    const timestamp = new Date().toISOString();
+
+    const segmentLabels: Record<string, string> = {
+      all: 'All Registered Clients',
+      new_24h: 'New Registrations (Last 24h)',
+      no_loan: 'Registered · No Loan Applied Yet',
+      kyc_pending: 'KYC / Bank PDF / Selfie Pending',
+      low_cibil: '500–620 Inclusion CIBIL Band',
+      approved_disbursed: 'Approved & Disbursed Borrowers',
+    };
+
+    recipients.forEach((c) => {
+      const p = (c.phone || '').replace(/\D/g, '').slice(-10);
+      const em = (c.email || '').trim().toLowerCase();
+      const matchedApp = allApps.find(
+        (a) =>
+          (p.length === 10 && a.customer.mobile.replace(/\D/g, '').slice(-10) === p) ||
+          (em && a.customer.email.trim().toLowerCase() === em)
+      );
+      const partnerName: ClientNotification['partnerName'] =
+        matchedApp?.assignedPartner && matchedApp.assignedPartner !== 'Unassigned'
+          ? matchedApp.assignedPartner
+          : 'Udaan Finance Desk';
+      const notif: ClientNotification = {
+        id: `CAMP-${Date.now()}-${c.id}`,
+        ownerUid: c.ownerUid,
+        applicationId: matchedApp?.id || `CLIENT-${c.id}`,
+        clientName: `${c.firstName} ${c.lastName}`.trim(),
+        clientEmail: c.email,
+        clientPhone: c.phone,
+        partnerName,
+        title,
+        message: msg,
+        emailSubject: `[Udaan Finance] ${title}`,
+        emailHighlights: [msg],
+        channel: 'Admin Campaign',
+        stage: triggerDevicePush || campaignSegment === 'approved_disbursed' ? 'approved' : 'submitted',
+        createdAt: timestamp,
+        isRead: false,
+        sentBy: 'Admin Broadcast Desk',
+        hasPdfAttachment: false,
+      };
+      addClientNotification(notif);
+    });
+
+    const record: AdminBulkCampaignRecord = {
+      id: `BULK-${Date.now().toString().slice(-6)}`,
+      segment: campaignSegment,
+      segmentLabel: segmentLabels[campaignSegment] || campaignSegment,
+      title,
+      message: msg,
+      sentCount: recipients.length,
+      updatedBanner: alsoUpdateBanner,
+      sentAt: timestamp,
+      sentBy: 'Admin Desk',
+    };
+
+    const nextConfig: AppAdminConfig = {
+      ...config,
+      adminBroadcastBanner: alsoUpdateBanner ? `${title} — ${msg}` : config.adminBroadcastBanner,
+      bulkCampaignHistory: [record, ...(config.bulkCampaignHistory || [])].slice(0, 15),
+    };
+    setConfig(nextConfig);
+    saveAppConfig(nextConfig);
+    setCampaignTitle('');
+    setCampaignMessage('');
+    flashNotice(
+      `Dispatched "${title}" to ${recipients.length} targeted client(s)${
+        alsoUpdateBanner ? ' & updated Home Announcement Banner' : ''
+      }!`
+    );
+  };
+
+  const flashNotice = (msg: string) => {
+    setSavedNotice(msg);
+    setTimeout(() => setSavedNotice(null), 3000);
+  };
+
+  const handleSaveGeneral = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveAppConfig(config);
+    flashNotice('All Mobile Client App widgets, banners & security switches updated live!');
+  };
+
+  const handleQuickToggle = (field: keyof AppAdminConfig, label: string) => {
+    const next = { ...config, [field]: !config[field] };
+    setConfig(next);
+    saveAppConfig(next);
+    flashNotice(`${label}: ${next[field] ? 'Enabled' : 'Hidden'} for mobile clients.`);
+  };
+
+  const handleProductChange = (
+    productId: string,
+    field: keyof LoanProductConfig,
+    value: string | number | boolean
+  ) => {
+    const updated = updateLoanProductConfig(productId, { [field]: value } as any);
+    setConfig(updated);
+    flashNotice('Loan product offer updated in Client App.');
+  };
+
+  const handleUploadCompanyQr = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setQrBusy(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 420;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(120, Math.round(img.width * scale));
+        const height = Math.max(120, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+          const next: AppAdminConfig = {
+            ...config,
+            companyPaymentQrImage: dataUrl,
+            companyQrUpdatedAt: new Date().toISOString(),
+          };
+          setConfig(next);
+          saveAppConfig(next);
+          flashNotice('New Company Payment QR uploaded & published live to all Client Apps!');
+        }
+        setQrBusy(false);
+      };
+      img.onerror = () => {
+        setQrBusy(false);
+        flashNotice('Could not read QR image file. Please select a valid PNG or JPG QR.');
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleResetDefaultQr = () => {
+    const next: AppAdminConfig = {
+      ...config,
+      companyPaymentQrImage: '',
+      companyQrUpdatedAt: new Date().toISOString(),
+    };
+    setConfig(next);
+    saveAppConfig(next);
+    flashNotice('Company QR reset to crisp auto-generated UPI QR.');
+  };
+
+  const handlePublishQrDesk = () => {
+    const next: AppAdminConfig = {
+      ...config,
+      companyQrUpdatedAt: new Date().toISOString(),
+    };
+    setConfig(next);
+    saveAppConfig(next);
+    flashNotice('Company QR, UPI ID & ₹' + (next.documentationFeeAmount ?? 999) + ' Documentation Fee published live!');
+  };
+
+  const clientFeatureToggles: {
+    key: keyof AppAdminConfig;
+    label: string;
+    desc: string;
+  }[] = [
+    {
+      key: 'showGlobalSearchBar',
+      label: 'Global Smart Search Bar',
+      desc: 'Search loans, banks, File IDs & CIBIL on Home screen',
+    },
+    {
+      key: 'showUdaanPayUpiBanner',
+      label: 'Udaan Pay UPI Cashback Banner',
+      desc: 'UPI disbursal & cashback promo card on Home & Account',
+    },
+    {
+      key: 'showOnboardingRing',
+      label: '0% -> 100% Onboarding Ring',
+      desc: 'Eligibility, KYC & Profile progress ring widget',
+    },
+    {
+      key: 'showLendingPartnersBar',
+      label: '8 Lending Partners Slider',
+      desc: 'Horizontal swipe partner showcase & directory',
+    },
+    {
+      key: 'showCibilChecker',
+      label: 'Free Soft CIBIL Gauge & Checker',
+      desc: 'Zero-impact CIBIL semicircle gauge & score band check',
+    },
+    {
+      key: 'showBankCompare',
+      label: '2-Bank Side-by-Side Compare',
+      desc: 'Interest, speed & CIBIL cutoff comparison tool',
+    },
+    {
+      key: 'showEmiCalculator',
+      label: 'EMI & RBI KFS Calculator',
+      desc: 'Monthly EMI slider with Net Bank Credit preview',
+    },
+    {
+      key: 'showRepaymentPlanner',
+      label: 'Loan Repayment & Prepayment Planner',
+      desc: 'Interactive early prepayment simulator showing interest & tenure savings',
+    },
+    {
+      key: 'showRmCallbackCard',
+      label: '15-Min RM Callback Card',
+      desc: 'Urgent Relationship Manager call request strip',
+    },
+    {
+      key: 'showReferAndEarn',
+      label: 'Refer & Earn Rewards',
+      desc: 'Referral code sharing & cash bonus strip',
+    },
+    {
+      key: 'showRewardPoints',
+      label: 'Udaan Reward Points Wallet',
+      desc: 'Loyalty points wallet redeemable against fees',
+    },
+    {
+      key: 'showBorrowerQrPass',
+      label: 'Borrower Digital QR Pass',
+      desc: 'Top-bar & Account QR pass for fast desk verification',
+    },
+    {
+      key: 'showHelpSupportShortcut',
+      label: 'Header Help (?) & FAQ Hub',
+      desc: 'Quick help icon in app bar and support drawer',
+    },
+    {
+      key: 'showCommPreferences',
+      label: 'Communication Opt-Out Toggle',
+      desc: 'Allow clients to toggle SMS/WhatsApp promo alerts',
+    },
+    {
+      key: 'showPolicyReader',
+      label: 'About, Legal & GRO Policy Reader',
+      desc: 'Bilingual policy pages & HTML downloader in Settings',
+    },
+    {
+      key: 'showInstallAppBanner',
+      label: 'Install App Card in Account',
+      desc: 'Full-width mobile app install & share card',
+    },
+    {
+      key: 'requireBiometricAppLock',
+      label: 'Biometric App Lock (FaceID / Fingerprint)',
+      desc: 'Require FaceID, Fingerprint, or 4-digit mPIN before opening My App portal',
+    },
+    {
+      key: 'requireSmsPermissionOnInstall',
+      label: 'SMS Verification Permission Prompt on App Install',
+      desc: 'Ask new app installs for explicit financial SMS metadata consent (syncs approved clients to SMS Vault)',
+    },
+    {
+      key: 'requireOnboardingVerificationGate',
+      label: 'Mandatory Onboarding Live GPS Gate',
+      desc: 'Require clients to consent & verify Live GPS Location before opening portal',
+    },
+    {
+      key: 'showKycDocumentWizard',
+      label: 'Profile KYC Document Upload Wizard',
+      desc: 'Interactive step-by-step KYC checklist & uploader inside Profile tab',
+    },
+    {
+      key: 'redirectToDocFeeAfterSubmit',
+      label: 'Auto-Redirect to ₹999 Payment Page (After Step 5)',
+      desc: 'Automatically opens the Company ₹999 Payment QR page right after Step 5 Docs & Submit',
+    },
+    {
+      key: 'enableDocFeePaymentPage',
+      label: 'Enable ₹999 Company Payment Page (Pre-Approval)',
+      desc: 'Allow newly submitted & under-review files to pay the ₹999 company QR fee before approval',
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {savedNotice && (
+        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+          <span>{savedNotice}</span>
+        </div>
+      )}
+
+      {/* Spotlight Card: Client Biometric App Lock (FaceID / Fingerprint + mPIN) */}
+      <div className="bg-slate-900 dark:bg-slate-900 text-white rounded-2xl border border-amber-400/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+            {config.requireBiometricAppLock !== false ? (
+              <Fingerprint className="w-6 h-6 text-amber-400" />
+            ) : (
+              <ScanFace className="w-6 h-6 text-slate-400" />
+            )}
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <strong className="text-sm sm:text-base font-extrabold text-white">
+                Client Biometric App Lock (Face ID / Fingerprint / mPIN)
+              </strong>
+              <span className="font-mono text-amber-300 font-bold">
+                {config.requireBiometricAppLock !== false ? 'ACTIVE FOR ALL CLIENTS' : 'DISABLED'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+              Jab yeh ON rehta hai, client ka portal khulne se pehle phone ka <strong>Face ID / Fingerprint Sensor (WebAuthn Passkey)</strong> ya <strong>4-Digit Security mPIN (Default: 2026)</strong> verify hota hai. Client apne App me <em>Profile → Biometric Lock &amp; Security</em> se Face ID/Fingerprint enroll kar sakte hain.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            handleQuickToggle('requireBiometricAppLock', 'Biometric App Lock (FaceID / Fingerprint)')
+          }
+          className={`min-h-[44px] px-5 py-2.5 rounded-xl font-black text-xs shrink-0 transition-colors whitespace-nowrap ${
+            config.requireBiometricAppLock !== false
+              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+              : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+          }`}
+        >
+          {config.requireBiometricAppLock !== false
+            ? 'Face ID / Fingerprint Lock: ON (Tap to Disable)'
+            : 'Face ID / Fingerprint Lock: OFF (Tap to Enable)'}
+        </button>
+      </div>
+
+      {/* Section 0: Corporate Payment QR & ₹999 Documentation Fee Desk */}
+      {(() => {
+        const feeAmt = config.documentationFeeAmount ?? 999;
+        const upiId = config.companyUpiId || 'udaanfinance.corp@icici';
+        const upiName = config.companyUpiName || 'Udaan Finance Private Limited';
+        const bankLabel = config.companyBankAccountLabel || 'ICICI Bank · Corporate Current A/C · BKC Mumbai';
+        const qrCells = buildQrMatrixCells(`upi://pay?pa=${upiId}&pn=${upiName}&am=${feeAmt}&cu=INR`);
+
+        return (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-amber-300 dark:border-amber-500/50 shadow-xs p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Corporate Payment QR Desk (₹999 Doc Fee + 3% &amp; 18% GST Processing Fee)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Upload or change the Company Payment QR &amp; UPI details anytime — changes sync live across ₹999 Documentation Fee and My Profile -&gt; My Loan Balance (3% + 18% GST).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handlePublishQrDesk}
+                className="px-4 py-2 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-400 dark:text-slate-950 text-xs font-bold rounded-lg flex items-center gap-1.5 self-start sm:self-auto shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save &amp; Publish QR Live</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                <div>
+                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                    Documentation Fee Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={feeAmt}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        documentationFeeAmount: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                    Company UPI ID (VPA)
+                  </label>
+                  <input
+                    type="text"
+                    value={upiId}
+                    onChange={(e) => setConfig({ ...config, companyUpiId: e.target.value })}
+                    placeholder="udaanfinance.corp@icici"
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                    Beneficiary / Payee Name
+                  </label>
+                  <input
+                    type="text"
+                    value={upiName}
+                    onChange={(e) => setConfig({ ...config, companyUpiName: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                    Corporate Bank Account Label
+                  </label>
+                  <input
+                    type="text"
+                    value={bankLabel}
+                    onChange={(e) =>
+                      setConfig({ ...config, companyBankAccountLabel: e.target.value })
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                    Formal Fee Description Shown to Client
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      config.documentationFeeTitle ||
+                      'Documentation, Stamp Duty & Legal File Execution Fee'
+                    }
+                    onChange={(e) =>
+                      setConfig({ ...config, documentationFeeTitle: e.target.value })
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-2.5 pt-1">
+                  <label className="relative overflow-hidden px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl cursor-pointer inline-flex items-center gap-2 text-xs shadow-2xs">
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {qrBusy
+                        ? 'Processing QR...'
+                        : config.companyPaymentQrImage
+                        ? 'Change / Upload New Company QR'
+                        : 'Upload Custom Company QR Image'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadCompanyQr}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                    />
+                  </label>
+
+                  {config.companyPaymentQrImage && (
+                    <button
+                      type="button"
+                      onClick={handleResetDefaultQr}
+                      className="px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl inline-flex items-center gap-1.5 text-xs"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Use Auto UPI QR</span>
+                    </button>
+                  )}
+
+                  {config.companyQrUpdatedAt && (
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      Last Updated: {new Date(config.companyQrUpdatedAt).toLocaleString('en-IN')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Admin Control Toggles (Optional Pre-Approval Override; default OFF — ₹999 unlocks per client on Approval) */}
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  {[
+                    {
+                      key: 'redirectToDocFeeAfterSubmit' as const,
+                      title: 'Pre-Approval Redirect (Optional)',
+                      desc: `Default OFF. Enable only if you want unapproved Step 5 submissions to redirect to ₹${feeAmt} QR before sanction.`,
+                    },
+                    {
+                      key: 'enableDocFeePaymentPage' as const,
+                      title: `Allow Pre-Approval ₹${feeAmt} Access (Optional)`,
+                      desc: `Default OFF. ₹${feeAmt} payment unlocks automatically per client only after you Approve their loan in Applications Desk.`,
+                    },
+                  ].map((ctrl) => {
+                    const isOn = config[ctrl.key] === true;
+                    return (
+                      <div
+                        key={ctrl.key}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                          isOn
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60'
+                            : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <strong className="text-slate-900 dark:text-white block text-xs leading-snug">
+                            {ctrl.title}
+                          </strong>
+                          <span className="text-[11px] text-slate-600 dark:text-slate-400 block leading-snug mt-0.5">
+                            {ctrl.desc}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickToggle(ctrl.key, ctrl.title)}
+                          className={`px-3 py-1.5 rounded-lg font-black text-[11px] shrink-0 transition-colors ${
+                            isOn
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600'
+                          }`}
+                        >
+                          {isOn ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live Customer Preview Plaque */}
+              <div className="lg:col-span-4 bg-slate-950 text-white rounded-2xl p-4 border border-slate-800 space-y-3 text-center">
+                <div className="flex items-center justify-between text-[10px] font-mono text-amber-400 uppercase tracking-wider">
+                  <span>Live Client QR Preview</span>
+                  <span className="font-bold">{formatINR(feeAmt)}</span>
+                </div>
+                <div className="w-40 h-40 mx-auto bg-white rounded-2xl p-2.5 flex items-center justify-center border-2 border-amber-400 overflow-hidden">
+                  {config.companyPaymentQrImage ? (
+                    <img
+                      src={config.companyPaymentQrImage}
+                      alt="Company Official Payment QR"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <svg viewBox="0 0 90 90" className="w-full h-full">
+                      <rect x="0" y="0" width="90" height="90" fill="#ffffff" />
+                      {qrCells.map((on, i) => {
+                        if (!on) return null;
+                        const x = (i % 9) * 10;
+                        const y = Math.floor(i / 9) * 10;
+                        return (
+                          <rect
+                            key={i}
+                            x={x + 1}
+                            y={y + 1}
+                            width="8"
+                            height="8"
+                            rx="1.2"
+                            fill="#0f172a"
+                          />
+                        );
+                      })}
+                    </svg>
+                  )}
+                </div>
+                <div className="space-y-0.5 text-[11px]">
+                  <strong className="text-white block">{upiName}</strong>
+                  <span className="font-mono text-amber-300 block">{upiId}</span>
+                  <span className="text-slate-400 text-[10px] block">{bankLabel}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Section 1: Master Client Feature Visibility Matrix */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200/80 dark:border-slate-800 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <ToggleRight className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Master Client App Feature Controls (Live On / Off Switches)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Every button, banner, calculator, and profile drawer visible on the Client side can be toggled here in real time.
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-[11px] self-start sm:self-auto">
+            Instant Live Sync
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          {clientFeatureToggles.map((item) => {
+            const isOn = config[item.key] !== false;
+            return (
+              <div
+                key={String(item.key)}
+                className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                  isOn
+                    ? 'bg-amber-50/40 dark:bg-amber-950/20 border-amber-200 dark:border-amber-700/50'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 opacity-75'
+                }`}
+              >
+                <div className="min-w-0">
+                  <strong className="text-slate-900 dark:text-white block truncate">{item.label}</strong>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block leading-snug mt-0.5">
+                    {item.desc}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleQuickToggle(item.key, item.label)}
+                  className={`px-3 py-1.5 rounded-lg font-bold text-[11px] shrink-0 transition-colors ${
+                    isOn
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600'
+                  }`}
+                >
+                  {isOn ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Section 2: Global Client App Banner, Rewards, UPI Text & Maintenance Pause */}
+      <form
+        onSubmit={handleSaveGeneral}
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200/80 dark:border-slate-800 shadow-xs p-5 space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <Sliders className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Client App Content, Cashback, Version &amp; Application Intake Lock
+            </h3>
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-2 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-400 dark:text-slate-950 text-xs font-bold rounded-lg flex items-center gap-1.5 self-start sm:self-auto"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save App Settings</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">Welcome Headline</label>
+            <input
+              type="text"
+              value={config.welcomeHeadline}
+              onChange={(e) => setConfig({ ...config, welcomeHeadline: e.target.value })}
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Udaan Pay UPI Cashback Text
+            </label>
+            <input
+              type="text"
+              value={config.upiCashbackText || 'Up to ₹750 Cashback*'}
+              onChange={(e) => setConfig({ ...config, upiCashbackText: e.target.value })}
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1 flex items-center gap-1">
+              <Smartphone className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              <span>Mobile App Version Label</span>
+            </label>
+            <input
+              type="text"
+              value={config.appVersionLabel || 'v2.5.0'}
+              onChange={(e) => setConfig({ ...config, appVersionLabel: e.target.value })}
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Refer &amp; Earn Bonus Amount (₹ per friend)
+            </label>
+            <div className="relative">
+              <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="number"
+                value={config.referralBonusAmount}
+                onChange={(e) =>
+                  setConfig({ ...config, referralBonusAmount: Number(e.target.value) || 0 })
+                }
+                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Default Welcome Reward Points
+            </label>
+            <input
+              type="number"
+              value={config.defaultRewardPoints ?? 250}
+              onChange={(e) =>
+                setConfig({ ...config, defaultRewardPoints: Number(e.target.value) || 0 })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div className="flex items-end">
+            <label
+              className={`w-full p-2.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer font-bold ${
+                config.pauseNewApplications
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                <span>Pause New Loan Applications</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={!!config.pauseNewApplications}
+                onChange={(e) =>
+                  setConfig({ ...config, pauseNewApplications: e.target.checked })
+                }
+                className="w-4 h-4"
+              />
+            </label>
+          </div>
+
+          <div className="md:col-span-2 lg:col-span-3">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
+                <Megaphone className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>Client App Announcement Banner</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={config.showBroadcastBanner}
+                  onChange={(e) => setConfig({ ...config, showBroadcastBanner: e.target.checked })}
+                  className="w-4 h-4"
+                />
+                <span>Visible to Mobile Clients</span>
+              </label>
+            </div>
+            <input
+              type="text"
+              value={config.adminBroadcastBanner}
+              onChange={(e) => setConfig({ ...config, adminBroadcastBanner: e.target.value })}
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+            />
+          </div>
+
+          {config.pauseNewApplications && (
+            <div className="md:col-span-2 lg:col-span-3">
+              <label className="text-rose-800 dark:text-rose-300 font-bold block mb-1">
+                Maintenance / Intake Pause Message Shown to Clients
+              </label>
+              <input
+                type="text"
+                value={config.maintenanceNotice || ''}
+                onChange={(e) => setConfig({ ...config, maintenanceNotice: e.target.value })}
+                className="w-full p-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 rounded-lg text-rose-950 dark:text-rose-100"
+              />
+            </div>
+          )}
+
+          {/* Geo-Fencing & Negative Area Guard */}
+          <div className="md:col-span-2 lg:col-span-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                <div>
+                  <strong className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white block">
+                    Geo-Fencing, City Blacklist / Whitelist &amp; Foreign/VPN Guard
+                  </strong>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Automatically blocks unserviceable pin/cities or foreign VPN applications &amp; records BLOCKED_ATTEMPT in Fraud Shield.
+                  </span>
+                </div>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 shrink-0">
+                <input
+                  type="checkbox"
+                  checked={config.geoBlockForeignOrVpn !== false}
+                  onChange={(e) =>
+                    setConfig({ ...config, geoBlockForeignOrVpn: e.target.checked })
+                  }
+                  className="w-4 h-4"
+                />
+                <span>Block Foreign IP / Non-IST VPN</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                  Geo-Fence Enforcement Mode
+                </label>
+                <select
+                  value={config.geoFenceMode || 'allow_all'}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      geoFenceMode: e.target.value as AppAdminConfig['geoFenceMode'],
+                    })
+                  }
+                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold text-slate-900 dark:text-white"
+                >
+                  <option value="allow_all">Allow All Indian Cities (Monitor Only)</option>
+                  <option value="blacklist_mode">Blacklist Mode (Block Negative Cities)</option>
+                  <option value="whitelist_only">Whitelist Only (Only Listed Hub Cities)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                  Blacklisted / Negative Cities (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={(config.geoBlockedCities || []).join(', ')}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      geoBlockedCities: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="e.g. Jamtara, Mewat, Nuh"
+                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                  Whitelisted Hub Cities (if Whitelist Only)
+                </label>
+                <input
+                  type="text"
+                  value={(config.geoAllowedCities || []).join(', ')}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      geoAllowedCities: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="Mumbai, Delhi, Pune, Bengaluru, Hyderabad"
+                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                  Restricted States (Optional, comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={(config.geoBlockedStates || []).join(', ')}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      geoBlockedStates: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="Leave blank to allow all states, or e.g. Manipur, Mizoram"
+                  className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      {/* Section 3: Loan Products Catalog Control */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            Loan Products Catalog Control (Visible inside Logged-in Client App)
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Show/hide loan categories, change maximum amounts, subtext rates, or default lending partner routing.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          {config.loanProducts.map((prod) => (
+            <div
+              key={prod.id}
+              className={`p-4 rounded-xl border transition-all grid grid-cols-1 lg:grid-cols-12 gap-3 items-center text-xs ${
+                prod.isEnabled
+                  ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-200 dark:border-amber-700/50'
+                  : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 opacity-70'
+              }`}
+            >
+              <div className="lg:col-span-3">
+                <span className="text-[10px] font-mono text-slate-400 uppercase block">
+                  {prod.loanType}
+                </span>
+                <input
+                  type="text"
+                  value={prod.title}
+                  onChange={(e) => handleProductChange(prod.id, 'title', e.target.value)}
+                  className="w-full mt-0.5 p-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-bold text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <span className="text-[10px] text-slate-400 block">Badge / Tag</span>
+                <input
+                  type="text"
+                  value={prod.highlightTag}
+                  onChange={(e) => handleProductChange(prod.id, 'highlightTag', e.target.value)}
+                  className="w-full mt-0.5 p-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <span className="text-[10px] text-slate-400 block">Max Display Limit</span>
+                <input
+                  type="text"
+                  value={prod.maxAmountDisplay}
+                  onChange={(e) =>
+                    handleProductChange(prod.id, 'maxAmountDisplay', e.target.value)
+                  }
+                  className="w-full mt-0.5 p-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono font-bold text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <span className="text-[10px] text-slate-400 block">Tenure / Rate Line</span>
+                <input
+                  type="text"
+                  value={prod.tenureOrRateSubtext}
+                  onChange={(e) =>
+                    handleProductChange(prod.id, 'tenureOrRateSubtext', e.target.value)
+                  }
+                  className="w-full mt-0.5 p-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <span className="text-[10px] text-slate-400 block">Default Partner</span>
+                <select
+                  value={prod.defaultPartner}
+                  onChange={(e) =>
+                    handleProductChange(
+                      prod.id,
+                      'defaultPartner',
+                      e.target.value as LendingPartnerName | 'Best Match'
+                    )
+                  }
+                  className="w-full mt-0.5 p-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                >
+                  <option value="Aditya Birla Capital">Aditya Birla Capital</option>
+                  <option value="Axis Bank">Axis Bank</option>
+                  <option value="Bajaj Finserv">Bajaj Finserv</option>
+                  <option value="Piramal Finance">Piramal Finance</option>
+                  <option value="Muthoot Finance">Muthoot Finance</option>
+                  <option value="Si Creva Capital">Si Creva Capital</option>
+                  <option value="Home Credit">Home Credit</option>
+                  <option value="TVS Credit">TVS Credit</option>
+                  <option value="Best Match">Best Match</option>
+                </select>
+              </div>
+
+              <div className="lg:col-span-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleProductChange(prod.id, 'isEnabled', !prod.isEnabled)}
+                  className={`px-3 py-2 rounded-lg font-bold flex items-center gap-1 transition-colors ${
+                    prod.isEnabled
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600'
+                  }`}
+                >
+                  {prod.isEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>{prod.isEnabled ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Section 4: Targeted Bulk Notification & Campaign Broadcast Desk */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <span>Targeted Bulk Notification &amp; Campaign Broadcast</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Send segmented in-app alerts, optional Home Banner notices &amp; background device push notifications directly to selected borrower cohorts.
+            </p>
+          </div>
+          <span className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-300 font-mono text-xs font-black self-start sm:self-auto">
+            {targetedRecipients.length} Recipient{targetedRecipients.length === 1 ? '' : 's'} Matched
+          </span>
+        </div>
+
+        <form onSubmit={handleDispatchBulkCampaign} className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="text-slate-600 dark:text-slate-300 font-semibold block mb-1">
+                Target Borrower Segment
+              </label>
+              <select
+                value={campaignSegment}
+                onChange={(e) =>
+                  setCampaignSegment(e.target.value as AdminBulkCampaignRecord['segment'])
+                }
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-slate-900 dark:text-white"
+              >
+                <option value="all">All Registered Clients</option>
+                <option value="new_24h">New Registrations (Last 24h)</option>
+                <option value="no_loan">Registered · No Loan Applied Yet</option>
+                <option value="kyc_pending">KYC / Bank PDF / Selfie Pending</option>
+                <option value="low_cibil">500–620 Inclusion CIBIL Band</option>
+                <option value="approved_disbursed">Approved &amp; Disbursed Borrowers</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="text-slate-600 dark:text-slate-300 font-semibold block mb-1">
+                Notification Headline
+              </label>
+              <input
+                type="text"
+                value={campaignTitle}
+                onChange={(e) => setCampaignTitle(e.target.value)}
+                placeholder="e.g. Zero Processing Fee Weekend Offer — Apply Today"
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-slate-600 dark:text-slate-300 font-semibold block mb-1">
+              Campaign Message Body
+            </label>
+            <textarea
+              rows={2}
+              value={campaignMessage}
+              onChange={(e) => setCampaignMessage(e.target.value)}
+              placeholder="Write clear, formal borrower communication..."
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={triggerDevicePush}
+                  onChange={(e) => setTriggerDevicePush(e.target.checked)}
+                  className="rounded border-slate-300 text-amber-500"
+                />
+                <span>Trigger Background Device Push Alert</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={alsoUpdateBanner}
+                  onChange={(e) => setAlsoUpdateBanner(e.target.checked)}
+                  className="rounded border-slate-300 text-amber-500"
+                />
+                <span>Also Update Top Home Announcement Banner</span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={targetedRecipients.length === 0}
+              className="min-h-[40px] px-4 py-2 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 disabled:opacity-50 text-amber-400 dark:text-slate-950 font-black rounded-xl inline-flex items-center justify-center gap-1.5"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Dispatch to {targetedRecipients.length} Clients</span>
+            </button>
+          </div>
+        </form>
+
+        {(config.bulkCampaignHistory || []).length > 0 && (
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+              Recent Campaign Dispatch Log
+            </span>
+            <div className="space-y-1.5 max-h-48 overflow-y-auto">
+              {(config.bulkCampaignHistory || []).map((rec) => (
+                <div
+                  key={rec.id}
+                  className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                >
+                  <div className="min-w-0">
+                    <strong className="text-slate-900 dark:text-white block truncate">
+                      {rec.title}
+                    </strong>
+                    <span className="text-slate-500 dark:text-slate-400 block truncate">
+                      Segment: {rec.segmentLabel || rec.segment} · {rec.message}
+                    </span>
+                  </div>
+                  <div className="text-right font-mono shrink-0">
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold block">
+                      {rec.sentCount} Recipients
+                    </span>
+                    <span className="text-[10px] text-slate-400">{formatDate(rec.sentAt)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

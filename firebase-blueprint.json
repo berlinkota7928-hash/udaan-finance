@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "PublicWebsiteConfig": {
+      "title": "PublicWebsiteConfig",
+      "description": "Public CMS configuration for Udaan Finance website, KFS rules, RM directory, and trust charter",
+      "type": "object",
+      "properties": {
+        "companyLegalName": { "type": "string", "maxLength": 160 },
+        "brandTagline": { "type": "string", "maxLength": 240 },
+        "dsaCode": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cinNumber": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyLegalName", "dsaCode"]
+    },
+    "VerificationRecord": {
+      "title": "VerificationRecord",
+      "description": "Non-PII public verification record for online Sanction Letter & Checksum verification",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checksum": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sanctionLetterNo": { "type": "string", "maxLength": 80 },
+        "maskedBorrowerName": { "type": "string", "maxLength": 80 },
+        "partnerName": { "type": "string", "maxLength": 80 },
+        "loanType": { "type": "string", "maxLength": 64 },
+        "sanctionedAmount": { "type": "number" },
+        "approvedRoi": { "type": "number" },
+        "tenureMonths": { "type": "number" },
+        "statusLabel": { "type": "string", "maxLength": 64 },
+        "issueDate": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "checksum", "maskedBorrowerName", "partnerName", "statusLabel"]
+    },
+    "LoanApplicationDoc": {
+      "title": "LoanApplicationDoc",
+      "description": "Full borrower loan application dossier synced across client and admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["submitted", "docs_verified", "sent_to_partner", "underwriting", "approved", "rejected", "disbursed"] },
+        "assignedPartner": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "status", "createdAt", "updatedAt"]
+    },
+    "ApplicationDocumentDoc": {
+      "title": "ApplicationDocumentDoc",
+      "description": "Individual borrower loan document stored in subcollection for per-document Verified lock enforcement",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Identity Proof", "Income Proof", "Banking", "Business Proof", "Property"] },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileSize": { "type": "string", "maxLength": 40 },
+        "uploadedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Verified", "Pending Review", "Re-upload Requested", "Not Uploaded"] },
+        "reviewNote": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "applicationId", "ownerUid", "name", "category", "fileName", "uploadedAt", "status"]
+    },
+    "LoanRepaymentDoc": {
+      "title": "LoanRepaymentDoc",
+      "description": "Verified repayment installment receipt captured via payment gateway webhook",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "loanAccountId": { "type": "string", "maxLength": 64 },
+        "amountInr": { "type": "number" },
+        "repaymentMode": { "type": "string", "enum": ["single_emi", "multi_emi", "part_prepayment"] },
+        "paymentMethod": { "type": "string", "enum": ["UPI Intent", "UPI ID / Collect", "NetBanking", "Debit Card / eMandate"] },
+        "gateway": { "type": "string", "enum": ["RAZORPAY", "CASHFREE", "UDAAN-PG"] },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "utr": { "type": "string", "maxLength": 80 },
+        "signatureVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Captured", "Settled"] },
+        "installmentNumbers": { "type": "array", "maxItems": 36 },
+        "payerUpi": { "type": "string", "maxLength": 120 },
+        "webhookEventId": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "paidAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "applicationId", "ownerUid", "loanAccountId", "amountInr", "repaymentMode", "paymentMethod", "gateway", "paymentId", "utr", "signatureVerified", "status", "paidAt"]
+    },
+    "RegisteredClientDoc": {
+      "title": "RegisteredClientDoc",
+      "description": "Registered borrower CRM profile with KYC and pre-approved limit",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "preApprovedLimit": { "type": "number" },
+        "onboardingConsentAcceptedAt": { "type": "string", "maxLength": 64 },
+        "gpsVerifiedLat": { "type": "number" },
+        "gpsVerifiedLng": { "type": "number" },
+        "gpsVerifiedCity": { "type": "string", "maxLength": 80 },
+        "gpsVerifiedAt": { "type": "string", "maxLength": 64 },
+        "gpsStatus": { "type": "string", "enum": ["Pending", "Verified", "Re-verify Requested"] },
+        "kycSelfieDataUrl": { "type": "string", "maxLength": 80000 },
+        "kycSelfieCapturedAt": { "type": "string", "maxLength": 64 },
+        "selfieStatus": { "type": "string", "enum": ["Pending Review", "Verified", "Re-upload Requested"] },
+        "bankStatementFileName": { "type": "string", "maxLength": 140 },
+        "bankStatementFileSize": { "type": "string", "maxLength": 32 },
+        "bankStatementBankName": { "type": "string", "maxLength": 80 },
+        "bankStatementPeriod": { "type": "string", "maxLength": 64 },
+        "bankStatementUploadedAt": { "type": "string", "maxLength": 64 },
+        "bankStatementStatus": { "type": "string", "enum": ["Not Uploaded", "Pending Review", "Verified", "Re-upload Requested"] },
+        "smsPermissionStatus": { "type": "string", "enum": ["Not Asked", "Approved", "Declined", "Revoked by Admin"] },
+        "smsPermissionGrantedAt": { "type": "string", "maxLength": 64 },
+        "smsPermissionUpdatedAt": { "type": "string", "maxLength": 64 },
+        "smsLastSyncedAt": { "type": "string", "maxLength": 64 },
+        "smsInstallContext": { "type": "string", "maxLength": 160 },
+        "smsSyncRequestedAt": { "type": "string", "maxLength": 64 },
+        "smsAdminVerified": { "type": "boolean" },
+        "smsAdminNote": { "type": "string", "maxLength": 500 },
+        "smsMetadataSummary": { "type": "object" },
+        "syncedSmsRecords": { "type": "array", "maxItems": 20 },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "verifiedReferralsCount": { "type": "number" },
+        "referralPayoutStatus": { "type": "string", "enum": ["None", "Requested", "Paid", "Declined"] },
+        "referralPayoutAmount": { "type": "number" },
+        "referralPayoutUpi": { "type": "string", "maxLength": 120 },
+        "referralPayoutRequestedAt": { "type": "string", "maxLength": 64 },
+        "referralPayoutPaidAt": { "type": "string", "maxLength": 64 },
+        "referralPayoutUtr": { "type": "string", "maxLength": 80 },
+        "referralPayoutNote": { "type": "string", "maxLength": 240 },
+        "repaymentEnabledByAdmin": { "type": "boolean" },
+        "cibilEnabledByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "firstName", "phone", "email"]
+    },
+    "ClientNotificationDoc": {
+      "title": "ClientNotificationDoc",
+      "description": "Official loan alert & email dispatch synced to client inbox",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 240 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "applicationId", "title", "isRead", "createdAt"]
+    },
+    "CallbackRequestDoc": {
+      "title": "CallbackRequestDoc",
+      "description": "15-minute RM priority callback booking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Pending Call", "Spoken / Assessing", "File Logged"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "status", "createdAt"]
+    },
+    "GrievanceTicketDoc": {
+      "title": "GrievanceTicketDoc",
+      "description": "GRO support and grievance escalation ticket (48-Hr SLA)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["Open", "Under GRO Review", "Resolved"] },
+        "adminReply": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "subject", "category", "description", "status", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Udaan Finance admin profile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["uid", "email"]
+    },
+    "LoginSecurityLogDoc": {
+      "title": "LoginSecurityLogDoc",
+      "description": "Borrower login geolocation, device fingerprint and automated fraud risk audit telemetry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 64 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "eventType": { "type": "string", "maxLength": 40 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "city": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "deviceId": { "type": "string", "maxLength": 80 },
+        "simCarrier": { "type": "string", "maxLength": 120 },
+        "asn": { "type": "string", "maxLength": 40 },
+        "connectionType": { "type": "string", "maxLength": 64 },
+        "effectiveNetwork": { "type": "string", "maxLength": 64 },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["Safe", "Watchlist", "High Risk"] },
+        "reviewStatus": { "type": "string", "enum": ["Pending Review", "Verified Safe", "Flagged Fraud", "Blocked"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "clientId", "phone", "eventType", "riskScore", "riskLevel", "reviewStatus", "createdAt"]
+    },
+    "CollectionFollowUpDoc": {
+      "title": "CollectionFollowUpDoc",
+      "description": "Telecaller recovery follow-up and Promise-to-Pay (PTP) log for active loans",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 64 },
+        "clientId": { "type": "string", "maxLength": 64 },
+        "borrowerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "city": { "type": "string", "maxLength": 80 },
+        "emiAmount": { "type": "number" },
+        "overdueDays": { "type": "number" },
+        "dpdBucket": { "type": "string", "enum": ["Upcoming / 0 DPD", "1-7 DPD", "8-30 DPD", "30+ DPD"] },
+        "outcome": { "type": "string", "enum": ["Promise to Pay", "Ringing / No Answer", "Switched Off", "Callback Requested", "Paid / Settled", "Escalated / Legal"] },
+        "ptpDate": { "type": "string", "maxLength": 40 },
+        "remark": { "type": "string", "maxLength": 600 },
+        "agentName": { "type": "string", "maxLength": 100 },
+        "referenceContact": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "applicationId", "borrowerName", "phone", "outcome", "remark", "agentName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/PublicWebsiteConfig" },
+      "description": "Public CMS, app products, and partner bank metadata synced from Admin Panel"
+    },
+    "/verification_records/{docId}": {
+      "schema": { "$ref": "#/entities/VerificationRecord" },
+      "description": "Non-PII public verification index for verifying Sanction Letter checksums online"
+    },
+    "/loan_applications/{appId}": {
+      "schema": { "$ref": "#/entities/LoanApplicationDoc" },
+      "description": "Owner-isolated and admin-managed loan application files"
+    },
+    "/loan_applications/{appId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/ApplicationDocumentDoc" },
+      "description": "Per-document KYC and banking files with server-enforced Verified locks"
+    },
+    "/loan_applications/{appId}/repayments/{repayId}": {
+      "schema": { "$ref": "#/entities/LoanRepaymentDoc" },
+      "description": "Payment gateway webhook verified installment repayment receipts per loan"
+    },
+    "/registered_clients/{clientId}": {
+      "schema": { "$ref": "#/entities/RegisteredClientDoc" },
+      "description": "Registered borrower CRM records"
+    },
+    "/client_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/ClientNotificationDoc" },
+      "description": "Official notifications and email receipts per application"
+    },
+    "/callback_requests/{cbId}": {
+      "schema": { "$ref": "#/entities/CallbackRequestDoc" },
+      "description": "15-minute RM priority callback bookings"
+    },
+    "/grievance_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/GrievanceTicketDoc" },
+      "description": "Borrower grievance & GRO 48-Hr SLA tickets"
+    },
+    "/login_security_logs/{logId}": {
+      "schema": { "$ref": "#/entities/LoginSecurityLogDoc" },
+      "description": "Borrower login geolocation, device fingerprint and fraud protection audit logs"
+    },
+    "/collection_logs/{logId}": {
+      "schema": { "$ref": "#/entities/CollectionFollowUpDoc" },
+      "description": "Admin telecaller collection follow-up logs and PTP tracking"
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Bootstrapped admin access registry"
+    }
+  }
+}

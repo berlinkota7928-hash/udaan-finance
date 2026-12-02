@@ -1,0 +1,799 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Security Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPhoneVerified() {
+      return isSignedIn() &&
+        request.auth.token.phone_number is string &&
+        request.auth.token.phone_number.size() >= 10 &&
+        request.auth.token.phone_number.size() <= 20;
+    }
+
+    function isVerifiedUser() {
+      return isEmailVerified() || isPhoneVerified();
+    }
+
+    function isAdminToken() {
+      return isEmailVerified() && request.auth.token.email == 'berlinkota7928@gmail.com';
+    }
+
+    function isAdmin() {
+      return isAdminToken() || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap: NO existing() or diff() inside helpers)
+    function isValidPublicConfig(data) {
+      return data.keys().hasAll(['configType', 'payload', 'updatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['configType', 'payload', 'updatedAt', 'serverUpdatedAt']) &&
+        data.configType in ['website_cms', 'app_admin', 'lending_partners'] &&
+        data.payload is map &&
+        isValidBoundedStr(data.updatedAt, 1, 64) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidVerificationRecord(data) {
+      return data.keys().hasAll([
+          'applicationId', 'checksum', 'sanctionLetterNo', 'maskedBorrowerName',
+          'partnerName', 'loanType', 'sanctionedAmount', 'approvedRoi',
+          'tenureMonths', 'statusLabel', 'issueDate', 'updatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'applicationId', 'checksum', 'sanctionLetterNo', 'maskedBorrowerName',
+          'partnerName', 'loanType', 'sanctionedAmount', 'approvedRoi',
+          'tenureMonths', 'statusLabel', 'issueDate', 'updatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.applicationId) &&
+        isValidId(data.checksum) &&
+        isValidBoundedStr(data.sanctionLetterNo, 1, 80) &&
+        isValidBoundedStr(data.maskedBorrowerName, 1, 80) &&
+        isValidBoundedStr(data.partnerName, 1, 80) &&
+        isValidBoundedStr(data.loanType, 1, 64) &&
+        (data.sanctionedAmount is int || data.sanctionedAmount is float) &&
+        (data.approvedRoi is int || data.approvedRoi is float) &&
+        (data.tenureMonths is int || data.tenureMonths is float) &&
+        isValidBoundedStr(data.statusLabel, 1, 64) &&
+        isValidBoundedStr(data.issueDate, 1, 64) &&
+        isValidBoundedStr(data.updatedAt, 1, 64) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidLoanApplication(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'status', 'assignedPartner', 'customer',
+          'financials', 'loanRequest', 'documents', 'timeline',
+          'internalNotes', 'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'status', 'assignedPartner', 'partnerRefNumber',
+          'partnerDeskNotes', 'customer', 'financials', 'loanRequest',
+          'sanctionDetails', 'rejectionDetails', 'disbursalChecklist',
+          'documents', 'timeline', 'internalNotes',
+          'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.status in ['submitted', 'docs_verified', 'sent_to_partner', 'underwriting', 'approved', 'rejected', 'disbursed'] &&
+        isValidBoundedStr(data.assignedPartner, 1, 80) &&
+        data.customer is map &&
+        data.financials is map &&
+        data.loanRequest is map &&
+        data.documents is list && data.documents.size() <= 40 &&
+        data.timeline is list && data.timeline.size() <= 100 &&
+        data.internalNotes is list && data.internalNotes.size() <= 50 &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        isValidBoundedStr(data.updatedAt, 1, 64) &&
+        data.serverUpdatedAt == request.time &&
+        (!('partnerRefNumber' in data) || isValidBoundedStr(data.partnerRefNumber, 0, 80)) &&
+        (!('partnerDeskNotes' in data) || isValidBoundedStr(data.partnerDeskNotes, 0, 1000)) &&
+        (!('sanctionDetails' in data) || data.sanctionDetails is map) &&
+        (!('rejectionDetails' in data) || data.rejectionDetails is map) &&
+        (!('disbursalChecklist' in data) || data.disbursalChecklist is map);
+    }
+
+    function isValidApplicationDocument(data) {
+      return data.keys().hasAll([
+          'id', 'applicationId', 'ownerUid', 'name', 'category',
+          'fileName', 'uploadedAt', 'status', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'applicationId', 'ownerUid', 'name', 'category',
+          'fileName', 'fileSize', 'uploadedAt', 'status', 'reviewNote',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.applicationId) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.name, 1, 160) &&
+        data.category in ['Identity Proof', 'Income Proof', 'Banking', 'Business Proof', 'Property'] &&
+        isValidBoundedStr(data.fileName, 1, 200) &&
+        (!('fileSize' in data) || isValidBoundedStr(data.fileSize, 0, 40)) &&
+        isValidBoundedStr(data.uploadedAt, 1, 64) &&
+        data.status in ['Verified', 'Pending Review', 'Re-upload Requested', 'Not Uploaded'] &&
+        (!('reviewNote' in data) || isValidBoundedStr(data.reviewNote, 0, 500)) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidLoanRepayment(data) {
+      return data.keys().hasAll([
+          'id', 'applicationId', 'ownerUid', 'loanAccountId', 'amountInr',
+          'repaymentMode', 'paymentMethod', 'gateway', 'paymentId', 'utr',
+          'signatureVerified', 'status', 'paidAt', 'serverCreatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'applicationId', 'ownerUid', 'loanAccountId', 'amountInr',
+          'repaymentMode', 'paymentMethod', 'gateway', 'paymentId', 'utr',
+          'signatureVerified', 'status', 'installmentNumbers', 'payerUpi',
+          'webhookEventId', 'notes', 'paidAt', 'serverCreatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.applicationId) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.loanAccountId, 1, 64) &&
+        (data.amountInr is int || data.amountInr is float) &&
+        data.amountInr >= 1 && data.amountInr <= 10000000 &&
+        data.repaymentMode in ['single_emi', 'multi_emi', 'part_prepayment'] &&
+        data.paymentMethod in ['UPI Intent', 'UPI ID / Collect', 'NetBanking', 'Debit Card / eMandate'] &&
+        data.gateway in ['RAZORPAY', 'CASHFREE', 'UDAAN-PG'] &&
+        isValidBoundedStr(data.paymentId, 1, 128) &&
+        isValidBoundedStr(data.utr, 1, 80) &&
+        data.signatureVerified is bool &&
+        data.status in ['Captured', 'Settled'] &&
+        (!('installmentNumbers' in data) ||
+          (data.installmentNumbers is list &&
+            data.installmentNumbers.size() <= 36 &&
+            (data.installmentNumbers.size() == 0 || data.installmentNumbers[0] is int))) &&
+        (!('payerUpi' in data) || isValidBoundedStr(data.payerUpi, 0, 120)) &&
+        (!('webhookEventId' in data) || isValidBoundedStr(data.webhookEventId, 0, 80)) &&
+        (!('notes' in data) || isValidBoundedStr(data.notes, 0, 240)) &&
+        isValidBoundedStr(data.paidAt, 1, 64) &&
+        data.serverCreatedAt == request.time;
+    }
+
+    function isValidRegisteredClient(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'firstName', 'lastName', 'email', 'phone',
+          'employmentType', 'monthlySalary', 'city', 'createdAt',
+          'kycStatus', 'accountStatus', 'preApprovedLimit', 'preferredPartner',
+          'referralCode', 'referralEarnings', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'firstName', 'lastName', 'email', 'phone',
+          'employmentType', 'monthlySalary', 'city', 'panNumber', 'createdAt',
+          'kycStatus', 'accountStatus', 'preApprovedLimit', 'preferredPartner',
+          'referralCode', 'referralEarnings', 'referredByCode', 'verifiedReferralsCount', 'adminNote',
+          'onboardingConsentAcceptedAt', 'gpsVerifiedLat', 'gpsVerifiedLng',
+          'gpsVerifiedCity', 'gpsVerifiedAt', 'gpsStatus', 'kycSelfieDataUrl', 'kycSelfieCapturedAt', 'selfieStatus',
+          'bankStatementFileName', 'bankStatementFileSize', 'bankStatementBankName',
+          'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus',
+          'smsPermissionStatus', 'smsPermissionGrantedAt', 'smsPermissionUpdatedAt',
+          'smsLastSyncedAt', 'smsInstallContext', 'smsSyncRequestedAt',
+          'smsAdminVerified', 'smsAdminNote', 'smsMetadataSummary', 'syncedSmsRecords',
+          'referralPayoutStatus', 'referralPayoutAmount', 'referralPayoutUpi',
+          'referralPayoutRequestedAt', 'referralPayoutPaidAt', 'referralPayoutUtr', 'referralPayoutNote',
+          'repaymentEnabledByAdmin', 'cibilEnabledByAdmin',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.firstName, 1, 80) &&
+        isValidBoundedStr(data.lastName, 0, 80) &&
+        isValidBoundedStr(data.email, 3, 160) &&
+        isValidBoundedStr(data.phone, 6, 20) &&
+        isValidBoundedStr(data.employmentType, 1, 60) &&
+        (data.monthlySalary is int || data.monthlySalary is float) &&
+        isValidBoundedStr(data.city, 1, 80) &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        data.kycStatus in ['Pending KYC', 'Verified', 'Reviewing'] &&
+        data.accountStatus in ['Active', 'Suspended'] &&
+        (data.preApprovedLimit is int || data.preApprovedLimit is float) &&
+        isValidBoundedStr(data.preferredPartner, 1, 80) &&
+        isValidBoundedStr(data.referralCode, 1, 40) &&
+        (data.referralEarnings is int || data.referralEarnings is float) &&
+        (!('referredByCode' in data) || isValidBoundedStr(data.referredByCode, 0, 40)) &&
+        (!('verifiedReferralsCount' in data) || ((data.verifiedReferralsCount is int || data.verifiedReferralsCount is float) && data.verifiedReferralsCount >= 0 && data.verifiedReferralsCount <= 5000)) &&
+        (!('panNumber' in data) || isValidBoundedStr(data.panNumber, 0, 20)) &&
+        (!('adminNote' in data) || isValidBoundedStr(data.adminNote, 0, 500)) &&
+        (!('onboardingConsentAcceptedAt' in data) || isValidBoundedStr(data.onboardingConsentAcceptedAt, 0, 64)) &&
+        (!('gpsVerifiedLat' in data) || data.gpsVerifiedLat is int || data.gpsVerifiedLat is float) &&
+        (!('gpsVerifiedLng' in data) || data.gpsVerifiedLng is int || data.gpsVerifiedLng is float) &&
+        (!('gpsVerifiedCity' in data) || isValidBoundedStr(data.gpsVerifiedCity, 0, 80)) &&
+        (!('gpsVerifiedAt' in data) || isValidBoundedStr(data.gpsVerifiedAt, 0, 64)) &&
+        (!('gpsStatus' in data) || data.gpsStatus in ['Pending', 'Verified', 'Re-verify Requested']) &&
+        (!('kycSelfieDataUrl' in data) || isValidBoundedStr(data.kycSelfieDataUrl, 0, 80000)) &&
+        (!('kycSelfieCapturedAt' in data) || isValidBoundedStr(data.kycSelfieCapturedAt, 0, 64)) &&
+        (!('selfieStatus' in data) || data.selfieStatus in ['Pending Review', 'Verified', 'Re-upload Requested']) &&
+        (!('bankStatementFileName' in data) || isValidBoundedStr(data.bankStatementFileName, 0, 140)) &&
+        (!('bankStatementFileSize' in data) || isValidBoundedStr(data.bankStatementFileSize, 0, 32)) &&
+        (!('bankStatementBankName' in data) || isValidBoundedStr(data.bankStatementBankName, 0, 80)) &&
+        (!('bankStatementPeriod' in data) || isValidBoundedStr(data.bankStatementPeriod, 0, 64)) &&
+        (!('bankStatementUploadedAt' in data) || isValidBoundedStr(data.bankStatementUploadedAt, 0, 64)) &&
+        (!('bankStatementStatus' in data) || data.bankStatementStatus in ['Not Uploaded', 'Pending Review', 'Verified', 'Re-upload Requested']) &&
+        (!('smsPermissionStatus' in data) || data.smsPermissionStatus in ['Not Asked', 'Approved', 'Declined', 'Revoked by Admin']) &&
+        (!('smsPermissionGrantedAt' in data) || isValidBoundedStr(data.smsPermissionGrantedAt, 0, 64)) &&
+        (!('smsPermissionUpdatedAt' in data) || isValidBoundedStr(data.smsPermissionUpdatedAt, 0, 64)) &&
+        (!('smsLastSyncedAt' in data) || isValidBoundedStr(data.smsLastSyncedAt, 0, 64)) &&
+        (!('smsInstallContext' in data) || isValidBoundedStr(data.smsInstallContext, 0, 160)) &&
+        (!('smsSyncRequestedAt' in data) || isValidBoundedStr(data.smsSyncRequestedAt, 0, 64)) &&
+        (!('smsAdminVerified' in data) || data.smsAdminVerified is bool) &&
+        (!('smsAdminNote' in data) || isValidBoundedStr(data.smsAdminNote, 0, 500)) &&
+        (!('smsMetadataSummary' in data) || data.smsMetadataSummary is map) &&
+        (!('syncedSmsRecords' in data) ||
+          (data.syncedSmsRecords is list &&
+            data.syncedSmsRecords.size() <= 20 &&
+            (data.syncedSmsRecords.size() == 0 || data.syncedSmsRecords[0] is map))) &&
+        (!('referralPayoutStatus' in data) || data.referralPayoutStatus in ['None', 'Requested', 'Paid', 'Declined']) &&
+        (!('referralPayoutAmount' in data) || ((data.referralPayoutAmount is int || data.referralPayoutAmount is float) && data.referralPayoutAmount >= 0 && data.referralPayoutAmount <= 1000000)) &&
+        (!('referralPayoutUpi' in data) || isValidBoundedStr(data.referralPayoutUpi, 0, 120)) &&
+        (!('referralPayoutRequestedAt' in data) || isValidBoundedStr(data.referralPayoutRequestedAt, 0, 64)) &&
+        (!('referralPayoutPaidAt' in data) || isValidBoundedStr(data.referralPayoutPaidAt, 0, 64)) &&
+        (!('referralPayoutUtr' in data) || isValidBoundedStr(data.referralPayoutUtr, 0, 80)) &&
+        (!('referralPayoutNote' in data) || isValidBoundedStr(data.referralPayoutNote, 0, 240)) &&
+        (!('repaymentEnabledByAdmin' in data) || data.repaymentEnabledByAdmin is bool) &&
+        (!('cibilEnabledByAdmin' in data) || data.cibilEnabledByAdmin is bool) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidClientNotification(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'applicationId', 'clientName', 'clientEmail', 'clientPhone',
+          'partnerName', 'title', 'message', 'emailSubject', 'emailHighlights',
+          'channel', 'stage', 'createdAt', 'isRead', 'sentBy', 'hasPdfAttachment',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'applicationId', 'clientName', 'clientEmail', 'clientPhone',
+          'partnerName', 'title', 'message', 'emailSubject', 'emailHighlights',
+          'channel', 'stage', 'createdAt', 'isRead', 'acknowledgedAt', 'sentBy', 'hasPdfAttachment',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.applicationId) &&
+        isValidBoundedStr(data.clientName, 1, 120) &&
+        isValidBoundedStr(data.clientEmail, 3, 160) &&
+        isValidBoundedStr(data.clientPhone, 6, 20) &&
+        isValidBoundedStr(data.partnerName, 1, 80) &&
+        isValidBoundedStr(data.title, 1, 240) &&
+        isValidBoundedStr(data.message, 1, 1500) &&
+        isValidBoundedStr(data.emailSubject, 1, 240) &&
+        data.emailHighlights is list && data.emailHighlights.size() <= 15 &&
+        isValidBoundedStr(data.channel, 1, 80) &&
+        data.stage in ['submitted', 'docs_verified', 'sent_to_partner', 'underwriting', 'approved', 'rejected', 'disbursed'] &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        data.isRead is bool &&
+        (!('acknowledgedAt' in data) || isValidBoundedStr(data.acknowledgedAt, 1, 64)) &&
+        isValidBoundedStr(data.sentBy, 1, 160) &&
+        data.hasPdfAttachment is bool &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidCallbackRequest(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'name', 'phone', 'language', 'preferredSlot',
+          'loanCategory', 'status', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'name', 'phone', 'language', 'preferredSlot',
+          'loanCategory', 'estimatedCibil', 'status', 'createdAt', 'assignedRmCode',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.name, 1, 100) &&
+        isValidBoundedStr(data.phone, 6, 20) &&
+        data.language in ['Hindi', 'English', 'Marathi', 'Gujarati'] &&
+        isValidBoundedStr(data.preferredSlot, 1, 64) &&
+        isValidBoundedStr(data.loanCategory, 1, 160) &&
+        (!('estimatedCibil' in data) || isValidBoundedStr(data.estimatedCibil, 0, 20)) &&
+        data.status in ['Pending Call', 'Spoken / Assessing', 'File Logged'] &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        (!('assignedRmCode' in data) || isValidBoundedStr(data.assignedRmCode, 0, 32)) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidGrievanceTicket(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'applicationId', 'clientName', 'clientPhone',
+          'category', 'subject', 'description', 'status',
+          'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'applicationId', 'clientName', 'clientPhone', 'clientEmail',
+          'category', 'subject', 'description', 'status', 'adminReply', 'resolvedAt',
+          'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.applicationId, 1, 64) &&
+        isValidBoundedStr(data.clientName, 1, 120) &&
+        isValidBoundedStr(data.clientPhone, 6, 20) &&
+        (!('clientEmail' in data) || isValidBoundedStr(data.clientEmail, 0, 160)) &&
+        isValidBoundedStr(data.category, 1, 80) &&
+        isValidBoundedStr(data.subject, 1, 200) &&
+        isValidBoundedStr(data.description, 1, 1500) &&
+        data.status in ['Open', 'Under GRO Review', 'Resolved'] &&
+        (!('adminReply' in data) || isValidBoundedStr(data.adminReply, 0, 1500)) &&
+        (!('resolvedAt' in data) || isValidBoundedStr(data.resolvedAt, 0, 64)) &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        isValidBoundedStr(data.updatedAt, 1, 64) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'serverCreatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'serverCreatedAt']) &&
+        isValidId(data.uid) &&
+        isValidBoundedStr(data.email, 3, 160) &&
+        (!('displayName' in data) || isValidBoundedStr(data.displayName, 0, 120)) &&
+        data.serverCreatedAt == request.time;
+    }
+
+    function isValidLoginSecurityLog(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'clientId', 'clientName', 'phone', 'eventType',
+          'ipAddress', 'city', 'region', 'country', 'isp', 'locationSource',
+          'declaredCity', 'deviceId', 'deviceType', 'osBrowser', 'screenSize',
+          'timezone', 'riskScore', 'riskLevel', 'flags', 'reviewStatus',
+          'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'clientId', 'clientName', 'phone', 'email', 'eventType',
+          'ipAddress', 'city', 'region', 'country', 'isp', 'latitude', 'longitude',
+          'locationSource', 'declaredCity', 'deviceId', 'deviceType', 'osBrowser',
+          'screenSize', 'timezone', 'simCarrier', 'asn', 'connectionType', 'effectiveNetwork',
+          'riskScore', 'riskLevel', 'flags',
+          'reviewStatus', 'adminRemarks', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.clientId, 1, 64) &&
+        isValidBoundedStr(data.clientName, 1, 120) &&
+        isValidBoundedStr(data.phone, 4, 20) &&
+        (!('email' in data) || isValidBoundedStr(data.email, 0, 160)) &&
+        data.eventType in ['LOGIN_OTP', 'REGISTER', 'QUICK_LOGIN', 'LOAN_APPLY', 'SESSION_RESUME', 'BLOCKED_ATTEMPT', 'GPS_VERIFICATION'] &&
+        isValidBoundedStr(data.ipAddress, 1, 64) &&
+        isValidBoundedStr(data.city, 1, 80) &&
+        isValidBoundedStr(data.region, 0, 80) &&
+        isValidBoundedStr(data.country, 1, 80) &&
+        isValidBoundedStr(data.isp, 0, 160) &&
+        (!('latitude' in data) || data.latitude is int || data.latitude is float) &&
+        (!('longitude' in data) || data.longitude is int || data.longitude is float) &&
+        data.locationSource in ['IP Geo', 'Browser GPS + IP', 'Network Fallback'] &&
+        isValidBoundedStr(data.declaredCity, 0, 80) &&
+        isValidBoundedStr(data.deviceId, 1, 80) &&
+        data.deviceType in ['Android', 'iPhone/iPad', 'Desktop', 'Mobile Web'] &&
+        isValidBoundedStr(data.osBrowser, 1, 160) &&
+        isValidBoundedStr(data.screenSize, 1, 40) &&
+        isValidBoundedStr(data.timezone, 1, 64) &&
+        (!('simCarrier' in data) || isValidBoundedStr(data.simCarrier, 0, 120)) &&
+        (!('asn' in data) || isValidBoundedStr(data.asn, 0, 40)) &&
+        (!('connectionType' in data) || isValidBoundedStr(data.connectionType, 0, 64)) &&
+        (!('effectiveNetwork' in data) || isValidBoundedStr(data.effectiveNetwork, 0, 64)) &&
+        (data.riskScore is int || data.riskScore is float) &&
+        data.riskScore >= 0 && data.riskScore <= 100 &&
+        data.riskLevel in ['Safe', 'Watchlist', 'High Risk'] &&
+        data.flags is list && data.flags.size() <= 10 &&
+        (data.flags.size() == 0 || data.flags[0] is string) &&
+        data.reviewStatus in ['Pending Review', 'Verified Safe', 'Flagged Fraud', 'Blocked'] &&
+        (!('adminRemarks' in data) || isValidBoundedStr(data.adminRemarks, 0, 500)) &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidCollectionLog(data) {
+      return data.keys().hasAll([
+          'id', 'applicationId', 'borrowerName', 'phone', 'city',
+          'emiAmount', 'overdueDays', 'dpdBucket', 'outcome', 'remark',
+          'agentName', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'applicationId', 'clientId', 'borrowerName', 'phone', 'city',
+          'emiAmount', 'overdueDays', 'dpdBucket', 'outcome', 'ptpDate', 'remark',
+          'agentName', 'referenceContact', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        (!('ownerUid' in data) || isValidId(data.ownerUid)) &&
+        isValidId(data.applicationId) &&
+        (!('clientId' in data) || isValidBoundedStr(data.clientId, 0, 64)) &&
+        isValidBoundedStr(data.borrowerName, 1, 120) &&
+        isValidBoundedStr(data.phone, 4, 20) &&
+        isValidBoundedStr(data.city, 0, 80) &&
+        (data.emiAmount is int || data.emiAmount is float) &&
+        data.emiAmount >= 0 && data.emiAmount <= 10000000 &&
+        (data.overdueDays is int || data.overdueDays is float) &&
+        data.overdueDays >= 0 && data.overdueDays <= 3650 &&
+        data.dpdBucket in ['Upcoming / 0 DPD', '1-7 DPD', '8-30 DPD', '30+ DPD'] &&
+        data.outcome in ['Promise to Pay', 'Ringing / No Answer', 'Switched Off', 'Callback Requested', 'Paid / Settled', 'Escalated / Legal'] &&
+        (!('ptpDate' in data) || isValidBoundedStr(data.ptpDate, 0, 40)) &&
+        isValidBoundedStr(data.remark, 1, 600) &&
+        isValidBoundedStr(data.agentName, 1, 100) &&
+        (!('referenceContact' in data) || isValidBoundedStr(data.referenceContact, 0, 120)) &&
+        isValidBoundedStr(data.createdAt, 1, 64) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    // 4. Collection Rules
+
+    // Public CMS, Product Catalog & Partner Desk Config (Non-PII)
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId in ['website_cms', 'app_admin', 'lending_partners'];
+      allow list: if isAdminToken();
+      allow create, update: if isAdmin() && isValidId(configId) && isValidPublicConfig(incoming());
+      allow delete: if false;
+    }
+
+    // Public Non-PII Sanction Letter & Checksum Verification Records (Exact docId lookup only)
+    match /verification_records/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if isAdminToken();
+      allow create: if isVerifiedUser() && isValidId(docId) && isValidVerificationRecord(incoming()) &&
+        (isAdmin() ||
+          exists(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)) ||
+          existsAfter(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)));
+      allow update: if isAdmin() && isValidId(docId) && isValidVerificationRecord(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Loan Applications (Strictly Owner-Isolated + Admin)
+    match /loan_applications/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(appId) && isValidLoanApplication(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().ownerUid == request.auth.uid &&
+            incoming().status in ['submitted', 'underwriting'] &&
+            incoming().documents.size() == 0 &&
+            !('sanctionDetails' in incoming()) &&
+            !('rejectionDetails' in incoming()) &&
+            (
+              !('disbursalChecklist' in incoming()) ||
+              (
+                (!('docFeeEnabledByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.docFeeEnabledByAdmin != true) &&
+                (!('docFeeStatus' in incoming().disbursalChecklist) || incoming().disbursalChecklist.docFeeStatus != 'Verified Paid') &&
+                (!('processingFeeStatus' in incoming().disbursalChecklist) || incoming().disbursalChecklist.processingFeeStatus != 'Verified Paid') &&
+                (!('transferEnabledByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.transferEnabledByAdmin != true) &&
+                (!('repaymentEnabledByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.repaymentEnabledByAdmin != true)
+              )
+            ))
+        );
+      allow update: if isVerifiedUser() && isValidId(appId) && isValidLoanApplication(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            existing().status != 'disbursed' &&
+            (
+              // Action A: Owner updates timeline or disbursal checklist (cannot modify documents array, self-approve verified fees, or unlock transfer)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'disbursalChecklist', 'updatedAt', 'serverUpdatedAt']) &&
+                (
+                  !('disbursalChecklist' in incoming()) ||
+                  (
+                    (!('docFeeEnabledByAdmin' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.docFeeEnabledByAdmin != true ||
+                      ('disbursalChecklist' in existing() && 'docFeeEnabledByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.docFeeEnabledByAdmin == true)) &&
+                    (!('docFeeStatus' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.docFeeStatus != 'Verified Paid' ||
+                      ('disbursalChecklist' in existing() && 'docFeeStatus' in existing().disbursalChecklist && existing().disbursalChecklist.docFeeStatus == 'Verified Paid')) &&
+                    (!('disbursalChecklist' in existing()) || !('docFeeStatus' in existing().disbursalChecklist) || existing().disbursalChecklist.docFeeStatus != 'Verified Paid' ||
+                      (('docFeeStatus' in incoming().disbursalChecklist) && incoming().disbursalChecklist.docFeeStatus == 'Verified Paid' &&
+                        (!('docFeeUtr' in existing().disbursalChecklist) || (('docFeeUtr' in incoming().disbursalChecklist) && incoming().disbursalChecklist.docFeeUtr == existing().disbursalChecklist.docFeeUtr)))) &&
+                    (!('processingFeeStatus' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.processingFeeStatus != 'Verified Paid' ||
+                      ('disbursalChecklist' in existing() && 'processingFeeStatus' in existing().disbursalChecklist && existing().disbursalChecklist.processingFeeStatus == 'Verified Paid')) &&
+                    (!('disbursalChecklist' in existing()) || !('processingFeeStatus' in existing().disbursalChecklist) || existing().disbursalChecklist.processingFeeStatus != 'Verified Paid' ||
+                      (('processingFeeStatus' in incoming().disbursalChecklist) && incoming().disbursalChecklist.processingFeeStatus == 'Verified Paid' &&
+                        (!('processingFeeUtr' in existing().disbursalChecklist) || (('processingFeeUtr' in incoming().disbursalChecklist) && incoming().disbursalChecklist.processingFeeUtr == existing().disbursalChecklist.processingFeeUtr)))) &&
+                    (!('transferEnabledByAdmin' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.transferEnabledByAdmin != true ||
+                      ('disbursalChecklist' in existing() && 'transferEnabledByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.transferEnabledByAdmin == true)) &&
+                    (!('repaymentEnabledByAdmin' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.repaymentEnabledByAdmin != true ||
+                      ('disbursalChecklist' in existing() && 'repaymentEnabledByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.repaymentEnabledByAdmin == true))
+                  )
+                )
+              ) ||
+              // Action B: Owner requests NBFC rescue re-route on a rejected file
+              (existing().status == 'rejected' && incoming().status == 'sent_to_partner' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedPartner', 'partnerRefNumber', 'timeline', 'updatedAt', 'serverUpdatedAt']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(appId);
+
+      // Per-Document Subcollection (Server-Enforced Lock: Once Verified, client cannot overwrite or delete even via DevTools/API)
+      match /documents/{docId} {
+        allow get: if isSignedIn() && isValidId(appId) && isValidId(docId) && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && isValidId(appId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+        allow create: if isVerifiedUser() && isValidId(appId) && isValidId(docId) && isValidApplicationDocument(incoming()) &&
+          incoming().id == docId &&
+          incoming().applicationId == appId &&
+          incoming().serverCreatedAt == request.time &&
+          (
+            isAdmin() ||
+            (incoming().ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/loan_applications/$(appId)).data.ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/loan_applications/$(appId)).data.status != 'disbursed' &&
+              incoming().status in ['Not Uploaded', 'Pending Review'] &&
+              !('reviewNote' in incoming()))
+          );
+        allow update: if isVerifiedUser() && isValidId(appId) && isValidId(docId) && isValidApplicationDocument(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().applicationId == existing().applicationId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/loan_applications/$(appId)).data.status != 'disbursed' &&
+              existing().status != 'Verified' &&
+              incoming().status in ['Not Uploaded', 'Pending Review'] &&
+              (!('reviewNote' in incoming()) || (('reviewNote' in existing()) && incoming().reviewNote == existing().reviewNote)))
+          );
+        allow delete: if isAdmin() && isValidId(appId) && isValidId(docId);
+      }
+
+      // Immutable Repayment Receipts Subcollection (Supports disbursed/approved quick repayments without loosening parent disbursed lock)
+      match /repayments/{repayId} {
+        allow get: if isSignedIn() && isValidId(appId) && isValidId(repayId) && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && isValidId(appId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+        allow create: if isVerifiedUser() && isValidId(appId) && isValidId(repayId) && isValidLoanRepayment(incoming()) &&
+          incoming().id == repayId &&
+          incoming().applicationId == appId &&
+          (
+            isAdmin() ||
+            (incoming().ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/loan_applications/$(appId)).data.ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/loan_applications/$(appId)).data.status in ['approved', 'disbursed'])
+          );
+        allow update: if isAdmin() && isValidId(appId) && isValidId(repayId) && isValidLoanRepayment(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().applicationId == existing().applicationId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt;
+        allow delete: if isAdmin() && isValidId(appId) && isValidId(repayId);
+      }
+    }
+
+    // Registered Client CRM Profiles (Strictly Owner-Isolated + Admin)
+    match /registered_clients/{clientId} {
+      allow get: if isSignedIn() && isValidId(clientId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(clientId) && isValidRegisteredClient(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().ownerUid == request.auth.uid &&
+            incoming().kycStatus == 'Pending KYC' &&
+            incoming().accountStatus == 'Active' &&
+            incoming().preApprovedLimit >= 0 &&
+            incoming().preApprovedLimit <= 5000000 &&
+            incoming().referralEarnings == 0 &&
+            (!('verifiedReferralsCount' in incoming()) || incoming().verifiedReferralsCount == 0) &&
+            !('adminNote' in incoming()) &&
+            !('smsAdminNote' in incoming()) &&
+            !('smsSyncRequestedAt' in incoming()) &&
+            (!('smsAdminVerified' in incoming()) || incoming().smsAdminVerified != true) &&
+            (!('smsPermissionStatus' in incoming()) || incoming().smsPermissionStatus in ['Not Asked', 'Approved', 'Declined']) &&
+            (!('syncedSmsRecords' in incoming()) || incoming().smsPermissionStatus == 'Approved') &&
+            (!('gpsStatus' in incoming()) || incoming().gpsStatus == 'Pending') &&
+            (!('selfieStatus' in incoming()) || incoming().selfieStatus == 'Pending Review') &&
+            (!('bankStatementStatus' in incoming()) || incoming().bankStatementStatus in ['Not Uploaded', 'Pending Review']) &&
+            !('referralPayoutStatus' in incoming()) &&
+            !('referralPayoutAmount' in incoming()) &&
+            !('referralPayoutUpi' in incoming()) &&
+            !('referralPayoutRequestedAt' in incoming()) &&
+            !('referralPayoutPaidAt' in incoming()) &&
+            !('referralPayoutUtr' in incoming()) &&
+            !('referralPayoutNote' in incoming()) &&
+            (!('repaymentEnabledByAdmin' in incoming()) || incoming().repaymentEnabledByAdmin != true) &&
+            (!('cibilEnabledByAdmin' in incoming()) || incoming().cibilEnabledByAdmin != true))
+        );
+      allow update: if isVerifiedUser() && isValidId(clientId) && isValidRegisteredClient(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid &&
+            existing().accountStatus == 'Active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'firstName', 'lastName', 'city', 'employmentType', 'monthlySalary', 'panNumber', 'preferredPartner',
+              'onboardingConsentAcceptedAt', 'gpsVerifiedLat', 'gpsVerifiedLng', 'gpsVerifiedCity', 'gpsVerifiedAt', 'gpsStatus',
+              'kycSelfieDataUrl', 'kycSelfieCapturedAt', 'selfieStatus',
+              'bankStatementFileName', 'bankStatementFileSize', 'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus',
+              'smsPermissionStatus', 'smsPermissionGrantedAt', 'smsPermissionUpdatedAt', 'smsLastSyncedAt', 'smsInstallContext', 'smsMetadataSummary', 'syncedSmsRecords',
+              'referralPayoutStatus', 'referralPayoutAmount', 'referralPayoutUpi', 'referralPayoutRequestedAt',
+              'serverUpdatedAt'
+            ]) &&
+            // Lock verified profile & PAN fields until Admin changes kycStatus away from Verified
+            (existing().kycStatus != 'Verified' ||
+              !incoming().diff(existing()).affectedKeys().hasAny([
+                'firstName', 'lastName', 'city', 'employmentType', 'monthlySalary', 'panNumber', 'preferredPartner'
+              ])) &&
+            // Lock verified GPS fields until Admin enables re-verify
+            (!('gpsStatus' in existing()) || existing().gpsStatus != 'Verified' ||
+              !incoming().diff(existing()).affectedKeys().hasAny([
+                'gpsVerifiedLat', 'gpsVerifiedLng', 'gpsVerifiedCity', 'gpsVerifiedAt', 'gpsStatus'
+              ])) &&
+            // Lock verified Selfie fields until Admin enables re-upload
+            (!('selfieStatus' in existing()) || existing().selfieStatus != 'Verified' ||
+              !incoming().diff(existing()).affectedKeys().hasAny([
+                'kycSelfieDataUrl', 'kycSelfieCapturedAt', 'selfieStatus'
+              ])) &&
+            // Lock verified Bank Statement fields until Admin enables re-upload
+            (!('bankStatementStatus' in existing()) || existing().bankStatementStatus != 'Verified' ||
+              !incoming().diff(existing()).affectedKeys().hasAny([
+                'bankStatementFileName', 'bankStatementFileSize', 'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus'
+              ])) &&
+            // Lock SMS consent & synced metadata when Admin Verified or Revoked by Admin
+            (
+              ((!('smsAdminVerified' in existing()) || existing().smsAdminVerified != true) &&
+                (!('smsPermissionStatus' in existing()) || existing().smsPermissionStatus != 'Revoked by Admin')) ||
+              !incoming().diff(existing()).affectedKeys().hasAny([
+                'smsPermissionStatus', 'smsPermissionGrantedAt', 'smsPermissionUpdatedAt',
+                'smsLastSyncedAt', 'smsInstallContext', 'smsMetadataSummary', 'syncedSmsRecords'
+              ])
+            ) &&
+            // Clients cannot set smsPermissionStatus to Revoked by Admin and cannot sync SMS records unless Approved
+            (!('smsPermissionStatus' in incoming()) || incoming().smsPermissionStatus in ['Not Asked', 'Approved', 'Declined'] ||
+              ('smsPermissionStatus' in existing() && incoming().smsPermissionStatus == existing().smsPermissionStatus)) &&
+            (!incoming().diff(existing()).affectedKeys().hasAny(['syncedSmsRecords', 'smsLastSyncedAt', 'smsMetadataSummary']) ||
+              ('smsPermissionStatus' in incoming() && incoming().smsPermissionStatus == 'Approved')) &&
+            // Clients cannot self-approve any verification status to Verified
+            (!('gpsStatus' in incoming()) ||
+              incoming().gpsStatus == 'Pending' ||
+              ('gpsStatus' in existing() && incoming().gpsStatus == existing().gpsStatus)) &&
+            (!('selfieStatus' in incoming()) ||
+              incoming().selfieStatus == 'Pending Review' ||
+              ('selfieStatus' in existing() && incoming().selfieStatus == existing().selfieStatus)) &&
+            (!('bankStatementStatus' in incoming()) ||
+              incoming().bankStatementStatus in ['Not Uploaded', 'Pending Review'] ||
+              ('bankStatementStatus' in existing() && incoming().bankStatementStatus == existing().bankStatementStatus)) &&
+            // Clients can only request a referral UPI payout when referralEarnings > 0 and no pending request exists
+            (!incoming().diff(existing()).affectedKeys().hasAny([
+                'referralPayoutStatus', 'referralPayoutAmount', 'referralPayoutUpi', 'referralPayoutRequestedAt'
+              ]) ||
+              (existing().referralEarnings > 0 &&
+                (!('referralPayoutStatus' in existing()) || existing().referralPayoutStatus != 'Requested') &&
+                ('referralPayoutStatus' in incoming()) && incoming().referralPayoutStatus == 'Requested' &&
+                ('referralPayoutAmount' in incoming()) && incoming().referralPayoutAmount > 0 && incoming().referralPayoutAmount <= existing().referralEarnings &&
+                ('referralPayoutUpi' in incoming()) && isValidBoundedStr(incoming().referralPayoutUpi, 5, 120) &&
+                ('referralPayoutRequestedAt' in incoming()) && isValidBoundedStr(incoming().referralPayoutRequestedAt, 10, 64))))
+        );
+      allow delete: if isAdmin() && isValidId(clientId);
+    }
+
+    // Client Notifications & Official Mail Receipts
+    match /client_notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(notifId) && isValidClientNotification(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (incoming().ownerUid == request.auth.uid || isAdmin());
+      allow update: if isVerifiedUser() && isValidId(notifId) && isValidClientNotification(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'acknowledgedAt', 'serverUpdatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // RM 15-Min Callback Requests
+    match /callback_requests/{cbId} {
+      allow get: if isSignedIn() && isValidId(cbId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(cbId) && isValidCallbackRequest(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().ownerUid == request.auth.uid && incoming().status == 'Pending Call')
+        );
+      allow update: if isAdmin() && isValidId(cbId) && isValidCallbackRequest(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().serverCreatedAt == existing().serverCreatedAt;
+      allow delete: if isAdmin() && isValidId(cbId);
+    }
+
+    // GRO Grievance & Escalation Tickets (48-Hr SLA)
+    match /grievance_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(ticketId) && isValidGrievanceTicket(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().ownerUid == request.auth.uid &&
+            incoming().status == 'Open' &&
+            !('adminReply' in incoming()))
+        );
+      allow update: if isVerifiedUser() && isValidId(ticketId) && isValidGrievanceTicket(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid && existing().status != 'Resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['description', 'updatedAt', 'serverUpdatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Login Geolocation & Fraud Telemetry Audit Logs (Owner create/read + Admin full security review)
+    match /login_security_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(logId) && isValidLoginSecurityLog(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().ownerUid == request.auth.uid &&
+            incoming().reviewStatus in ['Pending Review', 'Blocked'] &&
+            !('adminRemarks' in incoming()))
+        );
+      allow update: if isAdmin() && isValidId(logId) && isValidLoginSecurityLog(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().serverCreatedAt == existing().serverCreatedAt;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Admin Collection Follow-Up & Recovery Queue Logs
+    match /collection_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdminToken();
+      allow create: if isAdmin() && isValidId(logId) && isValidCollectionLog(incoming()) &&
+        incoming().serverCreatedAt == request.time;
+      allow update: if isAdmin() && isValidId(logId) && isValidCollectionLog(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().serverCreatedAt == existing().serverCreatedAt;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Admin Registry
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdminToken();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming());
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

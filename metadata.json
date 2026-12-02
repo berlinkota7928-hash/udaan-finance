@@ -1,0 +1,6 @@
+{
+  "name": "VittRiddhi Capital - Loan Distribution & Agency Portal",
+  "description": "Comprehensive loan agency website with customer portal, live application tracker, and admin management for partner banks like Aditya Birla Capital, Axis Bank, and Si Creva Capital NBFC.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

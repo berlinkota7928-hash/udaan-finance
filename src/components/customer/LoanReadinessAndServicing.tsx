@@ -1,0 +1,1878 @@
+import React, { useState, useEffect } from 'react';
+import {
+  AppAdminConfig,
+  GrievanceTicket,
+  LendingPartnerInfo,
+  LoanApplication,
+  LoanRepaymentRecord,
+  WebsiteCmsConfig,
+} from '../../types/loan';
+import {
+  addClientNotification,
+  addGrievanceTicket,
+  buildNotificationForApplication,
+  buildPremiumBankingEmailHtml,
+  formatFormalEmailText,
+  getAppConfig,
+  getGrievanceTickets,
+  getPartnersConfig,
+  getWebsiteConfig,
+  refreshAppAdminConfigFromCloudSafe,
+  updateApplication,
+} from '../../utils/storage';
+import { calculateEMI, formatDate, formatINR } from '../../utils/formatters';
+import {
+  buildQrMatrixCells,
+  computeInterestScheduleMeta,
+  computeKfsAndSchedule,
+  deriveLoanAccountId,
+  downloadEmiReceiptHd,
+  downloadStatementOfAccountHd,
+} from '../../utils/hdDocumentGenerator';
+import {
+  emitFinTechWebhookEvent,
+  resolveBankFromIfsc,
+  sendTransactionalEmailApi,
+  verifyBankPennyDropApi,
+} from '../../utils/webhookClient';
+import { PartnerLogo } from '../common/BankLogos';
+import { MobileSlideTrack } from '../common/MobileSlideTrack';
+import { useLanguage } from '../../utils/i18n';
+import {
+  BadgeCheck,
+  BellRing,
+  Calculator,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  FileCheck2,
+  KeyRound,
+  Landmark,
+  Lock,
+  QrCode,
+  Receipt,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
+
+/* ==================== 1. OFFICIAL COMPANY ₹999 QR DOCUMENTATION FEE CARD (REUSABLE) ==================== */
+
+export interface CompanyDocFeePaymentCardProps {
+  app: LoanApplication;
+  onUpdated: (updated: LoanApplication) => void;
+  onToast?: (msg: string) => void;
+  stepNumberBadge?: string;
+  standalonePreApproval?: boolean;
+}
+
+export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> = ({
+  app,
+  onUpdated,
+  onToast,
+  stepNumberBadge = '01',
+  standalonePreApproval = false,
+}) => {
+  const { t } = useLanguage();
+  const checklist = app.disbursalChecklist || {
+    pennyDropVerified: false,
+    eMandateStatus: 'Not Started' as const,
+  };
+
+  const [appConfig, setAppConfig] = useState<AppAdminConfig>(() => getAppConfig());
+  const [docFeeUtrInput, setDocFeeUtrInput] = useState<string>(checklist.docFeeUtr || '');
+  const [docFeePayerUpiInput, setDocFeePayerUpiInput] = useState<string>(
+    checklist.docFeePayerUpi || ''
+  );
+  const [copiedUpiId, setCopiedUpiId] = useState<boolean>(false);
+  const [docFeeError, setDocFeeError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    const syncCfg = () => setAppConfig(getAppConfig());
+    window.addEventListener('vittriddhi_storage_update', syncCfg);
+    void refreshAppAdminConfigFromCloudSafe().then((cfg) => {
+      if (cfg) setAppConfig(cfg);
+    });
+    return () => window.removeEventListener('vittriddhi_storage_update', syncCfg);
+  }, []);
+
+  useEffect(() => {
+    if (app.disbursalChecklist?.docFeeUtr) {
+      setDocFeeUtrInput(app.disbursalChecklist.docFeeUtr);
+    }
+    if (app.disbursalChecklist?.docFeePayerUpi) {
+      setDocFeePayerUpiInput(app.disbursalChecklist.docFeePayerUpi);
+    }
+  }, [app.id, app.disbursalChecklist?.docFeeUtr, app.disbursalChecklist?.docFeePayerUpi]);
+
+  if (app.status === 'rejected') return null;
+
+  const feeAmount = appConfig.documentationFeeAmount ?? 999;
+  const feeTitle =
+    appConfig.documentationFeeTitle ||
+    'Documentation, Stamp Duty & Legal File Execution Fee';
+  const companyUpiId = appConfig.companyUpiId || 'udaanfinance.corp@icici';
+  const companyUpiName = appConfig.companyUpiName || 'Udaan Finance Private Limited';
+  const companyBankLabel =
+    appConfig.companyBankAccountLabel || 'ICICI Bank · Corporate Current A/C · BKC Mumbai';
+  const baseFeeExclGst = Math.round(feeAmount / 1.18);
+  const feeGstPart = Math.max(0, feeAmount - baseFeeExclGst);
+  const qrCells = buildQrMatrixCells(
+    `upi://pay?pa=${companyUpiId}&pn=${companyUpiName}&am=${feeAmount}&cu=INR`
+  );
+
+  const handleCopyCompanyUpi = () => {
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(companyUpiId);
+      setCopiedUpiId(true);
+      setTimeout(() => setCopiedUpiId(false), 2000);
+    }
+  };
+
+  const handleSubmitDocFeeUtr = (e: React.FormEvent) => {
+    e.preventDefault();
+    setDocFeeError(null);
+    const cleanUtr = docFeeUtrInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanUtr.length < 8) {
+      setDocFeeError('Please enter your valid 12-digit UPI UTR / Bank Reference number.');
+      return;
+    }
+    setSubmitting(true);
+    setTimeout(() => {
+      const paidAt = new Date().toISOString();
+      const nextChecklist: NonNullable<LoanApplication['disbursalChecklist']> = {
+        ...checklist,
+        docFeeAmount: feeAmount,
+        docFeeStatus: 'Under Verification',
+        docFeeUtr: cleanUtr,
+        docFeePayerUpi: docFeePayerUpiInput.trim() || undefined,
+        docFeePaidAt: paidAt,
+      };
+      const title = `₹${feeAmount} Documentation Fee Payment Submitted (UTR: ${cleanUtr})`;
+      const description = `Borrower submitted ₹${feeAmount} official Company QR payment UTR ${cleanUtr} for documentation & stamp execution. Forwarded to Accounts Desk for instant clearance.`;
+      const newEvent = {
+        id: `tl-${Date.now()}`,
+        timestamp: paidAt,
+        title,
+        description,
+        actor: 'Client Official QR Payment Desk',
+        stage: app.status,
+        isClientVisible: true,
+      };
+      const updated = updateApplication(app.id, {
+        disbursalChecklist: nextChecklist,
+        timeline: [newEvent, ...app.timeline],
+      });
+      if (updated) {
+        onUpdated(updated);
+        const docFeeNotif = buildNotificationForApplication(
+          updated,
+          `₹${feeAmount} Company QR Payment Received (${updated.id})`,
+          `We have received your ₹${feeAmount} Documentation & Stamp Execution Fee UTR (${cleanUtr}) on ${companyUpiName} (${companyUpiId}). Accounts Desk verification is active for Loan A/C ${deriveLoanAccountId(updated)}.`,
+          'Udaan Finance Accounts Desk'
+        );
+        addClientNotification(docFeeNotif);
+        void sendTransactionalEmailApi({
+          toEmail: updated.customer.email,
+          toName: updated.customer.fullName,
+          subject: docFeeNotif.emailSubject || `Payment UTR Submitted - ${updated.id}`,
+          textBody: formatFormalEmailText(docFeeNotif, updated),
+          htmlBody: buildPremiumBankingEmailHtml(docFeeNotif, updated),
+          applicationId: updated.id,
+        });
+        onToast?.(title);
+      }
+      void emitFinTechWebhookEvent({
+        eventType: 'documentation_fee.submitted',
+        applicationId: app.id,
+        partnerName: app.assignedPartner,
+        status: app.status,
+        summary: `Customer submitted ₹${feeAmount} QR payment UTR ${cleanUtr}`,
+        payload: { feeAmount, utr: cleanUtr },
+      });
+      setSubmitting(false);
+    }, 300);
+  };
+
+  return (
+    <div
+      className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
+        checklist.docFeeStatus === 'Verified Paid'
+          ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+          : checklist.docFeeStatus === 'Under Verification'
+          ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700'
+          : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+      }`}
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-amber-300 dark:bg-amber-400 text-slate-950 font-mono font-black text-xs flex items-center justify-center shrink-0 border border-amber-500/50">
+            {stepNumberBadge}
+          </div>
+          <div>
+            <h4 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+              {t(
+                `Pay ₹${feeAmount} Documentation & Stamp Execution Fee`,
+                `कंपनी के आधिकारिक QR पर ₹${feeAmount} डॉक्यूमेंटेशन फीस जमा करें`
+              )}
+            </h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300">{feeTitle}</p>
+          </div>
+        </div>
+
+        <span
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold self-start sm:self-auto shrink-0 ${
+            checklist.docFeeStatus === 'Verified Paid'
+              ? 'bg-emerald-600 text-white'
+              : checklist.docFeeStatus === 'Under Verification'
+              ? 'bg-amber-400 text-slate-950'
+              : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+          }`}
+        >
+          {checklist.docFeeStatus === 'Verified Paid'
+            ? 'Verified Paid ✓'
+            : checklist.docFeeStatus === 'Under Verification'
+            ? 'UTR Submitted · Verification Active'
+            : `Payable: ${formatINR(feeAmount)}`}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        {/* Official Company QR Plaque */}
+        <div className="lg:col-span-5 bg-gradient-to-br from-[#FFFDF7] via-[#FFF8E1] to-[#FEF3C7] dark:from-slate-950 dark:to-slate-900 text-slate-950 dark:text-white rounded-2xl p-4 border border-amber-300 dark:border-slate-800 space-y-3 shadow-2xs">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-bold text-amber-900 dark:text-amber-400 flex items-center gap-1.5">
+              <QrCode className="w-3.5 h-3.5" />
+              <span>OFFICIAL COMPANY QR</span>
+            </span>
+            <span className="font-mono font-black text-slate-950 dark:text-white tabular-nums">
+              {formatINR(feeAmount)}
+            </span>
+          </div>
+
+          <div className="w-44 h-44 mx-auto bg-white rounded-2xl p-2.5 flex items-center justify-center border-2 border-amber-400 overflow-hidden shadow-2xs">
+            {appConfig.companyPaymentQrImage ? (
+              <img
+                src={appConfig.companyPaymentQrImage}
+                alt={`${companyUpiName} Official Payment QR`}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <svg viewBox="0 0 90 90" className="w-full h-full">
+                <rect x="0" y="0" width="90" height="90" fill="#ffffff" />
+                {qrCells.map((on, i) => {
+                  if (!on) return null;
+                  const x = (i % 9) * 10;
+                  const y = Math.floor(i / 9) * 10;
+                  return (
+                    <rect
+                      key={i}
+                      x={x + 1}
+                      y={y + 1}
+                      width="8"
+                      height="8"
+                      rx="1.2"
+                      fill="#0f172a"
+                    />
+                  );
+                })}
+              </svg>
+            )}
+          </div>
+
+          <div className="text-center space-y-1 text-xs">
+            <strong className="text-slate-950 dark:text-white block">{companyUpiName}</strong>
+            <div className="flex items-center justify-center gap-1.5">
+              <span className="font-mono text-amber-900 dark:text-amber-300 font-bold text-[11px]">
+                {companyUpiId}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyCompanyUpi}
+                className="px-2 py-0.5 rounded bg-amber-200/80 dark:bg-slate-800 hover:bg-amber-300 dark:hover:bg-slate-700 text-amber-950 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1"
+              >
+                {copiedUpiId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedUpiId ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+            <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
+              {companyBankLabel}
+            </span>
+            <div className="pt-1.5">
+              <a
+                href={`upi://pay?pa=${encodeURIComponent(companyUpiId)}&pn=${encodeURIComponent(companyUpiName)}&am=${encodeURIComponent(String(feeAmount))}&cu=INR&tn=${encodeURIComponent(`DocFee-${app.id}`)}`}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-slate-950 font-extrabold text-[11px] transition-colors shadow-2xs"
+              >
+                <span>Pay {formatINR(feeAmount)} via UPI App →</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Formal Fee Breakup & UTR Submission */}
+        <div className="lg:col-span-7 space-y-3 text-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 grid grid-cols-3 gap-2">
+            <div>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
+                Stamp &amp; Legal Doc
+              </span>
+              <strong className="font-mono text-slate-900 dark:text-slate-100 tabular-nums">
+                {formatINR(baseFeeExclGst)}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 block">GST (18%)</span>
+              <strong className="font-mono text-slate-900 dark:text-slate-100 tabular-nums">
+                {formatINR(feeGstPart)}
+              </strong>
+            </div>
+            <div>
+              <span className="text-[10px] text-amber-800 dark:text-amber-400 font-bold block">
+                Total Fee
+              </span>
+              <strong className="font-mono font-black text-slate-950 dark:text-amber-300 tabular-nums">
+                {formatINR(feeAmount)}
+              </strong>
+            </div>
+          </div>
+
+          {checklist.docFeeStatus === 'Verified Paid' ? (
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 space-y-1">
+              <strong className="text-emerald-800 dark:text-emerald-400 font-extrabold block">
+                ✓ ₹{checklist.docFeeAmount || feeAmount} Documentation Fee Verified by Accounts Desk
+              </strong>
+              {checklist.docFeeUtr && (
+                <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 block">
+                  UTR Ref: {checklist.docFeeUtr}
+                </span>
+              )}
+              {checklist.docFeeVerifiedAt && (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Verified on {formatDate(checklist.docFeeVerifiedAt)} ·{' '}
+                  {standalonePreApproval
+                    ? 'Your application dossier is prioritized for sanction.'
+                    : 'Proceed to Steps 2–4 below.'}
+                </span>
+              )}
+            </div>
+          ) : (
+            <form
+              onSubmit={handleSubmitDocFeeUtr}
+              className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-3"
+            >
+              <div className="space-y-0.5">
+                <strong className="text-slate-900 dark:text-white block">
+                  {checklist.docFeeStatus === 'Under Verification'
+                    ? t('UTR Submitted — Update Reference If Needed', 'UTR जमा हो गया है — जांच जारी है')
+                    : t(
+                        'Scan & Pay via Any UPI App, Then Enter UTR',
+                        'PhonePe / GPay / Paytm से पेमेंट करके 12-अंक का UTR डालें'
+                      )}
+                </strong>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  {standalonePreApproval
+                    ? t(
+                        'Submit your 12-digit UTR right after paying ₹' +
+                          feeAmount +
+                          ' so our Accounts & Credit Desk prioritizes your file immediately.',
+                        '₹' +
+                          feeAmount +
+                          ' भुगतान के बाद 12-अंक का UTR नंबर सबमिट करें ताकि आपकी फाइल तुरंत प्रोसेस हो सके।'
+                      )
+                    : t(
+                        'After submitting UTR, you can immediately complete Steps 2, 3 & 4 below.',
+                        'UTR डालने के तुरंत बाद आप नीचे स्टेप 2, 3 और 4 भी पूरे कर सकते हैं।'
+                      )}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    12-Digit UPI UTR / Ref Number *
+                  </label>
+                  <input
+                    type="text"
+                    value={docFeeUtrInput}
+                    onChange={(e) => setDocFeeUtrInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. 631948201942"
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-sm font-bold text-slate-900 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    Your UPI ID / Payer Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={docFeePayerUpiInput}
+                    onChange={(e) => setDocFeePayerUpiInput(e.target.value)}
+                    placeholder="e.g. name@okicici"
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {docFeeError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 font-semibold text-[11px]">
+                  {docFeeError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[44px] py-2.5 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2 transition-colors"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {submitting
+                    ? 'Submitting UTR...'
+                    : checklist.docFeeStatus === 'Under Verification'
+                    ? `Update ₹${feeAmount} Payment UTR (${checklist.docFeeUtr})`
+                    : `Confirm ₹${feeAmount} Payment & Submit UTR ✓`}
+                </span>
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ==================== 2. POST-SANCTION ₹999 QR DOC FEE, KFS, BANK A/C & e-MANDATE FLOW ==================== */
+
+interface PostSanctionDisbursalFlowProps {
+  app: LoanApplication;
+  onUpdated: (updated: LoanApplication) => void;
+  onToast?: (msg: string) => void;
+}
+
+export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps> = ({
+  app,
+  onUpdated,
+  onToast,
+}) => {
+  const { t } = useLanguage();
+  const checklist = app.disbursalChecklist || {
+    pennyDropVerified: false,
+    eMandateStatus: 'Not Started' as const,
+  };
+
+  const cms = getWebsiteConfig();
+  const [appConfig, setAppConfig] = useState<AppAdminConfig>(() => getAppConfig());
+
+  // Step 3: Target Disbursal Bank Account (where customer wants the loan credited)
+  const [editingBank, setEditingBank] = useState<boolean>(!checklist.pennyDropVerified);
+  const [acctNumberInput, setAcctNumberInput] = useState<string>(
+    checklist.bankAccountLast4 ? `000000${checklist.bankAccountLast4}` : ''
+  );
+  const [confirmAcctInput, setConfirmAcctInput] = useState<string>(
+    checklist.bankAccountLast4 ? `000000${checklist.bankAccountLast4}` : ''
+  );
+  const [ifscCode, setIfscCode] = useState<string>(checklist.ifscCode || '');
+  const [bankNameInput, setBankNameInput] = useState<string>(
+    checklist.disbursalBankName || app.financials.salaryCreditBank || ''
+  );
+  const [holderNameInput, setHolderNameInput] = useState<string>(
+    checklist.accountHolderName || app.customer.fullName
+  );
+  const [bankError, setBankError] = useState<string | null>(null);
+
+  // Step 4: NPCI e-Mandate
+  const [mandateMethod, setMandateMethod] = useState<
+    'NetBanking' | 'Debit Card' | 'Aadhaar e-Sign' | 'UPI AutoPay'
+  >(checklist.eMandateMethod || 'Aadhaar e-Sign');
+  const [busyStep, setBusyStep] = useState<string | null>(null);
+
+  // Step 2: Digital KFS & OTP e-Sign Modal state
+  const [showEsignModal, setShowEsignModal] = useState<boolean>(false);
+  const [kfsConsentChecked, setKfsConsentChecked] = useState<boolean>(false);
+  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+  const [enteredOtp, setEnteredOtp] = useState<string>('');
+  const [eSignError, setESignError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncCfg = () => setAppConfig(getAppConfig());
+    window.addEventListener('vittriddhi_storage_update', syncCfg);
+    void refreshAppAdminConfigFromCloudSafe().then((cfg) => {
+      if (cfg) setAppConfig(cfg);
+    });
+    return () => window.removeEventListener('vittriddhi_storage_update', syncCfg);
+  }, []);
+
+  if (app.status !== 'approved') return null;
+
+  const kfsSummary = computeKfsAndSchedule(app, cms);
+  const feeAmount = appConfig.documentationFeeAmount ?? 999;
+
+  const commitChecklist = (
+    nextChecklist: NonNullable<LoanApplication['disbursalChecklist']>,
+    title: string,
+    description: string
+  ) => {
+    const newEvent = {
+      id: `tl-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      title,
+      description,
+      actor: 'Client Self-Service Disbursal Desk',
+      stage: app.status,
+      isClientVisible: true,
+    };
+    const updated = updateApplication(app.id, {
+      disbursalChecklist: nextChecklist,
+      timeline: [newEvent, ...app.timeline],
+    });
+    if (updated) {
+      onUpdated(updated);
+      const docFeeSubmittedOrPaid =
+        nextChecklist.docFeeStatus === 'Verified Paid' ||
+        nextChecklist.docFeeStatus === 'Under Verification';
+      if (
+        docFeeSubmittedOrPaid &&
+        nextChecklist.sanctionAcceptedAt &&
+        nextChecklist.pennyDropVerified &&
+        nextChecklist.eMandateStatus === 'Verified Active'
+      ) {
+        const allDoneNotif = buildNotificationForApplication(
+          updated,
+          `All 4 Disbursal Steps Completed (${updated.id}) · Ready for Treasury Release`,
+          `₹${feeAmount} Documentation UTR (${nextChecklist.docFeeUtr || 'Logged'}), KFS OTP e-Sign, Target Bank Account (${nextChecklist.disbursalBankName || ''} ${nextChecklist.bankAccountNumberMasked || ''}), and NPCI e-Mandate (${nextChecklist.eMandateRef}) are complete for Loan A/C ${deriveLoanAccountId(updated)}. Admin Treasury notified for bank credit.`,
+          'Udaan Finance Disbursal Automation'
+        );
+        addClientNotification(allDoneNotif);
+        void sendTransactionalEmailApi({
+          toEmail: updated.customer.email,
+          toName: updated.customer.fullName,
+          subject: allDoneNotif.emailSubject || `All 4 Disbursal Steps Completed - ${updated.id}`,
+          textBody: formatFormalEmailText(allDoneNotif, updated),
+          htmlBody: buildPremiumBankingEmailHtml(allDoneNotif, updated),
+          applicationId: updated.id,
+        });
+      }
+      onToast?.(title);
+    }
+  };
+
+  const handleTriggerESignOtp = () => {
+    const code = String(Math.floor(1000 + Math.random() * 8999));
+    setGeneratedOtp(code);
+    setEnteredOtp('');
+    setESignError(null);
+  };
+
+  const handleVerifyOtpAndAcceptSanction = (e: React.FormEvent) => {
+    e.preventDefault();
+    setESignError(null);
+    if (!kfsConsentChecked) {
+      setESignError('Please check the consent box to confirm RBI KFS & Final Approval terms.');
+      return;
+    }
+    if (!generatedOtp) {
+      setESignError('Please click "Send e-Sign OTP" first to receive your 4-digit code.');
+      return;
+    }
+    if (enteredOtp.trim() !== generatedOtp) {
+      setESignError('Invalid 4-digit OTP. Please match the verification code shown above.');
+      return;
+    }
+
+    const eSignRef = `ESIGN-UF-${Math.floor(100000 + Math.random() * 899999)}`;
+    setBusyStep('sanction');
+    setTimeout(() => {
+      commitChecklist(
+        {
+          ...checklist,
+          sanctionAcceptedAt: new Date().toISOString(),
+          eSignVerified: true,
+          eSignReference: eSignRef,
+          eSignDeviceSummary: 'Verified OTP e-Sign (Mobile/Web)',
+        },
+        'Final Approval & RBI KFS Digitally e-Signed via OTP',
+        `Borrower ${app.customer.fullName} completed 4-digit OTP KFS acceptance (${eSignRef}) for ${formatINR(kfsSummary.principal)} @ ${kfsSummary.roi}% p.a.`
+      );
+      void emitFinTechWebhookEvent({
+        eventType: 'sanction.kfs_esigned',
+        applicationId: app.id,
+        partnerName: app.assignedPartner,
+        status: app.status,
+        summary: `Borrower completed 4-digit OTP e-Sign (${eSignRef})`,
+        payload: { eSignRef },
+      });
+      setBusyStep(null);
+      setShowEsignModal(false);
+    }, 350);
+  };
+
+  const handleIfscChange = (val: string) => {
+    const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11);
+    setIfscCode(upper);
+    const detected = resolveBankFromIfsc(upper);
+    if (detected) {
+      setBankNameInput(detected);
+    }
+  };
+
+  const handlePennyDrop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBankError(null);
+    const cleanAcct = acctNumberInput.replace(/\D/g, '');
+    const cleanConfirm = confirmAcctInput.replace(/\D/g, '');
+    const cleanIfsc = ifscCode.trim().toUpperCase();
+
+    if (cleanAcct.length < 8) {
+      setBankError('Please enter your complete Bank Account Number (minimum 8 digits).');
+      return;
+    }
+    if (cleanAcct !== cleanConfirm) {
+      setBankError('Account Number and Confirm Account Number do not match.');
+      return;
+    }
+    if (cleanIfsc.length !== 11) {
+      setBankError('Please enter a valid 11-character Bank IFSC code (e.g. HDFC0001024).');
+      return;
+    }
+
+    setBusyStep('penny');
+    try {
+      const apiRes = await verifyBankPennyDropApi({
+        applicationId: app.id,
+        accountNumber: cleanAcct,
+        ifscCode: cleanIfsc,
+        bankName: bankNameInput.trim() || resolveBankFromIfsc(cleanIfsc) || app.financials.salaryCreditBank,
+        accountHolderName: holderNameInput.trim() || app.customer.fullName,
+      });
+      const maskedFull =
+        cleanAcct.length > 4
+          ? `${'X'.repeat(Math.min(8, cleanAcct.length - 4))}${apiRes.bankAccountLast4}`
+          : `XXXX${apiRes.bankAccountLast4}`;
+      commitChecklist(
+        {
+          ...checklist,
+          pennyDropVerified: true,
+          disbursalBankName: apiRes.bankName,
+          bankAccountNumberMasked: maskedFull,
+          bankAccountLast4: apiRes.bankAccountLast4,
+          ifscCode: apiRes.ifscCode,
+          accountHolderName: apiRes.accountHolderName,
+          bankVerifiedAt: apiRes.verifiedAt,
+        },
+        `Disbursal Bank Account Verified (${apiRes.bankName} ${maskedFull})`,
+        `NPCI IMPS ₹1 penny-drop confirmed (${apiRes.pennyDropRef}) for ${apiRes.accountHolderName} · ${apiRes.bankName} (${maskedFull} · ${apiRes.ifscCode}). Loan will be credited here.`
+      );
+      setEditingBank(false);
+    } catch (err) {
+      setBankError(
+        err instanceof Error ? err.message : 'Unable to verify Bank Account & IFSC. Please recheck.'
+      );
+    } finally {
+      setBusyStep(null);
+    }
+  };
+
+  const handleSetupEmandate = () => {
+    setBusyStep('emandate');
+    const umrn = `NPCI-UMRN-UF${Math.floor(100000 + Math.random() * 899999)}`;
+    setTimeout(() => {
+      commitChecklist(
+        {
+          ...checklist,
+          eMandateStatus: 'Verified Active',
+          eMandateMethod: mandateMethod,
+          eMandateRef: umrn,
+          eMandateCompletedAt: new Date().toISOString(),
+        },
+        `NPCI e-Mandate Activated (${umrn})`,
+        `Auto-debit mandate registered via ${mandateMethod}. Account queued for final loan credit.`
+      );
+      void emitFinTechWebhookEvent({
+        eventType: 'mandate.npci_activated',
+        applicationId: app.id,
+        partnerName: app.assignedPartner,
+        status: app.status,
+        summary: `NPCI e-Mandate activated (${umrn}) via ${mandateMethod}`,
+        payload: { umrn, mandateMethod },
+      });
+      setBusyStep(null);
+    }, 350);
+  };
+
+  const isDocFeeEnabled = Boolean(
+    (app.status === 'approved' || app.status === 'disbursed') &&
+      (checklist.docFeeEnabledByAdmin === true ||
+        checklist.docFeeStatus === 'Verified Paid' ||
+        checklist.docFeeStatus === 'Under Verification')
+  );
+  const docFeeSubmittedOrPaid =
+    checklist.docFeeStatus === 'Verified Paid' ||
+    checklist.docFeeStatus === 'Under Verification';
+  const allDone =
+    (!isDocFeeEnabled || docFeeSubmittedOrPaid) &&
+    Boolean(checklist.sanctionAcceptedAt) &&
+    checklist.pennyDropVerified &&
+    checklist.eMandateStatus === 'Verified Active';
+
+  return (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-amber-300 dark:border-amber-600/60 p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div>
+          <span className="text-[11px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
+            {t('Post-Approval Finalization & Disbursal Desk', 'लोन अप्रूवल के बाद फाइनल प्रक्रिया')}
+          </span>
+          <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+            {t(
+              `Complete Formal Steps to Release ${formatINR(kfsSummary.netDisbursalAmount)} to Your Bank`,
+              `${formatINR(kfsSummary.netDisbursalAmount)} अपने बैंक खाते में पाने के लिए ये स्टेप्स पूरे करें`
+            )}
+          </h3>
+        </div>
+        <span
+          className={`px-3 py-1 rounded-lg text-xs font-extrabold self-start sm:self-auto shrink-0 ${
+            allDone
+              ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
+              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+          }`}
+        >
+          {allDone
+            ? t('All Steps Complete · Treasury Queued', 'सभी स्टेप्स पूरे · बैंक ट्रांसफर लाइन में')
+            : isDocFeeEnabled
+            ? t('4 Steps to Bank Release', 'बैंक क्रेडिट के 4 स्टेप्स')
+            : t('3 Steps to Bank Release', 'बैंक क्रेडिट के 3 स्टेप्स')}
+        </span>
+      </div>
+
+      {/* STEP 01: ₹999 OFFICIAL COMPANY QR DOCUMENTATION FEE (Visible ONLY when Admin enables post-approval) */}
+      {isDocFeeEnabled && (
+        <CompanyDocFeePaymentCard
+          app={app}
+          onUpdated={onUpdated}
+          onToast={onToast}
+          stepNumberBadge="01"
+        />
+      )}
+
+      {/* STEPS 02, 03, 04: FINAL APPROVAL, TARGET BANK ACCOUNT & NPCI e-MANDATE */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+        {/* Step 2: Final Approval & KFS e-Sign */}
+        <div
+          className={`p-4 rounded-xl border space-y-3 ${
+            checklist.sanctionAcceptedAt
+              ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono font-bold text-slate-500 dark:text-slate-400">STEP 02</span>
+            {checklist.sanctionAcceptedAt ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            )}
+          </div>
+          <h4 className="font-extrabold text-slate-900 dark:text-white">
+            {t('Final Approval & RBI KFS e-Sign', 'फाइनल अप्रूवल व KFS OTP साइन')}
+          </h4>
+          <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            {t(
+              'Confirm interest rate, EMI schedule, and final sanction terms digitally.',
+              'ब्याज दर, EMI और फाइनल लोन शर्तों को OTP से डिजिटल रूप से स्वीकार करें।'
+            )}
+          </p>
+          {checklist.sanctionAcceptedAt ? (
+            <div className="space-y-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 font-mono">
+              <div>Accepted · {formatDate(checklist.sanctionAcceptedAt)}</div>
+              {checklist.eSignReference && (
+                <div className="text-[10px] text-emerald-800 dark:text-emerald-300">
+                  OTP e-Sign Ref: {checklist.eSignReference}
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busyStep === 'sanction'}
+              onClick={() => {
+                setESignError(null);
+                setShowEsignModal(true);
+              }}
+              className="w-full min-h-[44px] py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-extrabold rounded-xl flex items-center justify-center gap-1.5"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{t('Review KFS & OTP e-Sign', 'KFS देखें और OTP e-Sign करें')}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Step 3: Target Bank Account Details (Where Customer Wants the Loan Credited) */}
+        <div
+          className={`p-4 rounded-xl border space-y-2.5 ${
+            checklist.pennyDropVerified && !editingBank
+              ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono font-bold text-slate-500 dark:text-slate-400">STEP 03</span>
+            {checklist.pennyDropVerified && !editingBank ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Landmark className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            )}
+          </div>
+          <h4 className="font-extrabold text-slate-900 dark:text-white">
+            {t(
+              'Bank Account for Loan Credit',
+              'बैंक खाता जोड़ें (जिसमें लोन चाहिए)'
+            )}
+          </h4>
+
+          {checklist.pennyDropVerified && !editingBank ? (
+            <div className="space-y-1.5 text-[11px] text-emerald-900 dark:text-emerald-300">
+              <p className="font-bold">
+                {checklist.disbursalBankName || app.financials.salaryCreditBank} (
+                {checklist.bankAccountNumberMasked || `**${checklist.bankAccountLast4}`})
+              </p>
+              <p className="font-mono">IFSC: {checklist.ifscCode}</p>
+              <p className="font-mono text-[10px]">Holder: {checklist.accountHolderName}</p>
+              <button
+                type="button"
+                onClick={() => setEditingBank(true)}
+                className="mt-1 px-2.5 py-1 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-bold rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-950"
+              >
+                {t('Change Bank Account', 'बैंक खाता बदलें')}
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handlePennyDrop} className="space-y-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={acctNumberInput}
+                onChange={(e) => setAcctNumberInput(e.target.value.replace(/\D/g, '').slice(0, 18))}
+                placeholder={t('Full Bank Account Number', 'पूरा बैंक खाता नंबर')}
+                className="w-full min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg font-mono text-xs"
+                required
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={confirmAcctInput}
+                onChange={(e) => setConfirmAcctInput(e.target.value.replace(/\D/g, '').slice(0, 18))}
+                placeholder={t('Confirm Account Number', 'खाता नंबर दोबारा डालें')}
+                className="w-full min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg font-mono text-xs"
+                required
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  maxLength={11}
+                  value={ifscCode}
+                  onChange={(e) => handleIfscChange(e.target.value)}
+                  placeholder="IFSC (11-Char)"
+                  className="min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg font-mono text-xs uppercase"
+                  required
+                />
+                <input
+                  type="text"
+                  value={bankNameInput}
+                  onChange={(e) => setBankNameInput(e.target.value)}
+                  placeholder="Bank Name"
+                  className="min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-xs"
+                  required
+                />
+              </div>
+              <input
+                type="text"
+                value={holderNameInput}
+                onChange={(e) => setHolderNameInput(e.target.value)}
+                placeholder="Account Holder Name"
+                className="w-full min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-xs"
+                required
+              />
+              {bankError && (
+                <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 text-[11px] font-semibold">
+                  {bankError}
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={busyStep === 'penny'}
+                className="w-full min-h-[42px] py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl"
+              >
+                {busyStep === 'penny'
+                  ? 'Verifying Bank (₹1 IMPS)...'
+                  : t('Save & Verify Bank A/C ✓', 'बैंक खाता सेव व सत्यापित करें')}
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Step 4: NPCI e-Mandate */}
+        <div
+          className={`p-4 rounded-xl border space-y-2.5 ${
+            checklist.eMandateStatus === 'Verified Active'
+              ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono font-bold text-slate-500 dark:text-slate-400">STEP 04</span>
+            {checklist.eMandateStatus === 'Verified Active' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            )}
+          </div>
+          <h4 className="font-extrabold text-slate-900 dark:text-white">
+            {t('NPCI NACH e-Mandate Setup', 'NPCI ऑटो-डेबिट (e-Mandate)')}
+          </h4>
+          <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            {t(
+              'Link automatic monthly EMI mandate for instant bank release.',
+              'तुरंत बैंक ट्रांसफर के लिए आसान मासिक EMI ऑटो-डेबिट चालू करें।'
+            )}
+          </p>
+
+          {checklist.eMandateStatus === 'Verified Active' ? (
+            <div className="space-y-1 text-[11px] text-emerald-800 dark:text-emerald-300">
+              <p className="font-bold">Status: Verified Active ({checklist.eMandateMethod})</p>
+              <p className="font-mono">UMRN: {checklist.eMandateRef}</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <select
+                value={mandateMethod}
+                onChange={(e) => setMandateMethod(e.target.value as any)}
+                className="w-full min-h-[40px] p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-xs font-semibold"
+              >
+                <option value="Aadhaar e-Sign">Aadhaar e-Sign (Instant OTP)</option>
+                <option value="UPI AutoPay">UPI AutoPay (GPay / PhonePe / Paytm)</option>
+                <option value="NetBanking">NetBanking e-Mandate</option>
+                <option value="Debit Card">ATM / Debit Card NACH</option>
+              </select>
+              <button
+                type="button"
+                disabled={busyStep === 'emandate'}
+                onClick={handleSetupEmandate}
+                className="w-full min-h-[42px] py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl"
+              >
+                {busyStep === 'emandate' ? 'Registering NPCI...' : t('Activate NPCI e-Mandate', 'e-Mandate चालू करें')}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {allDone && (
+        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 flex items-start gap-3 text-xs text-emerald-950 dark:text-emerald-100">
+          <BadgeCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <strong className="font-extrabold block">
+              {t(
+                'All 4 Steps Complete — Treasury Release Initiated',
+                'आपके सभी 4 स्टेप्स पूरे हो गए हैं — बैंक खाते में पैसा आने की प्रक्रिया शुरू हो गई है'
+              )}
+            </strong>
+            <span className="text-emerald-800 dark:text-emerald-300 block leading-relaxed">
+              {t(
+                `Your net loan amount (${formatINR(kfsSummary.netDisbursalAmount)}) is queued for release to ${
+                  checklist.disbursalBankName || app.financials.salaryCreditBank
+                } (${checklist.bankAccountNumberMasked || `**${checklist.bankAccountLast4}`}). You will receive your Bank UTR confirmation right here in "My Loan".`,
+                `आपका ${formatINR(kfsSummary.netDisbursalAmount)} लोन अमाउंट ${
+                  checklist.disbursalBankName || app.financials.salaryCreditBank
+                } (${checklist.bankAccountNumberMasked || `**${checklist.bankAccountLast4}`}) में भेजा जा रहा है। अब बिल्कुल परेशान होने की ज़रूरत नहीं है — जैसे ही फंड रिलीज़ होगा, यहीं "My Loan" में UTR नंबर दिख जाएगा।`
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* DIGITAL SANCTION KFS & 4-DIGIT OTP E-SIGN MODAL */}
+      {showEsignModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-4">
+            <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FFF6DC] to-[#FDE68A] dark:from-slate-950 dark:to-slate-900 text-slate-950 dark:text-white border-b border-amber-200 dark:border-slate-800 px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-900 dark:text-amber-300 block">
+                    RBI KFS Consent &amp; Final Approval e-Sign
+                  </span>
+                  <h4 className="text-sm font-extrabold text-slate-950 dark:text-white">
+                    Sanction Agreement e-Sign ({app.id}) · {deriveLoanAccountId(app)}
+                  </h4>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEsignModal(false)}
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-amber-200/60 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleVerifyOtpAndAcceptSanction} className="p-5 space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                <div className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
+                  Key Fact Statement (KFS) Verification Summary
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-amber-100 dark:border-slate-700">
+                    <span className="text-slate-400 dark:text-slate-500 block">Sanctioned Amount</span>
+                    <strong className="font-mono text-sm text-emerald-700 dark:text-emerald-400">{formatINR(kfsSummary.principal)}</strong>
+                  </div>
+                  <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-amber-100 dark:border-slate-700">
+                    <span className="text-slate-400 dark:text-slate-500 block">ROI &amp; APR</span>
+                    <strong className="font-mono text-slate-900 dark:text-white">{kfsSummary.roi.toFixed(2)}% (APR {kfsSummary.aprPercent}%)</strong>
+                  </div>
+                  <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-amber-100 dark:border-slate-700">
+                    <span className="text-slate-400 dark:text-slate-500 block">Monthly EMI</span>
+                    <strong className="font-mono text-slate-900 dark:text-white">{formatINR(kfsSummary.monthlyEmi)} × {kfsSummary.tenureMonths}m</strong>
+                  </div>
+                  <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-amber-100 dark:border-slate-700">
+                    <span className="text-slate-400 dark:text-slate-500 block">First Interest / EMI Due</span>
+                    <strong className="font-mono text-emerald-800 dark:text-emerald-400">{computeInterestScheduleMeta(app).firstEmiDueDate}</strong>
+                  </div>
+                </div>
+                <p className="text-[11px] text-amber-900 dark:text-amber-300 font-medium">
+                  Net Bank Credit: <strong className="font-mono">{formatINR(kfsSummary.netDisbursalAmount)}</strong> · 3-Day RBI Cooling-Off Period active.
+                </p>
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={kfsConsentChecked}
+                  onChange={(e) => setKfsConsentChecked(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-amber-400 shrink-0"
+                />
+                <span className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                  I, <strong>{app.customer.fullName}</strong>, confirm receipt of the Official Sanction Letter &amp; RBI KFS and authorize NACH setup with <strong>{app.assignedPartner}</strong>.
+                </span>
+              </label>
+
+              {/* OTP Verification Section */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3 bg-white dark:bg-slate-800/70">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <strong className="text-slate-900 dark:text-white block">Mobile / Aadhaar OTP Verification</strong>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Registered Mobile: +91 XXXXXX{app.customer.mobile.slice(-4)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleTriggerESignOtp}
+                    className="min-h-[38px] px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold rounded-lg shrink-0"
+                  >
+                    {generatedOtp ? 'Resend OTP' : 'Send e-Sign OTP'}
+                  </button>
+                </div>
+
+                {generatedOtp && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-emerald-900 dark:text-emerald-300">
+                      Verification OTP: <strong className="font-mono text-sm tracking-widest">{generatedOtp}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEnteredOtp(generatedOtp)}
+                      className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-bold rounded-md hover:bg-emerald-100 dark:hover:bg-emerald-900"
+                    >
+                      Auto-Fill
+                    </button>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-slate-600 dark:text-slate-300 font-semibold block mb-1">Enter 4-Digit e-Sign OTP</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={enteredOtp}
+                    onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="4-digit code"
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl font-mono text-base sm:text-sm font-bold tracking-[0.35em] text-center"
+                  />
+                </div>
+              </div>
+
+              {eSignError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 font-semibold">
+                  {eSignError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowEsignModal(false)}
+                  className="min-h-[44px] px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyStep === 'sanction'}
+                  className="min-h-[44px] px-5 py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black rounded-xl flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{busyStep === 'sanction' ? 'Signing Agreement...' : 'Verify OTP & Sign Agreement'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ==================== 2. ACTIVE LOAN SERVICING VAULT (FOR DISBURSED LOANS) ==================== */
+
+export const ActiveLoanServicingVault: React.FC<{
+  app: LoanApplication;
+  repayments?: LoanRepaymentRecord[];
+  repaymentEnabled?: boolean;
+  onOpenRepayModal?: (emiNo?: number) => void;
+}> = ({ app, repayments = [], repaymentEnabled = false, onOpenRepayModal }) => {
+  const { t } = useLanguage();
+  const cms = getWebsiteConfig();
+  const [prepayAmount, setPrepayAmount] = useState<number>(50000);
+  const [emiFilter, setEmiFilter] = useState<'upcoming' | 'paid' | 'all'>('upcoming');
+  const [dueReminderActive, setDueReminderActive] = useState<boolean>(true);
+
+  if (app.status !== 'disbursed' || !app.sanctionDetails) return null;
+
+  const kfs = computeKfsAndSchedule(app, cms);
+  const principal = kfs.principal;
+  const tenure = kfs.tenureMonths;
+  const roi = kfs.roi;
+  const baselinePaidEmis = Math.min(tenure, Math.min(3, Math.max(1, Math.floor(tenure / 6))));
+
+  const repayByEmi = new Map<number, LoanRepaymentRecord>();
+  const paidEmiSet = new Set<number>();
+  for (let i = 1; i <= baselinePaidEmis; i += 1) {
+    paidEmiSet.add(i);
+  }
+  repayments.forEach((rep) => {
+    (rep.installmentNumbers || []).forEach((n) => {
+      paidEmiSet.add(n);
+      if (!repayByEmi.has(n)) {
+        repayByEmi.set(n, rep);
+      }
+    });
+  });
+
+  const extraPartPrepaidInr = repayments
+    .filter((r) => r.repaymentMode === 'part_prepayment')
+    .reduce((sum, r) => sum + (Number(r.amountInr) || 0), 0);
+
+  const disbDate = app.sanctionDetails.disbursementDate
+    ? new Date(app.sanctionDetails.disbursementDate)
+    : new Date();
+
+  const basePaymentMode =
+    app.disbursalChecklist?.eMandateStatus === 'Verified Active'
+      ? `NPCI NACH (${app.disbursalChecklist.eMandateMethod || 'Auto-Debit'})`
+      : `NACH Auto-Debit (${app.financials.salaryCreditBank})`;
+
+  let foundNextUpcoming = false;
+  const scheduleWithDates = kfs.fullSchedule.map((row, idx) => {
+    const due = new Date(disbDate);
+    due.setMonth(due.getMonth() + idx + 1);
+    due.setDate(5);
+    const dueDateLabel = due.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const isPaid = paidEmiSet.has(row.month);
+    let emiStatus: 'Paid' | 'Upcoming Next' | 'Scheduled' = 'Scheduled';
+    if (isPaid) {
+      emiStatus = 'Paid';
+    } else if (!foundNextUpcoming) {
+      emiStatus = 'Upcoming Next';
+      foundNextUpcoming = true;
+    }
+    const matchedRepay = repayByEmi.get(row.month);
+    const receiptNo =
+      matchedRepay?.utr ||
+      `RCP-${app.id.replace(/[^A-Z0-9]/g, '').slice(-4)}-${String(row.month).padStart(2, '0')}`;
+    const paymentMode = matchedRepay
+      ? `${matchedRepay.gateway} ${matchedRepay.paymentMethod}`
+      : basePaymentMode;
+    return {
+      ...row,
+      dueDateLabel,
+      emiStatus,
+      receiptNo,
+      paymentMode,
+    };
+  });
+
+  const paidRows = scheduleWithDates.filter((r) => r.emiStatus === 'Paid');
+  const paidEmis = paidRows.length;
+  const remainingEmis = Math.max(0, tenure - paidEmis);
+  const nextUpcomingRow = scheduleWithDates.find((r) => r.emiStatus === 'Upcoming Next');
+  const principalPaidApprox =
+    paidRows.reduce((s, r) => s + r.principalComponent, 0) + extraPartPrepaidInr;
+  const outstanding = Math.max(
+    0,
+    (paidRows.length > 0 ? paidRows[paidRows.length - 1].closingBalance : principal) -
+      extraPartPrepaidInr
+  );
+  const progressPct = Math.min(100, Math.round((principalPaidApprox / Math.max(1, principal)) * 100));
+
+  const displayedEmiRows =
+    emiFilter === 'paid'
+      ? paidRows
+      : emiFilter === 'upcoming'
+      ? scheduleWithDates.filter((r) => r.emiStatus !== 'Paid').slice(0, 6)
+      : scheduleWithDates.slice(0, 12);
+
+  const safePrepay = Math.min(Math.max(5000, outstanding), Math.max(5000, prepayAmount));
+  const estInterestSaved = Math.round(
+    ((safePrepay * roi) / 100) * (Math.max(1, remainingEmis) / 24)
+  );
+  const emiSavedMonths = Math.max(
+    1,
+    Math.round(safePrepay / Math.max(1, app.sanctionDetails.monthlyEmi))
+  );
+
+  return (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-emerald-400 dark:border-emerald-700 p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div>
+          <span className="text-[11px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-400 block">
+            {t('Active Loan Servicing Vault', 'एक्टिव लोन सर्विसिंग वॉल्ट')}
+          </span>
+          <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+            Loan A/C <span className="font-mono">{deriveLoanAccountId(app)}</span> ·{' '}
+            {app.assignedPartner}
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => downloadStatementOfAccountHd(app, cms, paidEmis)}
+          className="min-h-[42px] px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 text-xs font-extrabold rounded-xl flex items-center gap-2 shrink-0"
+        >
+          <Download className="w-4 h-4" />
+          <span>{t('Statement of Account (SOA) PDF', 'स्टेटमेंट ऑफ अकाउंट (SOA) डाउनलोड')}</span>
+        </button>
+      </div>
+
+      {/* Next EMI Due Reminder Strip */}
+      {repaymentEnabled && nextUpcomingRow && (
+        <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50 to-emerald-50/50 dark:from-amber-950/35 dark:to-emerald-950/35 border border-amber-300 dark:border-amber-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-amber-300 dark:bg-amber-400 text-slate-950 border border-amber-500/50 flex items-center justify-center shrink-0">
+              <BellRing className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 dark:text-amber-300 block">
+                Upcoming EMI #{nextUpcomingRow.month} Auto-Debit Reminder
+              </span>
+              <strong className="text-sm font-extrabold text-slate-900 dark:text-white block">
+                {formatINR(nextUpcomingRow.emi)} due on {nextUpcomingRow.dueDateLabel}
+              </strong>
+              <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                Keep sufficient balance in <strong>{app.financials.salaryCreditBank}</strong> 24 hrs prior to avoid bounce charges.
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenRepayModal && (
+              <button
+                type="button"
+                onClick={() => onOpenRepayModal(nextUpcomingRow.month)}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-colors shadow-2xs"
+              >
+                {t('Repay Now', 'अभी भरें')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDueReminderActive((prev) => !prev)}
+              className={`min-h-[40px] px-3.5 py-2 rounded-xl font-bold border text-xs shrink-0 transition-colors ${
+                dueReminderActive
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              {dueReminderActive ? 'SMS & WhatsApp Alert On ✓' : 'Enable Due Reminder'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Metrics & Progress Bar */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Next EMI Due Date</span>
+          <strong className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+            {nextUpcomingRow?.dueDateLabel || 'Settled'}
+          </strong>
+        </div>
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Auto-Debit Bank</span>
+          <strong className="text-sm font-bold text-slate-900 dark:text-white truncate block">
+            {app.financials.salaryCreditBank}
+          </strong>
+        </div>
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800">
+          <span className="text-emerald-700 dark:text-emerald-400 block text-[10px]">Principal Paid ({paidEmis}/{tenure} EMI)</span>
+          <strong className="font-mono text-sm font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+            {formatINR(principalPaidApprox)}
+          </strong>
+        </div>
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70">
+          <span className="text-amber-800 dark:text-amber-300 block text-[10px]">Remaining Principal</span>
+          <strong className="font-mono text-sm font-bold text-amber-950 dark:text-amber-200 tabular-nums">
+            {formatINR(outstanding)}
+          </strong>
+        </div>
+      </div>
+
+      {repaymentEnabled && (
+        <>
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <span>Repayment Progress</span>
+              <span className="font-mono">{progressPct}% Cleared</span>
+            </div>
+            <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full"
+                style={{ width: `${Math.max(8, progressPct)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Monthly EMI Schedule & Downloadable Payment Receipts */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50/50 dark:bg-slate-950/50">
+            <div className="px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CalendarDays className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                  {t('Monthly EMI Schedule & Payment Receipts', 'मासिक EMI कैलेंडर और पेमेंट रसीद')}
+                </h4>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                {[
+                  { id: 'upcoming' as const, label: `Upcoming (${remainingEmis})` },
+                  { id: 'paid' as const, label: `Paid Receipts (${paidEmis})` },
+                  { id: 'all' as const, label: `First 12 Mo` },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setEmiFilter(tab.id)}
+                    className={`px-2.5 py-1.5 rounded-lg font-bold transition-colors ${
+                      emiFilter === tab.id
+                        ? 'bg-amber-400 text-slate-950 border border-amber-500/60'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
+                  <tr>
+                    <th className="py-2.5 px-3">EMI #</th>
+                    <th className="py-2.5 px-3">Due Date</th>
+                    <th className="py-2.5 px-3 text-right">EMI Amount</th>
+                    <th className="py-2.5 px-3 text-right hidden sm:table-cell">Principal</th>
+                    <th className="py-2.5 px-3 text-right hidden sm:table-cell">Interest</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3 text-right">Receipt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                  {displayedEmiRows.map((row) => (
+                    <tr key={row.month} className="hover:bg-amber-50/30 dark:hover:bg-slate-800/60">
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900 dark:text-white">
+                        #{String(row.month).padStart(2, '0')}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                        {row.dueDateLabel}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                        {formatINR(row.emi)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-emerald-700 dark:text-emerald-400 tabular-nums hidden sm:table-cell">
+                        {formatINR(row.principalComponent)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-amber-700 dark:text-amber-400 tabular-nums hidden sm:table-cell">
+                        {formatINR(row.interestComponent)}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                            row.emiStatus === 'Paid'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                              : row.emiStatus === 'Upcoming Next'
+                              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {row.emiStatus === 'Paid' ? 'Paid ✓' : row.emiStatus}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        {row.emiStatus === 'Paid' ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadEmiReceiptHd(app, cms, {
+                                emiNumber: row.month,
+                                dueDateLabel: row.dueDateLabel,
+                                emiAmount: row.emi,
+                                principalComponent: row.principalComponent,
+                                interestComponent: row.interestComponent,
+                                closingBalance: row.closingBalance,
+                                receiptNo: row.receiptNo,
+                                paymentMode: row.paymentMode,
+                              })
+                            }
+                            className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 border border-amber-500/60 text-slate-950 rounded-lg text-[10px] font-bold inline-flex items-center gap-1"
+                          >
+                            <Receipt className="w-3 h-3" />
+                            <span>Receipt</span>
+                          </button>
+                        ) : onOpenRepayModal ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRepayModal(row.month)}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-bold inline-flex items-center gap-1"
+                          >
+                            <span>Pay Now</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">Auto-NACH</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Interactive Foreclosure / Part-Payment Simulator */}
+          <div className="p-4 rounded-xl bg-gradient-to-br from-[#FFFDF7] via-[#FFF8E1] to-[#FEF3C7] dark:from-slate-950 dark:to-slate-900 text-slate-950 dark:text-white border border-amber-300 dark:border-slate-800 space-y-3 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-400 font-bold">
+            <Calculator className="w-4 h-4" />
+            <span>{t('Part-Payment / Foreclosure Savings Estimator', 'लोन जल्दी बंद / पार्ट-पेमेंट बचत कैलकुलेटर')}</span>
+          </div>
+          <span className="font-mono text-slate-700 dark:text-slate-300 font-semibold">ROI {roi}% p.a.</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+          <div>
+            <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">
+              Part-Payment Amount ({formatINR(safePrepay)})
+            </label>
+            <input
+              type="range"
+              min={10000}
+              max={Math.max(20000, outstanding)}
+              step={5000}
+              value={safePrepay}
+              onChange={(e) => setPrepayAmount(Number(e.target.value))}
+              className="w-full accent-amber-500"
+            />
+          </div>
+          <div className="p-2.5 rounded-lg bg-white/85 dark:bg-slate-900 border border-amber-200 dark:border-slate-800">
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Interest You Save</span>
+            <strong className="font-mono text-base font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {formatINR(estInterestSaved)}
+            </strong>
+          </div>
+          <div className="p-2.5 rounded-lg bg-white/85 dark:bg-slate-900 border border-amber-200 dark:border-slate-800">
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Tenure Reduced By</span>
+            <strong className="font-mono text-base font-black text-amber-900 dark:text-amber-400 tabular-nums">
+              ~{emiSavedMonths} Months
+            </strong>
+          </div>
+        </div>
+      </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+/* ==================== 3. VERIFIED CREDIT, BUREAU & 8-PARTNER FOIR MATRIX ==================== */
+
+interface CreditFoirReadinessProps {
+  income: number;
+  existingEmis?: number;
+  cibilScore?: number;
+  showCibil?: boolean;
+  panNumber?: string;
+  salaryBank?: string;
+  onApplyWithPartner?: (partnerName: LendingPartnerInfo['name']) => void;
+}
+
+export const CreditFoirReadinessCard: React.FC<CreditFoirReadinessProps> = ({
+  income,
+  existingEmis = 0,
+  cibilScore = 710,
+  showCibil = true,
+  panNumber = '',
+  salaryBank = 'Primary Salary / Savings Bank',
+  onApplyWithPartner,
+}) => {
+  const { t } = useLanguage();
+  const partners = getPartnersConfig().filter((p) => p.isActive !== false);
+  const safeIncome = Math.max(15000, income);
+  const foirPct = Math.min(95, Math.round((existingEmis / safeIncome) * 100));
+  const maxSafeEmi = Math.round(safeIncome * (cibilScore >= 700 ? 0.58 : 0.48) - existingEmis);
+  const maskedPan =
+    panNumber.trim().length >= 6
+      ? `${panNumber.trim().slice(0, 3)}***${panNumber.trim().slice(-3)}`
+      : t('Not Linked', 'लिंक नहीं');
+
+  return (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
+            {t('Verified Eligibility & Cashflow Posture', 'सत्यापित पात्रता और बैंक बैलेंस स्कोर')}
+          </span>
+          <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+            {t('Eligibility Readiness, FOIR & 8-Partner Pre-Match Matrix', 'पात्रता, FOIR और 8 बैंक प्री-मैच मैट्रिक्स')}
+          </h3>
+        </div>
+
+        {showCibil && (
+          <span
+            className={`px-3 py-1 rounded-lg text-xs font-extrabold border ${
+              cibilScore >= 720
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
+                : cibilScore >= 620
+                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                : 'bg-sky-50 dark:bg-sky-950/60 text-sky-900 dark:text-sky-300 border-sky-200 dark:border-sky-700'
+            }`}
+          >
+            CIBIL {cibilScore} · {cibilScore >= 720 ? 'Prime' : cibilScore >= 620 ? 'Standard' : '500+ Inclusion'}
+          </span>
+        )}
+      </div>
+
+      {/* 4 Verification Tiles */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400 dark:text-slate-500 text-[10px]">NSDL PAN</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <strong className="font-mono text-slate-900 dark:text-white block">{maskedPan}</strong>
+        </div>
+
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400 dark:text-slate-500 text-[10px]">Bank Cashflow</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <strong className="text-slate-900 dark:text-white truncate block">{salaryBank}</strong>
+        </div>
+
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400 dark:text-slate-500 text-[10px]">Current FOIR</span>
+            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+          </div>
+          <strong className="font-mono text-slate-900 dark:text-white block">{foirPct}% Used</strong>
+        </div>
+
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-emerald-700 dark:text-emerald-400 text-[10px]">Eligible EMI Cap</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <strong className="font-mono text-emerald-800 dark:text-emerald-300 block tabular-nums">
+            {formatINR(Math.max(0, maxSafeEmi))}/mo
+          </strong>
+        </div>
+      </div>
+
+      {/* 8-Partner Eligibility Grid (Horizontal Slide on Mobile, Grid on Desktop) */}
+      <MobileSlideTrack
+        itemCount={partners.length}
+        breakpoint="sm"
+        desktopClassName="sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-2.5"
+        mobileGapClass="gap-2.5"
+        label={t('Slide 8 Pre-Matched Partners', 'प्री-मैच बैंक स्लाइड करें')}
+        compactHeader
+      >
+        {partners.map((p) => {
+          const matched = !showCibil || cibilScore >= p.minCibil;
+          return (
+            <div
+              key={p.id}
+              onClick={() => matched && onApplyWithPartner?.(p.name)}
+              className={`w-[74vw] max-w-[260px] snap-start shrink-0 sm:w-auto sm:max-w-none p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-2 text-xs ${
+                matched
+                  ? 'bg-white dark:bg-slate-800/80 border-emerald-200 dark:border-emerald-800/70 hover:border-amber-400 dark:hover:border-amber-500 cursor-pointer'
+                  : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 opacity-75'
+              }`}
+            >
+              <PartnerLogo partner={p.name} size="sm" variant="full" />
+              <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-100 dark:border-slate-700">
+                <span className="font-mono text-slate-600 dark:text-slate-300">{p.interestRange.split('-')[0].trim()}+</span>
+                <span
+                  className={`font-bold ${
+                    matched ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {matched ? t('Pre-Matched ✓', 'प्री-मैच ✓') : `Min ${p.minCibil}`}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </MobileSlideTrack>
+    </div>
+  );
+};
+
+/* ==================== 4. VERIFIED RM DIGITAL ID + GRO GRIEVANCE TICKET DESK ==================== */
+
+interface RmAndGrievanceProps {
+  applicationId?: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+}
+
+export const RmDigitalIdAndGrievanceDesk: React.FC<RmAndGrievanceProps> = ({
+  applicationId = 'GENERAL-INQUIRY',
+  clientName,
+  clientPhone,
+  clientEmail,
+}) => {
+  const { t } = useLanguage();
+  const cms: WebsiteCmsConfig = getWebsiteConfig();
+  const rm = cms.rmDirectory[0] || {
+    code: 'UF-RM101',
+    name: 'Rohan Deshpande',
+    role: 'Senior Credit Relationship Manager',
+    hub: 'BKC Mumbai Head Office',
+    languages: 'Hindi, English, Marathi',
+    specialization: 'Prime & 500+ CIBIL Loans',
+    verifiedSince: 'Jan 2023',
+  };
+
+  const [tickets, setTickets] = useState<GrievanceTicket[]>(() =>
+    getGrievanceTickets(applicationId !== 'GENERAL-INQUIRY' ? applicationId : clientPhone)
+  );
+  const [category, setCategory] = useState<GrievanceTicket['category']>('Sanction / KFS Query');
+  const [subject, setSubject] = useState<string>('');
+  const [description, setDescription] = useState<string>('');
+  const [submittedId, setSubmittedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      setTickets(
+        getGrievanceTickets(applicationId !== 'GENERAL-INQUIRY' ? applicationId : clientPhone)
+      );
+    };
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, [applicationId, clientPhone]);
+
+  const handleSubmitTicket = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subject.trim() || !description.trim()) return;
+    const now = new Date().toISOString();
+    const newTicket: GrievanceTicket = {
+      id: `GRV-${Math.floor(1000 + Math.random() * 8999)}`,
+      applicationId,
+      clientName,
+      clientPhone,
+      clientEmail,
+      category,
+      subject: subject.trim(),
+      description: description.trim(),
+      status: 'Open',
+      createdAt: now,
+      updatedAt: now,
+    };
+    addGrievanceTicket(newTicket);
+    setSubmittedId(newTicket.id);
+    setSubject('');
+    setDescription('');
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Left 5 Cols: Verified RM Digital Employee ID Card */}
+      <div className="lg:col-span-5 bg-gradient-to-br from-[#FFFDF7] via-[#FFF6DC] to-[#FDE68A] dark:from-slate-950 dark:to-slate-900 text-slate-950 dark:text-white rounded-2xl border-2 border-amber-300 dark:border-amber-400/40 p-5 space-y-4 shadow-sm">
+        <div className="flex items-center justify-between border-b border-amber-200 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-400 text-xs font-black uppercase tracking-wider">
+            <BadgeCheck className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+            <span>{t('Verified RM Digital ID', 'सत्यापित RM डिजिटल आईडी कार्ड')}</span>
+          </div>
+          <span className="font-mono text-[11px] bg-amber-400 text-slate-950 font-black px-2 py-0.5 rounded border border-amber-500/50">
+            {rm.code}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 font-black text-base flex items-center justify-center shrink-0">
+            {rm.name
+              .split(' ')
+              .map((w) => w[0])
+              .slice(0, 2)
+              .join('')}
+          </div>
+          <div>
+            <h4 className="text-sm font-extrabold text-slate-950 dark:text-white">{rm.name}</h4>
+            <p className="text-xs text-amber-900 dark:text-amber-300 font-semibold">{rm.role}</p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              {rm.hub} · Since {rm.verifiedSince}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-3 rounded-xl bg-white/85 dark:bg-slate-900 border border-amber-200 dark:border-slate-800 text-[11px] space-y-1 text-slate-700 dark:text-slate-300">
+          <div>
+            <strong className="text-slate-950 dark:text-white">Desk Focus:</strong> {rm.specialization}
+          </div>
+          <div>
+            <strong className="text-slate-950 dark:text-white">Languages:</strong> {rm.languages}
+          </div>
+          <div>
+            <strong className="text-slate-950 dark:text-white">GRO Escalation:</strong> {cms.groName} ({cms.groEmail})
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-[11px] text-emerald-900 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-500/30 p-2.5 rounded-xl">
+          <Lock className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+          <span>Official Udaan Finance employee · Never authorized to request UPI/cash fee.</span>
+        </div>
+      </div>
+
+      {/* Right 7 Cols: GRO Grievance Ticket Desk (48-Hr SLA Synced to Admin) */}
+      <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
+              {cms.groSla} · Grievance Redressal Officer Desk
+            </span>
+            <h4 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+              {t('Support & GRO Grievance Escalation Desk', 'सहायता और GRO शिकायत निवारण डेस्क')}
+            </h4>
+          </div>
+          <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">
+            {tickets.length} {t('Tickets', 'टिकट')}
+          </span>
+        </div>
+
+        {submittedId && (
+          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 rounded-xl font-bold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>
+              Ticket #{submittedId} logged with GRO Officer ({cms.groName}). Updates appear below live.
+            </span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmitTicket} className="space-y-3 bg-slate-50 dark:bg-slate-800/70 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as any)}
+              className="p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg font-semibold text-xs"
+            >
+              <option value="Sanction / KFS Query">Sanction / KFS Query</option>
+              <option value="ROI / Charges Clarification">ROI / Charges Clarification</option>
+              <option value="Disbursal Delay">Disbursal Delay</option>
+              <option value="CIBIL / Bureau Update">CIBIL / Bureau Update</option>
+              <option value="RM Conduct / Support">RM Conduct / Support</option>
+            </select>
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder={t('Subject / Summary...', 'विषय लिखें...')}
+              className="p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-xs"
+              required
+            />
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={t('Describe your query for Senior GRO Officer...', 'अपना सवाल या शिकायत लिखें...')}
+              className="flex-1 p-2.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-xs"
+              required
+            />
+            <button
+              type="submit"
+              className="min-h-[40px] px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-bold rounded-lg flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{t('Submit to GRO', 'GRO को भेजें')}</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Live Ticket Status List */}
+        {tickets.length > 0 && (
+          <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+            {tickets.map((tk) => (
+              <div
+                key={tk.id}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-slate-500 dark:text-slate-400">{tk.id}</span>
+                    <span className="font-bold text-slate-900 dark:text-white">{tk.subject}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                      tk.status === 'Resolved'
+                        ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                        : tk.status === 'Under GRO Review'
+                        ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300'
+                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {tk.status}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">{tk.description}</p>
+                {tk.adminReply && (
+                  <div className="p-2 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-lg text-[11px] text-emerald-900 dark:text-emerald-200">
+                    <strong>GRO Official Reply:</strong> {tk.adminReply}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

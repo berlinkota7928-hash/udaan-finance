@@ -1,0 +1,183 @@
+import React, { useState, useEffect } from 'react';
+import { Phone, Mail, MapPin, Award, Smartphone } from 'lucide-react';
+import { PartnerLogo } from './common/BankLogos';
+import { PWAInstallButton } from './common/PWAInstallButton';
+import { LendingPartnerName, WebsiteCmsConfig } from '../types/loan';
+import { getWebsiteConfig } from '../utils/storage';
+
+const FOOTER_PARTNERS: LendingPartnerName[] = [
+  'Aditya Birla Capital',
+  'Axis Bank',
+  'Bajaj Finserv',
+  'Piramal Finance',
+  'Muthoot Finance',
+  'Si Creva Capital',
+  'Home Credit',
+  'TVS Credit',
+];
+
+interface FooterProps {
+  onOpenAdminLogin?: () => void;
+}
+
+export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
+  const [cms, setCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
+
+  useEffect(() => {
+    const sync = () => setCms(getWebsiteConfig());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
+
+  return (
+    <footer className="bg-slate-950 text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t border-amber-500/20 no-print">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-10 border-b border-slate-800">
+          {/* Col 1 */}
+          <div className="space-y-3 md:col-span-1">
+            <div className="inline-block bg-white rounded-xl px-2.5 py-1 border border-amber-400/40 shadow-xs">
+              <img
+                src="/assets/aistudio/IMG-20261117-WA0003_cbe15f41.jpg"
+                alt={cms.companyLegalName}
+                className="h-10 w-auto object-contain"
+              />
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Corporate FinTech loan distribution company (DSA Code: {cms.dsaCode}). Structured underwriting for prime CIBIL and 500+ credit-inclusion profiles across 8 RBI-regulated banks &amp; NBFCs.
+            </p>
+            <p className="text-xs font-bold text-amber-300 italic">
+              “{cms.brandTagline}”
+            </p>
+            <div className="flex items-center gap-1.5 text-xs text-amber-400 pt-1 font-semibold">
+              <Award className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>Authorized Institutional Partner</span>
+            </div>
+          </div>
+
+          {/* Col 2: All 8 Partners */}
+          <div className="space-y-3 md:col-span-1">
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+              8 Authorized Lending Partners
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-1 gap-1.5">
+              {FOOTER_PARTNERS.map((p) => (
+                <div
+                  key={p}
+                  className="px-2.5 py-1.5 bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-between gap-2"
+                >
+                  <PartnerLogo partner={p} size="sm" variant="icon" />
+                  <span className="text-[11px] text-slate-200 font-medium truncate">{p}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Col 3 */}
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Loan Products</h4>
+            <ul className="space-y-1.5 text-xs text-slate-400">
+              <li>Personal Loans (500+ CIBIL Accepted)</li>
+              <li>Loan Against Mutual Funds (10% p.a.)</li>
+              <li>Business Growth Loans (Up to ₹1 Crore)</li>
+              <li>Two Wheeler Loans (TVS &amp; Home Credit)</li>
+              <li>Loan Against Property (Up to 20 Years)</li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('udaan_open_verifier'))}
+              className="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-400 text-[11px] font-bold transition-colors"
+            >
+              Verify Sanction Letter / Checksum Online →
+            </button>
+          </div>
+
+          {/* Col 4 */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+              Udaan Finance Desk
+            </h4>
+            <div className="space-y-2 text-xs text-slate-400">
+              <p className="flex items-center gap-2">
+                <Phone className="w-3.5 h-3.5 text-amber-400" />
+                <span>
+                  {cms.helplinePhone} / {cms.landlinePhone}
+                </span>
+              </p>
+              <p className="flex items-center gap-2">
+                <Mail className="w-3.5 h-3.5 text-amber-400" />
+                <span>{cms.supportEmail}</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span>{cms.officeAddress}</span>
+              </p>
+              <div className="p-2.5 bg-slate-900 rounded-xl border border-slate-800 space-y-1 text-[11px] mt-2">
+                <span className="text-amber-400 font-bold block">Grievance Officer ({cms.groSla})</span>
+                <span className="text-slate-300 block">
+                  {cms.groName} · {cms.groEmail}
+                </span>
+                <span className="text-slate-500 font-mono block">CIN: {cms.cinNumber}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Mobile App Download Strip */}
+        <div className="mt-6 mb-2 p-4 sm:p-5 rounded-2xl bg-slate-900/90 border border-amber-400/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white p-1 border border-amber-400/60 shrink-0 flex items-center justify-center">
+              <img
+                src="/pwa-192x192.png"
+                alt={`${cms.companyLegalName} App`}
+                className="w-full h-full rounded-lg object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span>Official Mobile Loan App</span>
+              </div>
+              <h4 className="text-sm sm:text-base font-extrabold text-white truncate">
+                Download {cms.companyLegalName.replace(/Private Limited|Pvt\.?\s*Ltd\.?/gi, '').trim() || 'Udaan Finance'} App
+              </h4>
+              <p className="text-xs text-slate-400">
+                1-Tap Phone Install (Android &amp; iOS) · Instant Eligibility, Live Status &amp; Sanction PDFs
+              </p>
+            </div>
+          </div>
+          <div className="shrink-0 flex items-center">
+            <PWAInstallButton prominent />
+          </div>
+        </div>
+
+        <div className="pt-6 text-[11px] text-slate-500 space-y-2 leading-relaxed">
+          <p>
+            <strong>Regulatory, ₹0 Agent Commission &amp; Agency Disclosure:</strong> {cms.companyLegalName} (CIN: {cms.cinNumber} · DSA Code: {cms.dsaCode}) operates as an authorized corporate loan distribution company under institutional agreements with Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit India, and TVS Credit Services (all RBI-regulated Banks &amp; NBFCs). <strong>{cms.companyLegalName} charges ₹0 unofficial agent commissions</strong> — only official portal documentation charges shown inside your verified customer desk and lender Key Fact Statement (KFS) apply.
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-slate-500">
+            <span>© 2026 {cms.companyLegalName}. All rights reserved.</span>
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px]">
+              <span>₹0 Cash Agent Commission</span>
+              <span>·</span>
+              <span>RBI Fair Practices Code</span>
+              <span>·</span>
+              <span>No-Spam Consent Policy</span>
+              {onOpenAdminLogin && (
+                <>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenAdminLogin}
+                    className="text-slate-500 hover:text-amber-400 transition-colors underline underline-offset-2"
+                  >
+                    Staff / Officer Desk
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+};

@@ -1,0 +1,856 @@
+import React, { useState, useEffect } from 'react';
+import { Navbar } from './components/Navbar';
+import { Footer } from './components/Footer';
+import { Hero } from './components/customer/Hero';
+import { RecentApprovedFeed } from './components/customer/RecentApprovedFeed';
+import { TrustProofSection } from './components/customer/TrustProofSection';
+import { TrustCharterSection } from './components/customer/TrustCharterSection';
+import { FintechStory } from './components/customer/FintechStory';
+import { PartnerShowcase } from './components/customer/PartnerShowcase';
+import { EmiCalculator } from './components/customer/EmiCalculator';
+import { CustomerAccount } from './components/customer/CustomerAccount';
+import { KreditBeeClientApp } from './components/customer/KreditBeeClientApp';
+import { ApplyLoanModal } from './components/customer/ApplyLoanModal';
+import { DocumentVerifierModal } from './components/customer/DocumentVerifierModal';
+import { AdminDashboard } from './components/admin/AdminDashboard';
+import { ClientLoginModal } from './components/auth/ClientLoginModal';
+import { AdminLoginModal } from './components/auth/AdminLoginModal';
+import { SideDisplayControl } from './components/common/SideDisplayControl';
+import { OfflineIndicator, PWAAutoInstallBanner } from './components/common/PWAInstallButton';
+import { LendingPartnerName, LoanType, RegisteredClient } from './types/loan';
+import {
+  applyCloudSnapshotAppConfig,
+  applyCloudSnapshotPartners,
+  applyCloudSnapshotWebsiteCms,
+  expireBrowserSessionIfNeeded,
+  getActiveClientSession,
+  getAppConfig,
+  getLastClientHint,
+  getRegisteredClients,
+  mergeCloudApplications,
+  mergeCloudCallbacks,
+  mergeCloudClients,
+  mergeCloudGrievances,
+  mergeCloudNotifications,
+  mergeCloudSecurityLogs,
+  mergeCloudCollectionLogs,
+  seedAllLocalToCloudAsAdmin,
+  syncWithServerPortalState,
+} from './utils/storage';
+import { startCloudSyncEngine, signOutFromGoogleCloud, CloudAuthState } from './utils/cloudSync';
+import { auth, BOOTSTRAPPED_ADMIN_EMAIL } from './firebase';
+import {
+  checkAdminSessionApi,
+  clearAdminSessionToken,
+  getAdminSessionToken,
+  verifyAdminGoogleApi,
+} from './utils/webhookClient';
+import { PushDispatchLogEntry } from './utils/pushNotificationService';
+import { ArrowRight, Smartphone, Home, Building2, Calculator, Search, BellRing, X, CheckCircle2 } from 'lucide-react';
+
+export default function App() {
+  const [currentView, setCurrentView] = useState<'customer' | 'admin'>('customer');
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
+    Boolean(getAdminSessionToken())
+  );
+  const [loggedInClient, setLoggedInClient] = useState<RegisteredClient | null>(() =>
+    getActiveClientSession()
+  );
+  const [activeCustomerTab, setActiveCustomerTab] = useState<
+    'home' | 'partners' | 'calculator' | 'track' | 'app'
+  >(() => (getActiveClientSession() ? 'app' : 'home'));
+
+  const [isApplyModalOpen, setIsApplyModalOpen] = useState<boolean>(false);
+  const [isClientLoginOpen, setIsClientLoginOpen] = useState<boolean>(false);
+  const [clientAuthMode, setClientAuthMode] = useState<'login' | 'register'>('register');
+  const [isAdminLoginOpen, setIsAdminLoginOpen] = useState<boolean>(false);
+  const [isVerifierOpen, setIsVerifierOpen] = useState<boolean>(false);
+  const [verifierInitialQuery, setVerifierInitialQuery] = useState<string>('');
+  const [showAutoInstallBanner, setShowAutoInstallBanner] = useState<boolean>(false);
+  const [isFullDisplay, setIsFullDisplay] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('udaan_full_display_view') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleFullDisplay = () => {
+    setIsFullDisplay((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('udaan_full_display_view', String(next));
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
+
+  const [applyDefaultPartner, setApplyDefaultPartner] = useState<LendingPartnerName | 'Best Match'>(
+    'Best Match'
+  );
+  const [applyDefaultLoanType, setApplyDefaultLoanType] = useState<LoanType>('Personal Loan');
+  const [applyDefaultAmount, setApplyDefaultAmount] = useState<number>(1000000);
+  const [applyDefaultTenure, setApplyDefaultTenure] = useState<number>(48);
+  const [prefillForApply, setPrefillForApply] = useState<RegisteredClient | null>(null);
+  const [activeCustomerSearchId, setActiveCustomerSearchId] = useState<string>('');
+  const [livePushToast, setLivePushToast] = useState<PushDispatchLogEntry | null>(null);
+  const [clientSessionNotice, setClientSessionNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stopCloud = startCloudSyncEngine({
+      onWebsiteCms: applyCloudSnapshotWebsiteCms,
+      onAppConfig: applyCloudSnapshotAppConfig,
+      onPartners: applyCloudSnapshotPartners,
+      onApplications: mergeCloudApplications,
+      onClients: mergeCloudClients,
+      onNotifications: mergeCloudNotifications,
+      onCallbacks: mergeCloudCallbacks,
+      onGrievances: mergeCloudGrievances,
+      onSecurityLogs: mergeCloudSecurityLogs,
+      onCollectionLogs: mergeCloudCollectionLogs,
+      seedCloudAsAdmin: seedAllLocalToCloudAsAdmin,
+    });
+    return () => stopCloud();
+  }, []);
+
+  // Enforce 4-hour re-login policy in standard Web Browser; Installed App stays logged in until manual Sign Out
+  useEffect(() => {
+    const checkBrowserExpiry = () => {
+      const { expired } = expireBrowserSessionIfNeeded();
+      if (expired) {
+        setLoggedInClient(null);
+        setActiveCustomerTab((prev) => (prev === 'app' ? 'home' : prev));
+        setClientAuthMode('login');
+        setClientSessionNotice(
+          'Browser session 4 ghante baad expire ho gayi hai. Aapka account aur loan data safely saved hai — aage badhne ke liye Email/Mobile OTP se dubara login karein (Installed App me bina Sign Out ke login rehta hai).'
+        );
+        if (currentView === 'customer') {
+          setIsClientLoginOpen(true);
+        }
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkBrowserExpiry();
+      }
+    };
+
+    checkBrowserExpiry();
+    const timer = window.setInterval(checkBrowserExpiry, 30000);
+    window.addEventListener('focus', checkBrowserExpiry);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkBrowserExpiry);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [currentView]);
+
+  // Verify in-memory Admin session token or silently restore via verified Google Admin session
+  useEffect(() => {
+    let cancelled = false;
+
+    const tryRestoreGoogleAdminSession = async (fbUser = auth.currentUser) => {
+      if (getAdminSessionToken()) {
+        const valid = await checkAdminSessionApi();
+        if (!cancelled) {
+          setIsAdminAuthenticated(valid);
+          if (!valid) setCurrentView('customer');
+        }
+        return;
+      }
+
+      if (
+        fbUser &&
+        fbUser.emailVerified &&
+        fbUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+      ) {
+        try {
+          const idToken = await fbUser.getIdToken();
+          await verifyAdminGoogleApi(idToken);
+          if (!cancelled) {
+            setIsAdminAuthenticated(true);
+            setIsAdminLoginOpen(false);
+          }
+          return;
+        } catch {
+          // Fall through to unauthenticated state if server rejects token
+        }
+      }
+
+      if (!cancelled) {
+        setIsAdminAuthenticated(false);
+      }
+    };
+
+    void tryRestoreGoogleAdminSession();
+
+    const onCloudAuthUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<CloudAuthState>).detail;
+      if (!getAdminSessionToken() && detail?.user) {
+        void tryRestoreGoogleAdminSession(detail.user);
+      }
+    };
+
+    window.addEventListener('udaan_cloud_auth_update', onCloudAuthUpdate);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('udaan_cloud_auth_update', onCloudAuthUpdate);
+    };
+  }, []);
+
+  // Cross-device Express server sync (Admin <-> Mobile OTP Clients & Public QR/CMS Config)
+  useEffect(() => {
+    const runSync = () => {
+      void syncWithServerPortalState({
+        isAdmin: isAdminAuthenticated && currentView === 'admin',
+        client: loggedInClient,
+        trackAppId: activeCustomerTab === 'track' ? activeCustomerSearchId : undefined,
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        runSync();
+      }
+    };
+    runSync();
+    const timer = window.setInterval(runSync, 15000);
+    window.addEventListener('focus', runSync);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', runSync);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [
+    isAdminAuthenticated,
+    currentView,
+    loggedInClient?.id,
+    loggedInClient?.phone,
+    activeCustomerTab,
+    activeCustomerSearchId,
+  ]);
+
+  // Listen for Service Worker push delivery & notification click events
+  useEffect(() => {
+    let toastTimer: number | undefined;
+
+    const navigateFromPushPayload = (payload?: { applicationId?: string; notificationId?: string; stage?: string }) => {
+      if (payload?.applicationId) {
+        setActiveCustomerSearchId(payload.applicationId);
+      }
+      setCurrentView('customer');
+      const currentClient = getActiveClientSession();
+      if (currentClient) {
+        setLoggedInClient(currentClient);
+        setActiveCustomerTab('app');
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('udaan_open_loan_from_push', { detail: payload || {} }));
+        }, 80);
+      } else {
+        setActiveCustomerTab('track');
+      }
+    };
+
+    const onPushDispatched = (e: Event) => {
+      const entry = (e as CustomEvent<PushDispatchLogEntry>).detail;
+      if (!entry) return;
+      setLivePushToast(entry);
+      if (toastTimer) window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => setLivePushToast(null), 9000);
+    };
+
+    const onWindowPushClick = (e: Event) => {
+      const detail = (e as CustomEvent<{ applicationId?: string; notificationId?: string; stage?: string }>).detail;
+      navigateFromPushPayload(detail);
+    };
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'UDAAN_PUSH_CLICKED') {
+        navigateFromPushPayload(event.data.payload);
+      }
+    };
+
+    window.addEventListener('udaan_push_dispatched', onPushDispatched);
+    window.addEventListener('udaan_push_clicked', onWindowPushClick);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      if (toastTimer) window.clearTimeout(toastTimer);
+      window.removeEventListener('udaan_push_dispatched', onPushDispatched);
+      window.removeEventListener('udaan_push_clicked', onWindowPushClick);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, []);
+
+  // Support shareable deep-link query parameters (?track=..., ?verify=..., ?app=1, ?install=1, ?admin=1)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const trackParam = params.get('track');
+      const verifyParam = params.get('verify');
+      const appParam = params.get('app');
+      const installParam = params.get('install');
+      const adminParam = params.get('admin');
+
+      if (adminParam === '1') {
+        if (isAdminAuthenticated) {
+          setCurrentView('admin');
+        } else {
+          setIsAdminLoginOpen(true);
+        }
+        try {
+          params.delete('admin');
+          const qs = params.toString();
+          const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+          window.history.replaceState({}, '', cleanUrl);
+        } catch {
+          // ignore history restrictions
+        }
+      } else if (installParam === '1') {
+        setShowAutoInstallBanner(true);
+        if (loggedInClient) {
+          setActiveCustomerTab('app');
+        }
+        try {
+          params.delete('install');
+          const qs = params.toString();
+          const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+          window.history.replaceState({}, '', cleanUrl);
+        } catch {
+          // ignore history restrictions
+        }
+      } else if (appParam === '1' && trackParam) {
+        setActiveCustomerSearchId(trackParam);
+        setCurrentView('customer');
+        if (loggedInClient) {
+          setActiveCustomerTab('app');
+          window.setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('udaan_open_loan_from_push', { detail: { applicationId: trackParam } })
+            );
+          }, 120);
+        } else {
+          setActiveCustomerTab('track');
+        }
+      } else if (trackParam) {
+        if (trackParam !== '1' && trackParam.toLowerCase() !== 'true') {
+          setActiveCustomerSearchId(trackParam);
+        }
+        setActiveCustomerTab('track');
+        setCurrentView('customer');
+      } else if (verifyParam) {
+        if (verifyParam !== '1' && verifyParam.toLowerCase() !== 'true') {
+          setVerifierInitialQuery(verifyParam);
+        }
+        setIsVerifierOpen(true);
+      } else if (appParam === '1') {
+        if (loggedInClient) {
+          setActiveCustomerTab('app');
+        } else {
+          setIsClientLoginOpen(true);
+        }
+      }
+    } catch {
+      // ignore invalid URL params
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleOpenNew = () => {
+      setPrefillForApply(loggedInClient);
+      setIsApplyModalOpen(true);
+    };
+
+    const handleOpenInstantMicro = () => {
+      setApplyDefaultLoanType('Instant Cash Loan');
+      setApplyDefaultAmount(50000);
+      setApplyDefaultTenure(12);
+      setApplyDefaultPartner('Si Creva Capital');
+      setPrefillForApply(loggedInClient);
+      setIsApplyModalOpen(true);
+    };
+
+    const handleOpenVerifier = (e: Event) => {
+      const detail = (e as CustomEvent<{ query?: string }>).detail;
+      if (detail?.query) setVerifierInitialQuery(detail.query);
+      setIsVerifierOpen(true);
+    };
+
+    const handleStorageSync = () => {
+      const updatedSession = getActiveClientSession();
+      setLoggedInClient(updatedSession);
+    };
+
+    window.addEventListener('vittriddhi_open_new_application', handleOpenNew);
+    window.addEventListener('udaan_open_instant_loan', handleOpenInstantMicro);
+    window.addEventListener('udaan_open_verifier', handleOpenVerifier);
+    window.addEventListener('vittriddhi_storage_update', handleStorageSync);
+    return () => {
+      window.removeEventListener('vittriddhi_open_new_application', handleOpenNew);
+      window.removeEventListener('udaan_open_instant_loan', handleOpenInstantMicro);
+      window.removeEventListener('udaan_open_verifier', handleOpenVerifier);
+      window.removeEventListener('vittriddhi_storage_update', handleStorageSync);
+    };
+  }, [loggedInClient]);
+
+  const handleOpenClientAuth = (mode?: 'login' | 'register') => {
+    setClientSessionNotice(null);
+    const resolvedMode: 'login' | 'register' =
+      mode ||
+      (getLastClientHint() || getRegisteredClients().length > 0 ? 'login' : 'register');
+    setClientAuthMode(resolvedMode);
+    setIsClientLoginOpen(true);
+  };
+
+  const handleApplyWithPartner = (partnerName: LendingPartnerName | string) => {
+    setApplyDefaultPartner(partnerName as any);
+    setPrefillForApply(loggedInClient);
+    setIsApplyModalOpen(true);
+  };
+
+  const handleProceedWithEmi = (amount: number, tenure: number) => {
+    setApplyDefaultAmount(amount);
+    setApplyDefaultTenure(tenure);
+    setPrefillForApply(loggedInClient);
+    setIsApplyModalOpen(true);
+  };
+
+  const handleApplicationCreated = (appId: string) => {
+    setActiveCustomerSearchId(appId);
+    setActiveCustomerTab(loggedInClient ? 'app' : 'track');
+    setCurrentView('customer');
+  };
+
+  const handleSwitchToCustomerView = (appId?: string) => {
+    if (appId) {
+      setActiveCustomerSearchId(appId);
+    }
+    setActiveCustomerTab('track');
+    setCurrentView('customer');
+  };
+
+  const handleSelectCustomerTab = (tab: 'home' | 'partners' | 'calculator' | 'track' | 'app') => {
+    setActiveCustomerTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenAdminEntry = () => {
+    if (isAdminAuthenticated) {
+      setCurrentView('admin');
+    } else {
+      setIsAdminLoginOpen(true);
+    }
+  };
+
+  const handleAdminLogout = () => {
+    clearAdminSessionToken();
+    setIsAdminAuthenticated(false);
+    setCurrentView('customer');
+    void signOutFromGoogleCloud().catch(() => {});
+  };
+
+  const isInsideClientApp =
+    currentView === 'customer' && activeCustomerTab === 'app' && Boolean(loggedInClient);
+
+  return (
+    <div className={`min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors ${isFullDisplay ? 'udaan-full-display' : ''}`}>
+      {!isInsideClientApp && (
+        <Navbar
+          currentView={currentView}
+          setCurrentView={(v) => {
+            if (v === 'admin' && !isAdminAuthenticated) {
+              setIsAdminLoginOpen(true);
+              return;
+            }
+            setCurrentView(v);
+          }}
+          activeCustomerTab={activeCustomerTab}
+          setActiveCustomerTab={handleSelectCustomerTab}
+          loggedInClient={loggedInClient}
+          onOpenApplyModal={() => {
+            setApplyDefaultPartner('Best Match');
+            setApplyDefaultLoanType('Personal Loan');
+            setPrefillForApply(loggedInClient);
+            setIsApplyModalOpen(true);
+          }}
+          onOpenClientLogin={handleOpenClientAuth}
+          onOpenAdminLogin={handleOpenAdminEntry}
+          onAdminLogout={handleAdminLogout}
+          onOpenVerifier={() => setIsVerifierOpen(true)}
+        />
+      )}
+
+      <main className="flex-1">
+        {currentView === 'admin' && isAdminAuthenticated ? (
+          <AdminDashboard
+            onOpenNewApplication={(client) => {
+              setPrefillForApply(client || null);
+              setIsApplyModalOpen(true);
+            }}
+            onSwitchToCustomerView={handleSwitchToCustomerView}
+          />
+        ) : (
+          <div>
+            {/* LOGGED-IN KREDITBEE-STYLE MOBILE CLIENT APP */}
+            {activeCustomerTab === 'app' && loggedInClient && (
+              <KreditBeeClientApp
+                client={loggedInClient}
+                activeLinkedAppId={activeCustomerSearchId}
+                onApplyProduct={(loanType, defaultAmount, partner) => {
+                  setApplyDefaultLoanType(loanType);
+                  setApplyDefaultAmount(defaultAmount);
+                  setApplyDefaultPartner(partner);
+                  setPrefillForApply(loggedInClient);
+                  setIsApplyModalOpen(true);
+                }}
+                onLogout={() => {
+                  setLoggedInClient(null);
+                  setActiveCustomerSearchId('');
+                  setActiveCustomerTab('home');
+                }}
+                onClientUpdated={(updated) => setLoggedInClient(updated)}
+                onOpenOverview={() => setActiveCustomerTab('home')}
+                onOpenVerifier={() => setIsVerifierOpen(true)}
+              />
+            )}
+
+            {/* PUBLIC LANDING VIEW */}
+            {activeCustomerTab === 'home' && (
+              <div className="space-y-0 pb-16 md:pb-0">
+                <Hero
+                  onOpenApply={() => {
+                    setApplyDefaultPartner('Best Match');
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
+                  onOpenRegister={() => handleOpenClientAuth('register')}
+                  onGoToTrack={() => setActiveCustomerTab('track')}
+                  onSelectPartner={handleApplyWithPartner}
+                />
+
+                <RecentApprovedFeed
+                  variant="landing"
+                  onApplySimilar={(loanType, amount, partner) => {
+                    setApplyDefaultLoanType(loanType);
+                    setApplyDefaultAmount(amount);
+                    setApplyDefaultPartner(partner);
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
+                />
+
+                <TrustProofSection
+                  onOpenRegister={() => handleOpenClientAuth('register')}
+                />
+
+                <TrustCharterSection onApplyWithKfs={handleProceedWithEmi} />
+
+                <FintechStory
+                  onOpenApply={() => {
+                    setApplyDefaultPartner('Best Match');
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
+                  onOpenClientLogin={() => handleOpenClientAuth('register')}
+                />
+
+                <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />
+
+                <EmiCalculator onProceedWithLoan={handleProceedWithEmi} />
+
+                {/* Agency Processing Workflow Steps */}
+                <section className="py-12 sm:py-16 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 transition-colors">
+                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+                    <div className="text-center max-w-2xl mx-auto space-y-2">
+                      <span className="text-xs font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">
+                        How Udaan Finance Works
+                      </span>
+                      <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
+                        Structured Underwriting for Prime &amp; 500+ CIBIL Profiles
+                      </h2>
+                      <p className="text-sm text-slate-600 dark:text-slate-400">
+                        Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit &amp; TVS Credit.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
+                          01
+                        </div>
+                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Email OTP Signup &amp; KYC</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Register with First Name, Last Name, Email, Phone, Employment &amp; Salary to unlock personalized credit offers.
+                        </p>
+                      </div>
+
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
+                          02
+                        </div>
+                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">500+ CIBIL Inclusion Check</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for Muthoot, Home Credit, Si Creva &amp; TVS Credit.
+                        </p>
+                      </div>
+
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
+                          03
+                        </div>
+                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Direct Bank &amp; NBFC Submission</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Formal CAM dossier forwarded to your matched lender among our 8 institutional partners with real-time app tracking.
+                        </p>
+                      </div>
+
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
+                          04
+                        </div>
+                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Sanction &amp; Instant Payout</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Download your official Sanction Letter inside your account and receive funds straight into your bank account.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Bottom CTA */}
+                <section className="py-12 sm:py-14 bg-slate-950 text-white border-t border-amber-500/20">
+                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+                    <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block">
+                      Udaan Finance Private Limited · Fast-Track Lending Desk
+                    </span>
+                    <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-balance max-w-2xl mx-auto">
+                      Prime Score or 500+ CIBIL? Verify Email &amp; Apply Today.
+                    </h2>
+                    <p className="text-sm text-slate-400 max-w-xl mx-auto">
+                      All approvals, limits, and bank forwardings are managed directly by our expert Udaan Finance agency desk.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      <button
+                        onClick={() => handleOpenClientAuth('register')}
+                        className="min-h-[48px] px-6 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
+                      >
+                        <span>Register / Login with Email OTP</span>
+                        <ArrowRight className="w-4 h-4 text-slate-950" />
+                      </button>
+
+                      <button
+                        onClick={() => setActiveCustomerTab('track')}
+                        className="min-h-[48px] px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm rounded-xl border border-slate-700 transition-colors"
+                      >
+                        <span>Track Existing File</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {activeCustomerTab === 'partners' && (
+              <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />
+            )}
+
+            {activeCustomerTab === 'calculator' && (
+              <EmiCalculator onProceedWithLoan={handleProceedWithEmi} />
+            )}
+
+            {activeCustomerTab === 'track' && (
+              <CustomerAccount
+                initialSearchId={activeCustomerSearchId}
+                onOpenApply={() => {
+                  setApplyDefaultPartner('Best Match');
+                  setPrefillForApply(loggedInClient);
+                  setIsApplyModalOpen(true);
+                }}
+              />
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Thumb-Zone Mobile Bottom Tab Bar on Public Views (<= 60px height, under 15% sticky cap) */}
+      {currentView === 'customer' && activeCustomerTab !== 'app' && (
+        <nav
+          aria-label="Mobile Navigation"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg pb-safe no-print"
+        >
+          <div className="grid grid-cols-5 items-center h-[58px] px-1">
+            {[
+              { id: 'home', label: 'Home', icon: Home },
+              { id: 'partners', label: 'Partners', icon: Building2 },
+              { id: 'calculator', label: 'EMI Calc', icon: Calculator },
+              { id: 'track', label: 'Track', icon: Search },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = activeCustomerTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectCustomerTab(item.id as any)}
+                  className={`flex flex-col items-center justify-center min-h-[46px] rounded-xl transition-colors ${
+                    active ? 'text-amber-700 dark:text-amber-400 font-extrabold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 ${active ? 'text-amber-500 dark:text-amber-400' : ''}`} />
+                  <span className="text-[10px] leading-tight mt-0.5 whitespace-nowrap">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() =>
+                loggedInClient ? handleSelectCustomerTab('app') : handleOpenClientAuth()
+              }
+              className="flex flex-col items-center justify-center min-h-[46px] mx-0.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition-colors shadow-2xs"
+            >
+              <Smartphone className="w-4 h-4" />
+              <span className="text-[10px] leading-tight mt-0.5 whitespace-nowrap">
+                {loggedInClient ? 'My App' : 'Login/App'}
+              </span>
+            </button>
+          </div>
+        </nav>
+      )}
+
+      <Footer onOpenAdminLogin={handleOpenAdminEntry} />
+
+      <ApplyLoanModal
+        isOpen={isApplyModalOpen}
+        onClose={() => setIsApplyModalOpen(false)}
+        onApplicationCreated={handleApplicationCreated}
+        defaultPartner={applyDefaultPartner}
+        defaultLoanType={applyDefaultLoanType}
+        defaultAmount={applyDefaultAmount}
+        defaultTenure={applyDefaultTenure}
+        prefillClient={prefillForApply}
+      />
+
+      <ClientLoginModal
+        isOpen={isClientLoginOpen}
+        initialMode={clientAuthMode}
+        sessionNotice={clientSessionNotice}
+        defaultLoginIdentifier={getLastClientHint()?.email || getLastClientHint()?.phone || ''}
+        onClose={() => {
+          setIsClientLoginOpen(false);
+          setClientSessionNotice(null);
+        }}
+        onTrackStatusWithoutLogin={() => handleSelectCustomerTab('track')}
+        onLoginSuccess={(client, linkedAppId) => {
+          setClientSessionNotice(null);
+          setLoggedInClient(client);
+          setActiveCustomerSearchId(linkedAppId || '');
+          setActiveCustomerTab('app');
+          setCurrentView('customer');
+        }}
+      />
+
+      <AdminLoginModal
+        isOpen={isAdminLoginOpen}
+        onClose={() => setIsAdminLoginOpen(false)}
+        onAdminLoginSuccess={() => {
+          setIsAdminAuthenticated(true);
+          setCurrentView('admin');
+        }}
+      />
+
+      <DocumentVerifierModal
+        isOpen={isVerifierOpen}
+        initialQuery={verifierInitialQuery}
+        onClose={() => setIsVerifierOpen(false)}
+      />
+
+      <SideDisplayControl
+        isFullDisplay={isFullDisplay}
+        onToggleFullDisplay={handleToggleFullDisplay}
+      />
+
+      <PWAAutoInstallBanner
+        visible={showAutoInstallBanner}
+        onDismiss={() => setShowAutoInstallBanner(false)}
+      />
+
+      {livePushToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-sm z-[70] bg-slate-950 text-white rounded-2xl border-2 border-amber-400/80 shadow-2xl p-3.5 flex items-start gap-3 no-print"
+        >
+          <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+            {livePushToast.stage === 'disbursed' ? (
+              <CheckCircle2 className="w-5 h-5" />
+            ) : (
+              <BellRing className="w-5 h-5" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
+                {livePushToast.stage === 'disbursed' ? 'Disbursal Push Alert' : 'Sanction Push Alert'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLivePushToast(null)}
+                aria-label="Dismiss push alert"
+                className="text-slate-400 hover:text-white p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <strong className="text-xs font-extrabold block leading-snug text-white">
+              {livePushToast.title}
+            </strong>
+            <p className="text-[11px] text-slate-300 line-clamp-2 leading-relaxed">
+              {livePushToast.body}
+            </p>
+            <div className="pt-1 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono text-emerald-300">
+                {livePushToast.deliveryChannel === 'service-worker'
+                  ? 'Delivered via Service Worker'
+                  : livePushToast.deliveryChannel === 'window-notification'
+                  ? 'Delivered via Browser Push'
+                  : 'In-App Push Alert'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = livePushToast;
+                  setLivePushToast(null);
+                  window.dispatchEvent(
+                    new CustomEvent('udaan_push_clicked', {
+                      detail: {
+                        applicationId: target.applicationId,
+                        notificationId: target.notificationId,
+                        stage: target.stage,
+                      },
+                    })
+                  );
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shrink-0"
+              >
+                Open Loan →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+}

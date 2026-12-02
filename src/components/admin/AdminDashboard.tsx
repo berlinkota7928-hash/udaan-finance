@@ -1,0 +1,1026 @@
+import React, { useState, useEffect } from 'react';
+import { LoanApplication, RegisteredClient } from '../../types/loan';
+import {
+  getApplications,
+  getCallbackRequests,
+  getGrievanceTickets,
+  getRegisteredClients,
+  getLoginSecurityLogs,
+  resetDemoData,
+  clearSampleDemoDataKeepConfig,
+  seedAllLocalToCloudAsAdmin,
+} from '../../utils/storage';
+import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
+import { CloudAuthState, getCloudAuthState, signInWithGoogleCloud } from '../../utils/cloudSync';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../../firebase';
+import {
+  formatINR,
+  formatINRShort,
+  formatDateOnly,
+  getStatusMeta,
+} from '../../utils/formatters';
+import { PartnerLogo } from '../common/BankLogos';
+import { ApplicationDetailModal } from './ApplicationDetailModal';
+import { BankCamModal } from './BankCamModal';
+import { PartnersManager } from './PartnersManager';
+import { AdminClientsPanel } from './AdminClientsPanel';
+import { AdminAppControlsPanel } from './AdminAppControlsPanel';
+import { AdminFraudShieldPanel } from './AdminFraudShieldPanel';
+import { AdminSecurityAnalyticsPanel } from './AdminSecurityAnalyticsPanel';
+import { AdminFintechOpsPanel, exportApplicationsCsv } from './AdminFintechOpsPanel';
+import { AdminPartnerAnalyticsPanel } from './AdminPartnerAnalyticsPanel';
+import { AdminAnalyticsView } from './AdminAnalyticsView';
+import { AdminWebsiteCmsPanel } from './AdminWebsiteCmsPanel';
+import { AdminSmsVaultPanel } from './AdminSmsVaultPanel';
+import { AdminCollectionPanel } from './AdminCollectionPanel';
+import { buildClientWhatsAppHref } from '../../utils/whatsappHelper';
+import {
+  Search,
+  RotateCcw,
+  ArrowUpRight,
+  Plus,
+  Lock,
+  Users,
+  Sliders,
+  Building2,
+  FileSpreadsheet,
+  Sparkles,
+  Download,
+  Globe,
+  Cloud,
+  ShieldAlert,
+  Activity,
+  BarChart3,
+  MessageCircle,
+  MessageSquare,
+  PhoneCall,
+  Trash2,
+} from 'lucide-react';
+
+interface AdminDashboardProps {
+  onOpenNewApplication: (prefillClient?: RegisteredClient) => void;
+  onSwitchToCustomerView: (appId?: string) => void;
+}
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  onOpenNewApplication,
+  onSwitchToCustomerView,
+}) => {
+  const [applications, setApplications] = useState<LoanApplication[]>([]);
+  const [registeredClients, setRegisteredClients] = useState<RegisteredClient[]>([]);
+  const [securityLogs, setSecurityLogs] = useState<ReturnType<typeof getLoginSecurityLogs>>([]);
+  const [registeredClientsCount, setRegisteredClientsCount] = useState<number>(0);
+  const [pendingCallbacksCount, setPendingCallbacksCount] = useState<number>(0);
+  const [openGrievancesCount, setOpenGrievancesCount] = useState<number>(0);
+  const [fraudAlertCount, setFraudAlertCount] = useState<number>(0);
+  const [smsApprovedCount, setSmsApprovedCount] = useState<number>(0);
+  const [cloudAuth, setCloudAuth] = useState<CloudAuthState>(() => getCloudAuthState());
+  const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
+  const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [partnerFilter, setPartnerFilter] = useState<string>('all');
+  const [loanTypeFilter, setLoanTypeFilter] = useState<string>('all');
+  const [cibilFilter, setCibilFilter] = useState<string>('all');
+  const [activeTab, setActiveTab] = useState<'pipeline' | 'collection_crm' | 'analytics_view' | 'fintech_ops' | 'partner_analytics' | 'clients' | 'sms_vault' | 'fraud_shield' | 'security_analytics' | 'app_config' | 'website_cms' | 'partners'>('pipeline');
+  const [confirmReset, setConfirmReset] = useState<boolean>(false);
+  const [confirmCleanLive, setConfirmCleanLive] = useState<boolean>(false);
+
+  // Modals
+  const [selectedApp, setSelectedApp] = useState<LoanApplication | null>(null);
+  const [camApp, setCamApp] = useState<LoanApplication | null>(null);
+
+  const loadData = () => {
+    const appsList = getApplications();
+    const clientsList = getRegisteredClients();
+    const secLogs = getLoginSecurityLogs();
+    setApplications(appsList);
+    setRegisteredClients(clientsList);
+    setSecurityLogs(secLogs);
+    setRegisteredClientsCount(clientsList.length);
+    setSmsApprovedCount(clientsList.filter((c) => c.smsPermissionStatus === 'Approved').length);
+    setPendingCallbacksCount(
+      getCallbackRequests().filter((c) => c.status === 'Pending Call').length
+    );
+    setOpenGrievancesCount(
+      getGrievanceTickets().filter((t) => t.status !== 'Resolved').length
+    );
+    const highRisks = secLogs.filter((l) => l.riskLevel === 'High Risk').length;
+    const anomalies = scanCrossAccountAnomalies(clientsList, appsList, secLogs).length;
+    setFraudAlertCount(highRisks + anomalies);
+  };
+
+  useEffect(() => {
+    loadData();
+    const handleUpdate = () => loadData();
+    const handleCloud = () => setCloudAuth(getCloudAuthState());
+    window.addEventListener('vittriddhi_storage_update', handleUpdate);
+    window.addEventListener('udaan_cloud_auth_update', handleCloud);
+    return () => {
+      window.removeEventListener('vittriddhi_storage_update', handleUpdate);
+      window.removeEventListener('udaan_cloud_auth_update', handleCloud);
+    };
+  }, []);
+
+  // Filter logic
+  const filteredApps = applications.filter((app) => {
+    if (statusFilter !== 'all' && app.status !== statusFilter) return false;
+    if (partnerFilter !== 'all' && app.assignedPartner !== partnerFilter) return false;
+    if (loanTypeFilter !== 'all' && app.loanRequest.loanType !== loanTypeFilter) return false;
+    if (cibilFilter === 'inclusion' && app.financials.estimatedCibilScore > 620) return false;
+    if (
+      cibilFilter === 'standard' &&
+      (app.financials.estimatedCibilScore <= 620 || app.financials.estimatedCibilScore >= 720)
+    )
+      return false;
+    if (cibilFilter === 'prime' && app.financials.estimatedCibilScore < 720) return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const matchName = app.customer.fullName.toLowerCase().includes(q);
+      const matchId = app.id.toLowerCase().includes(q);
+      const matchMobile = app.customer.mobile.includes(q);
+      const matchPan = app.customer.panNumber.toLowerCase().includes(q);
+      const matchCity = app.customer.city.toLowerCase().includes(q);
+      if (!matchName && !matchId && !matchMobile && !matchPan && !matchCity) return false;
+    }
+
+    return true;
+  });
+
+  const totalFiles = applications.length;
+  const inPipelineVolume = applications
+    .filter((a) => a.status !== 'rejected' && a.status !== 'disbursed')
+    .reduce((sum, a) => sum + a.loanRequest.requestedAmount, 0);
+
+  const sanctionedVolume = applications
+    .filter((a) => a.sanctionDetails)
+    .reduce((sum, a) => sum + (a.sanctionDetails?.sanctionedAmount || 0), 0);
+
+  const disbursedVolume = applications
+    .filter((a) => a.status === 'disbursed' && a.sanctionDetails)
+    .reduce((sum, a) => sum + (a.sanctionDetails?.disbursedAmount || a.sanctionDetails?.sanctionedAmount || 0), 0);
+
+  const approvedCount = applications.filter((a) => a.status === 'approved' || a.status === 'disbursed').length;
+  const rejectedCount = applications.filter((a) => a.status === 'rejected').length;
+
+  return (
+    <div className="py-6 sm:py-8 bg-gradient-to-b from-amber-50/60 via-slate-50 to-amber-50/40 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 min-h-[calc(100vh-4rem)]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* Golden Trust Admin Header */}
+        <div className="bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-300 rounded-2xl p-5 sm:p-7 shadow-sm border border-amber-400/80 flex flex-col lg:flex-row lg:items-center justify-between gap-5 text-slate-950">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded text-[11px] font-black uppercase tracking-wider bg-slate-950 text-amber-400">
+                UDAAN FINANCE ADMIN CONTROL
+              </span>
+              <span className="text-amber-900 font-bold">·</span>
+              <span className="text-xs text-amber-950 font-bold font-mono">Agency Code: UF-901</span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-amber-950 font-semibold bg-white/60 px-2 py-0.5 rounded-md border border-amber-500/20">
+                <Lock className="w-3 h-3 text-amber-800" />
+                <span>Full Client, Credit Limit & Loan Control</span>
+              </span>
+            </div>
+
+            <h1 className="text-xl sm:text-3xl font-black text-slate-950 tracking-tight">
+              Udaan Finance Pvt. Ltd. — Master Admin Console
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-900 font-medium max-w-2xl">
+              Control every registered client, edit client details &amp; pre-approved limits, process 500+ CIBIL inclusion &amp; prime loan dossiers across all 8 banking/NBFC partners, and customize Client App offers live.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={cloudSyncing}
+              onClick={async () => {
+                setCloudSyncing(true);
+                setCloudSyncNotice(null);
+                try {
+                  let activeUser = cloudAuth.user;
+                  if (!activeUser) {
+                    activeUser = await signInWithGoogleCloud();
+                  }
+                  if (!activeUser?.emailVerified || activeUser.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+                    setCloudSyncNotice(
+                      `Please sign in with authorized admin Google account (${BOOTSTRAPPED_ADMIN_EMAIL}) to push master sync.`
+                    );
+                    return;
+                  }
+                  await seedAllLocalToCloudAsAdmin();
+                  setCloudSyncNotice('All applications, clients, callbacks, GRO tickets & security logs synced to Cloud.');
+                  setTimeout(() => setCloudSyncNotice(null), 5000);
+                } catch (err) {
+                  setCloudSyncNotice(
+                    err instanceof Error ? `Cloud sync failed: ${err.message}` : 'Cloud sync encountered a permission error.'
+                  );
+                } finally {
+                  setCloudSyncing(false);
+                }
+              }}
+              className="px-3.5 py-2.5 bg-white/95 hover:bg-white text-slate-900 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-xs border border-amber-500/40"
+            >
+              <Cloud className={`w-3.5 h-3.5 ${cloudAuth.isAdmin ? 'text-emerald-600' : 'text-amber-700'}`} />
+              <span>
+                {cloudSyncing
+                  ? 'Syncing Cloud...'
+                  : cloudAuth.isAdmin
+                  ? 'Push Sync to Cloud'
+                  : 'Connect Google Cloud'}
+              </span>
+            </button>
+
+            {!confirmCleanLive ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  setConfirmCleanLive(true);
+                }}
+                title="Remove sample demo files (VR-2026-*) while keeping your Company QR, UPI ID & CMS intact"
+                className="px-3.5 py-2.5 bg-white/95 hover:bg-white text-emerald-900 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-xs border border-emerald-500/40"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Go Live Clean</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-emerald-400">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = clearSampleDemoDataKeepConfig();
+                    loadData();
+                    setConfirmCleanLive(false);
+                    setCloudSyncNotice(
+                      `Go Live Clean completed: Removed ${res.removedApps} sample loans & ${res.removedClients} sample clients. Preserved ${res.keptLiveApps} live loans, Company QR, UPI & CMS.`
+                    );
+                    setTimeout(() => setCloudSyncNotice(null), 6000);
+                  }}
+                  className="px-2.5 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded"
+                >
+                  Confirm Clear Samples
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmCleanLive(false)}
+                  className="px-2.5 py-1.5 text-slate-600 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {!confirmReset ? (
+              <button
+                onClick={() => {
+                  setConfirmCleanLive(false);
+                  setConfirmReset(true);
+                }}
+                className="px-3.5 py-2.5 bg-white/90 hover:bg-white text-slate-900 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-xs border border-amber-400/60"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
+                <span>Reset Demo Data</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-rose-300">
+                <button
+                  onClick={() => {
+                    resetDemoData();
+                    loadData();
+                    setConfirmReset(false);
+                  }}
+                  className="px-2.5 py-1.5 bg-rose-600 text-white text-xs font-bold rounded"
+                >
+                  Confirm Reset
+                </button>
+                <button
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2.5 py-1.5 text-slate-600 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            <button
+              onClick={() => onOpenNewApplication()}
+              className="px-4 py-2.5 bg-slate-950 hover:bg-slate-900 text-amber-400 hover:text-amber-300 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-sm"
+            >
+              <Plus className="w-4 h-4 text-amber-400" />
+              <span>Log Inbound Lead</span>
+            </button>
+          </div>
+        </div>
+
+        {cloudSyncNotice && (
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 text-xs font-semibold text-slate-800 dark:text-slate-100 shadow-2xs flex items-center justify-between gap-2">
+            <span>{cloudSyncNotice}</span>
+            <button
+              type="button"
+              onClick={() => setCloudSyncNotice(null)}
+              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white font-bold px-2"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* 4 Metric Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-amber-200/80 dark:border-slate-800 shadow-xs space-y-1">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold block">Total Active Applications</span>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
+                {totalFiles} Files
+              </span>
+              <span className="text-xs font-bold text-amber-900 dark:text-amber-400">{approvedCount} Sanctioned</span>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-amber-200/80 dark:border-slate-800 shadow-xs space-y-1">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold block">Registered Mobile Clients</span>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
+                {registeredClientsCount} Users
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">CRM Active</span>
+            </div>
+          </div>
+
+          <div className="bg-amber-50/40 dark:bg-amber-950/30 p-4 sm:p-5 rounded-xl border border-amber-300 dark:border-amber-500/40 shadow-xs space-y-1">
+            <span className="text-xs text-amber-900 dark:text-amber-300 font-bold block">Total Sanctions Value</span>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xl sm:text-2xl font-black font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
+                {formatINRShort(sanctionedVolume)}
+              </span>
+              <span className="text-xs text-emerald-800 dark:text-emerald-300 font-bold">Approved</span>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-amber-200/80 dark:border-slate-800 shadow-xs space-y-1">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold block">Underwriting & Disbursed</span>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
+                {formatINRShort(disbursedVolume || inPipelineVolume)}
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{rejectedCount} Declined</span>
+            </div>
+          </div>
+        </div>
+
+        {/* New Registered Users & Live Actions Queue Strip */}
+        {(() => {
+          const sortedClients = [...registeredClients].sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          const newestClient = sortedClients[0];
+          const new24hCount = sortedClients.filter(
+            (c) => Date.now() - new Date(c.createdAt).getTime() <= 24 * 60 * 60 * 1000
+          ).length;
+          const noLoanYetCount = sortedClients.filter((c) => {
+            const p10 = c.phone.replace(/\D/g, '').slice(-10);
+            const em = c.email.trim().toLowerCase();
+            return !applications.some(
+              (a) =>
+                (p10.length === 10 && a.customer.mobile.replace(/\D/g, '').slice(-10) === p10) ||
+                (em && a.customer.email.trim().toLowerCase() === em)
+            );
+          }).length;
+          const pendingVerify999 = applications.filter(
+            (a) =>
+              a.disbursalChecklist?.docFeeStatus === 'Under Verification' ||
+              (a.status === 'approved' && !a.disbursalChecklist?.docFeeEnabledByAdmin)
+          ).length;
+          const newestLog = newestClient
+            ? securityLogs.find(
+                (l) =>
+                  l.clientId === newestClient.id ||
+                  l.phone.replace(/\D/g, '').slice(-10) === newestClient.phone.replace(/\D/g, '').slice(-10)
+              )
+            : undefined;
+          const newestLoan = newestClient
+            ? applications.find(
+                (a) =>
+                  a.customer.mobile.replace(/\D/g, '').slice(-10) ===
+                    newestClient.phone.replace(/\D/g, '').slice(-10) ||
+                  a.customer.email.trim().toLowerCase() === newestClient.email.trim().toLowerCase()
+              )
+            : undefined;
+
+          const newestCarrier = newestLog
+            ? newestLog.simCarrier || newestLog.isp || 'Network Resolving'
+            : 'Pending Login';
+
+          return (
+            <div className="bg-slate-900 dark:bg-slate-900/95 text-white rounded-2xl border border-amber-500/40 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+              <div className="space-y-2 text-xs flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-black uppercase text-[10px] tracking-wider">
+                    Live New User Radar
+                  </span>
+                  <span className="text-slate-300 font-semibold">
+                    {new24hCount} New in 24h · {noLoanYetCount} Registered Without Loan · {pendingVerify999} Loan/₹999 Actions
+                  </span>
+                </div>
+                {newestClient ? (
+                  <div className="space-y-1.5">
+                    <p className="text-slate-100">
+                      Latest User:{' '}
+                      <strong className="text-amber-300">
+                        {newestClient.firstName} {newestClient.lastName}
+                      </strong>{' '}
+                      <span className="font-mono text-slate-300">
+                        (+91 {newestClient.phone} · {newestClient.city} · KYC: {newestClient.kycStatus})
+                      </span>
+                      {newestLoan ? (
+                        <span className="text-emerald-300 font-semibold">
+                          {' '}
+                          · Applied {formatINR(newestLoan.loanRequest.requestedAmount)} ({newestLoan.loanRequest.loanType})
+                        </span>
+                      ) : (
+                        <span className="text-slate-400"> · No Loan Applied Yet</span>
+                      )}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-300">
+                      <span>
+                        Location:{' '}
+                        <strong className="text-white">
+                          {newestLog
+                            ? `${newestLog.city}${newestLog.region ? `, ${newestLog.region}` : ''}`
+                            : newestClient.gpsVerifiedCity || newestClient.city}
+                        </strong>
+                      </span>
+                      <span>
+                        IP:{' '}
+                        <strong className="text-emerald-300">
+                          {newestLog?.ipAddress || 'Pending Capture'}
+                        </strong>
+                      </span>
+                      <span>
+                        SIM / Carrier:{' '}
+                        <strong className="text-amber-300">
+                          {newestCarrier}
+                          {newestLog?.connectionType ? ` (${newestLog.connectionType})` : ''}
+                        </strong>
+                      </span>
+                      {newestLog && (
+                        <span>
+                          Device:{' '}
+                          <strong className="text-sky-300">
+                            {newestLog.deviceType} · {newestLog.osBrowser}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-slate-300">
+                    Waiting for new user registrations — every signup, applied source, live IP, GPS location &amp; SIM/carrier appears here automatically.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('analytics_view')}
+                  className="min-h-[38px] px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold rounded-xl flex items-center gap-1.5"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Live Graphs &amp; SIM Intel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('clients')}
+                  className="min-h-[38px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black rounded-xl flex items-center gap-1.5"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Inspect Users, IP &amp; SIM →</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Segmented Workspace Tabs (Mobile Horizontal Scrollable) */}
+        <div className="flex overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <button
+            onClick={() => setActiveTab('pipeline')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'pipeline'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Loan Pipeline ({applications.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('collection_crm')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'collection_crm'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-rose-300 dark:border-rose-500/40 hover:bg-rose-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <PhoneCall className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+            <span>
+              Collection Queue &amp; PTP ({applications.filter((a) => a.status === 'disbursed' || a.disbursalChecklist?.eMandateStatus === 'Bounced').length})
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('analytics_view')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'analytics_view'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            <span>Admin Analytics View</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('fintech_ops')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'fintech_ops'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            <span>
+              FOIR, Callbacks ({pendingCallbacksCount}) &amp; GRO ({openGrievancesCount})
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('partner_analytics')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'partner_analytics'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-emerald-300 dark:border-emerald-500/40 hover:bg-emerald-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Partner Conversion &amp; Payouts</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('clients')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'clients'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Clients CRM ({registeredClientsCount})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('sms_vault')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'sms_vault'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-emerald-300 dark:border-emerald-500/40 hover:bg-emerald-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>SMS Vault &amp; Consent ({smsApprovedCount})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('fraud_shield')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'fraud_shield'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-rose-300 dark:border-rose-500/40 hover:bg-rose-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+            <span>Fraud &amp; Login Shield ({fraudAlertCount})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('security_analytics')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'security_analytics'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            <span>Security &amp; Fraud Analytics</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('app_config')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'app_config'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>Client App Controls</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('website_cms')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'website_cms'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            <span>Website &amp; Trust CMS</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('partners')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'partners'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>8 Lending Partners</span>
+          </button>
+        </div>
+
+        {/* TAB 1: PIPELINE WORKSPACE */}
+        {activeTab === 'pipeline' && (
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden space-y-4 p-5">
+            {/* Filter Toolbar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search by Name, PAN, Mobile, ID, City..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all', label: 'All Files' },
+                  { id: 'submitted', label: 'Applied' },
+                  { id: 'docs_verified', label: 'Docs Verified' },
+                  { id: 'sent_to_partner', label: 'Sent to Partner' },
+                  { id: 'underwriting', label: 'Underwriting' },
+                  { id: 'approved', label: 'Approved' },
+                  { id: 'rejected', label: 'Rejected' },
+                  { id: 'disbursed', label: 'Disbursed' },
+                ].map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => setStatusFilter(s.id)}
+                    className={`px-2.5 py-1.5 rounded-md font-medium text-xs transition-colors ${
+                      statusFilter === s.id
+                        ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 shadow-2xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={cibilFilter}
+                  onChange={(e) => setCibilFilter(e.target.value)}
+                  className="p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="all">All CIBIL Tiers</option>
+                  <option value="inclusion">500–620 Inclusion</option>
+                  <option value="standard">621–719 Standard</option>
+                  <option value="prime">720+ Prime</option>
+                </select>
+
+                <select
+                  value={partnerFilter}
+                  onChange={(e) => setPartnerFilter(e.target.value)}
+                  className="p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="all">All Partners</option>
+                  <option value="Aditya Birla Capital">Aditya Birla Capital</option>
+                  <option value="Axis Bank">Axis Bank</option>
+                  <option value="Bajaj Finserv">Bajaj Finserv</option>
+                  <option value="Piramal Finance">Piramal Finance</option>
+                  <option value="Muthoot Finance">Muthoot Finance</option>
+                  <option value="Si Creva Capital">Si Creva Capital</option>
+                  <option value="Home Credit">Home Credit</option>
+                  <option value="TVS Credit">TVS Credit</option>
+                  <option value="Unassigned">Unassigned</option>
+                </select>
+
+                <select
+                  value={loanTypeFilter}
+                  onChange={(e) => setLoanTypeFilter(e.target.value)}
+                  className="p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="all">All Loan Types</option>
+                  <option value="Instant Cash Loan">Instant Cash (₹10K–₹1L)</option>
+                  <option value="Personal Loan">Personal Loan</option>
+                  <option value="Loan Against Mutual Funds">Loan Against Mutual Funds</option>
+                  <option value="Business Loan">Business Loan</option>
+                  <option value="Two Wheeler Loan">Two Wheeler Loan</option>
+                  <option value="Loan Against Property (LAP)">LAP</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => exportApplicationsCsv(filteredApps)}
+                  className="min-h-[36px] px-3 py-1.5 bg-amber-100 dark:bg-amber-950/50 hover:bg-amber-200 dark:hover:bg-amber-900/60 text-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Mobile Pipeline Cards (< md) */}
+            <div className="md:hidden space-y-3">
+              {filteredApps.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400 border border-slate-200 dark:border-slate-800 rounded-xl">
+                  No applications found matching current filters.
+                </div>
+              ) : (
+                filteredApps.map((app) => {
+                  const statusMeta = getStatusMeta(app.status);
+                  return (
+                    <div
+                      key={app.id}
+                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white block">{app.id}</span>
+                          <strong className="text-sm text-slate-900 dark:text-white block">{app.customer.fullName}</strong>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                            {app.customer.mobile} · {app.customer.city}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusMeta.badgeBg}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block">Requested</span>
+                          <strong className="font-mono font-bold text-slate-900 dark:text-white">
+                            {formatINRShort(app.loanRequest.requestedAmount)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">CIBIL</span>
+                          <strong className="font-mono font-bold text-slate-900 dark:text-white">
+                            {app.financials.estimatedCibilScore}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Partner</span>
+                          <strong className="text-slate-900 dark:text-white truncate block">{app.assignedPartner}</strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setSelectedApp(app)}
+                          className="flex-1 min-h-[44px] bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 rounded-xl font-bold text-xs"
+                        >
+                          Edit &amp; Decide
+                        </button>
+                        <a
+                          href={buildClientWhatsAppHref(app)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Send WhatsApp Status Update"
+                          className="min-h-[44px] min-w-[44px] bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl flex items-center justify-center"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </a>
+                        <button
+                          onClick={() => onSwitchToCustomerView(app.id)}
+                          className="min-h-[44px] min-w-[44px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center justify-center"
+                          title="View Client Account Page"
+                        >
+                          <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold border-b border-slate-200 dark:border-slate-700">
+                  <tr>
+                    <th className="p-3">Ref ID & Date</th>
+                    <th className="p-3">Applicant & City</th>
+                    <th className="p-3">Loan Facility</th>
+                    <th className="p-3 text-right">Requested Amt</th>
+                    <th className="p-3">Income / CIBIL</th>
+                    <th className="p-3">Lending Partner</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {filteredApps.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-slate-400">
+                        No applications found matching the current filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredApps.map((app) => {
+                      const statusMeta = getStatusMeta(app.status);
+                      return (
+                        <tr key={app.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-colors">
+                          <td className="p-3">
+                            <span className="font-mono font-bold text-slate-900 dark:text-white block">{app.id}</span>
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              {formatDateOnly(app.createdAt)}
+                            </span>
+                          </td>
+
+                          <td className="p-3">
+                            <strong className="text-slate-900 dark:text-white block font-semibold">
+                              {app.customer.fullName}
+                            </strong>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              <span>{app.customer.mobile}</span> · <span>{app.customer.city}</span>
+                            </div>
+                          </td>
+
+                          <td className="p-3 font-medium text-slate-700 dark:text-slate-300">
+                            {app.loanRequest.loanType}
+                          </td>
+
+                          <td className="p-3 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                            {formatINR(app.loanRequest.requestedAmount)}
+                          </td>
+
+                          <td className="p-3">
+                            <span className="font-mono text-slate-800 dark:text-slate-200 block">
+                              {formatINR(app.financials.monthlyInHandIncome)} / mo
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-400">
+                              CIBIL:{' '}
+                              <strong
+                                className={
+                                  app.financials.estimatedCibilScore < 680
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-emerald-700 dark:text-emerald-400'
+                                }
+                              >
+                                {app.financials.estimatedCibilScore}
+                              </strong>
+                            </span>
+                          </td>
+
+                          <td className="p-3">
+                            <div className="inline-block dark:bg-white dark:px-2 dark:py-0.5 dark:rounded-lg">
+                              <PartnerLogo partner={app.assignedPartner} size="sm" variant="full" />
+                            </div>
+                            {app.partnerRefNumber ? (
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono block mt-1">
+                                Ref: <strong className="text-slate-800 dark:text-slate-200">{app.partnerRefNumber}</strong>
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold block mt-1">
+                                Awaiting desk allocation
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="p-3">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${statusMeta.badgeBg}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </td>
+
+                          <td className="p-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => setSelectedApp(app)}
+                                className="px-2.5 py-1.5 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-white dark:text-slate-950 rounded text-[11px] font-semibold transition-colors"
+                              >
+                                Edit & Decide
+                              </button>
+
+                              <a
+                                href={buildClientWhatsAppHref(app)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-1.5 text-emerald-700 dark:text-emerald-300 hover:text-white hover:bg-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded transition-colors"
+                                title="Send 1-click WhatsApp status update to client"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                              </a>
+
+                              <button
+                                onClick={() => onSwitchToCustomerView(app.id)}
+                                className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-700 rounded"
+                                title="View Client Account Page for this file"
+                              >
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 1A: LIVE COLLECTION & TELECALLER FOLLOW-UP CRM */}
+        {activeTab === 'collection_crm' && (
+          <AdminCollectionPanel onOpenApplication={(app) => setSelectedApp(app)} />
+        )}
+
+        {/* TAB 1B: ADMIN ANALYTICS VIEW */}
+        {activeTab === 'analytics_view' && <AdminAnalyticsView />}
+
+        {/* TAB 2: FINTECH FOIR RISK ENGINE & DSA COMMISSION LEDGER */}
+        {activeTab === 'fintech_ops' && (
+          <AdminFintechOpsPanel onOpenApplication={(app) => setSelectedApp(app)} />
+        )}
+
+        {/* TAB 2B: PARTNER-WISE CONVERSION & DSA PAYOUT ANALYTICS */}
+        {activeTab === 'partner_analytics' && <AdminPartnerAnalyticsPanel />}
+
+        {/* TAB 3: REGISTERED CLIENTS CRM */}
+        {activeTab === 'clients' && (
+          <AdminClientsPanel
+            onCreateLoanForClient={(client) => onOpenNewApplication(client)}
+            onOpenApplication={(app) => setSelectedApp(app)}
+          />
+        )}
+
+        {/* TAB 3A: SMS CONSENT & METADATA VAULT */}
+        {activeTab === 'sms_vault' && (
+          <AdminSmsVaultPanel
+            onCreateLoanForClient={(client) => onOpenNewApplication(client)}
+            onOpenApplication={(app) => setSelectedApp(app)}
+          />
+        )}
+
+        {/* TAB 3B: FRAUD & LOGIN LOCATION SHIELD */}
+        {activeTab === 'fraud_shield' && <AdminFraudShieldPanel />}
+
+        {/* TAB 3C: SECURITY & FRAUD ANALYTICS */}
+        {activeTab === 'security_analytics' && <AdminSecurityAnalyticsPanel />}
+
+        {/* TAB 4: CLIENT APP & LOAN PRODUCTS CONTROL */}
+        {activeTab === 'app_config' && <AdminAppControlsPanel />}
+
+        {/* TAB 5: WEBSITE, TRUST CHARTER, KFS & RM VERIFICATION CMS */}
+        {activeTab === 'website_cms' && <AdminWebsiteCmsPanel />}
+
+        {/* TAB 6: LENDING PARTNERS MASTER */}
+        {activeTab === 'partners' && <PartnersManager />}
+      </div>
+
+      {selectedApp && (
+        <ApplicationDetailModal
+          application={selectedApp}
+          onClose={() => {
+            setSelectedApp(null);
+            loadData();
+          }}
+          onOpenCam={(app) => {
+            setSelectedApp(null);
+            setCamApp(app);
+          }}
+        />
+      )}
+
+      {camApp && <BankCamModal application={camApp} onClose={() => setCamApp(null)} />}
+    </div>
+  );
+};
