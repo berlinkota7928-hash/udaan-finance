@@ -4255,22 +4255,24 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
       {/* 24x7 WHATSAPP HELPDESK & HEADPHONES SUPPORT MODAL */}
       {isHelpDeskOpen && (() => {
-        const cleanHelpDigits = (websiteCfg.helplinePhone || '919820145990').replace(/\D/g, '');
+        const cleanHelpDigits = (websiteCfg.helplinePhone || '918957664968').replace(/\D/g, '');
         const waDeskPhone =
-          cleanHelpDigits.length >= 10 ? `91${cleanHelpDigits.slice(-10)}` : '919820145990';
-        const activeFileId = clientApps[0]?.id ? ` (File ID: ${clientApps[0].id})` : '';
-        const composedWaMessage = [
-          `Hello Udaan Finance WhatsApp HelpDesk,`,
-          `My Name: ${client.firstName} ${client.lastName}${activeFileId}`,
-          `Registered Mobile: +91 ${client.phone}`,
-          `Query Topic: *${helpQueryTopic}*`,
-          helpCustomNote.trim() ? `Message: ${helpCustomNote.trim()}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
-        const whatsappHelpHref = `https://api.whatsapp.com/send?phone=${waDeskPhone}&text=${encodeURIComponent(
-          composedWaMessage
-        )}`;
+          cleanHelpDigits.length >= 10 ? `91${cleanHelpDigits.slice(-10)}` : '918957664968';
+        const rmLead = websiteCfg.rmDirectory?.[0];
+        const rmName = rmLead?.name || 'Shivam Singh Rajput';
+        const deskEmail = websiteCfg.supportEmail || 'creditdesk@udaanloan.in';
+        const whatsappHelpHref =
+          websiteCfg.whatsappLink || 'https://wa.me/message/574JER75TNRRF1';
+        const whatsappQrSrc =
+          websiteCfg.whatsappQrImage ||
+          '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg';
+        const fbName = websiteCfg.facebookPageName || 'Udaan Finance Loan';
+        const fbHref =
+          websiteCfg.facebookUrl ||
+          'https://www.facebook.com/search/top/?q=Udaan%20Finance%20Loan';
+        const igHandle = (websiteCfg.instagramHandle || 'udaan.finserv').replace(/^@/, '');
+        const igHref =
+          websiteCfg.instagramUrl || `https://www.instagram.com/${igHandle}/`;
 
         const queryTopics = [
           'Instant ₹10,000 – ₹1,00,000 Loan Inquiry',
@@ -4307,7 +4309,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                     </div>
                     <span className="text-[11px] font-mono text-amber-300 block truncate">
-                      {websiteCfg.helplinePhone} · Verified Support
+                      {websiteCfg.helplinePhone} · {rmName} (Loan Advisory)
                     </span>
                   </div>
                 </div>
@@ -4360,6 +4362,36 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   />
                 </div>
 
+                {/* Official Credit Desk WhatsApp QR + Direct WhatsApp Visit CTA */}
+                <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-3">
+                  <div className="w-20 h-20 rounded-xl bg-white p-1 border border-emerald-300 dark:border-emerald-700 shrink-0 overflow-hidden shadow-2xs">
+                    <img
+                      src={whatsappQrSrc}
+                      alt="Udaan Finance Credit Desk WhatsApp Business QR"
+                      className="w-full h-full object-contain rounded-lg"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <strong className="text-xs font-extrabold text-emerald-950 dark:text-emerald-200 block">
+                      Udaan Finance Credit Desk
+                    </strong>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-300 block leading-snug">
+                      {t(
+                        'Scan official WhatsApp Business QR or tap below to chat directly with',
+                        'कंपनी का ऑफिशियल WhatsApp QR स्कैन करें या नीचे बटन से सीधे बात करें:'
+                      )}{' '}
+                      <strong className="text-slate-900 dark:text-white">{rmName}</strong>
+                    </span>
+                    <a
+                      href={`mailto:${deskEmail}`}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:underline break-all"
+                    >
+                      <Mail className="w-3 h-3 shrink-0" />
+                      <span>{deskEmail}</span>
+                    </a>
+                  </div>
+                </div>
+
                 {/* Primary Green 1-Tap Official WhatsApp Visit CTA */}
                 <a
                   href={whatsappHelpHref}
@@ -4375,7 +4407,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
                 <div className="grid grid-cols-2 gap-2">
                   <a
-                    href={`tel:${websiteCfg.helplinePhone.replace(/\s+/g, '')}`}
+                    href={`tel:+${waDeskPhone}`}
                     className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold flex items-center justify-center gap-1.5"
                   >
                     <PhoneCall className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -4392,6 +4424,26 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     <MessageCircle className="w-4 h-4 shrink-0" />
                     <span>{t('15-Min RM Call', '15-मिनट RM कॉल')}</span>
                   </button>
+                </div>
+
+                {/* Official Facebook & Instagram Channels */}
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={fbHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 font-bold text-[11px] flex items-center justify-center gap-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors truncate"
+                  >
+                    <span>Facebook: {fbName}</span>
+                  </a>
+                  <a
+                    href={igHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-pink-50 dark:bg-pink-950/30 border border-pink-200 dark:border-pink-800 text-pink-900 dark:text-pink-200 font-bold text-[11px] flex items-center justify-center gap-1.5 hover:bg-pink-100 dark:hover:bg-pink-900/40 transition-colors truncate"
+                  >
+                    <span>Instagram: @{igHandle}</span>
+                  </a>
                 </div>
 
                 <button

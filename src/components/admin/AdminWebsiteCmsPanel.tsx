@@ -401,6 +401,58 @@ export const AdminWebsiteCmsPanel: React.FC = () => {
               />
             </div>
           </div>
+          <div>
+            <label className="text-slate-600 dark:text-slate-400 font-semibold block mb-1">Official WhatsApp Business Link</label>
+            <input
+              type="text"
+              value={cms.whatsappLink || ''}
+              onChange={(e) => setCms({ ...cms, whatsappLink: e.target.value })}
+              placeholder="https://wa.me/message/574JER75TNRRF1"
+              className="w-full min-h-[40px] p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg font-mono text-base sm:text-xs"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-slate-600 dark:text-slate-400 font-semibold block mb-1">Facebook Page Name</label>
+              <input
+                type="text"
+                value={cms.facebookPageName || ''}
+                onChange={(e) => setCms({ ...cms, facebookPageName: e.target.value })}
+                placeholder="Udaan Finance Loan"
+                className="w-full min-h-[40px] p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-base sm:text-xs"
+              />
+            </div>
+            <div>
+              <label className="text-slate-600 dark:text-slate-400 font-semibold block mb-1">Facebook Page URL</label>
+              <input
+                type="text"
+                value={cms.facebookUrl || ''}
+                onChange={(e) => setCms({ ...cms, facebookUrl: e.target.value })}
+                className="w-full min-h-[40px] p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-base sm:text-xs"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-slate-600 dark:text-slate-400 font-semibold block mb-1">Instagram Handle</label>
+              <input
+                type="text"
+                value={cms.instagramHandle || ''}
+                onChange={(e) => setCms({ ...cms, instagramHandle: e.target.value })}
+                placeholder="udaan.finserv"
+                className="w-full min-h-[40px] p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-base sm:text-xs"
+              />
+            </div>
+            <div>
+              <label className="text-slate-600 dark:text-slate-400 font-semibold block mb-1">Instagram Profile URL</label>
+              <input
+                type="text"
+                value={cms.instagramUrl || ''}
+                onChange={(e) => setCms({ ...cms, instagramUrl: e.target.value })}
+                className="w-full min-h-[40px] p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-base sm:text-xs"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Section Visibility Toggles */}

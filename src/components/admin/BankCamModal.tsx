@@ -243,8 +243,8 @@ KYC & Banking verified. Profile recommended for express sanction under DSA chann
               <p className="text-slate-500">Contact: {cms.helplinePhone} · {cms.supportEmail}</p>
             </div>
             <div className="text-right">
-              <p className="font-bold text-slate-900">Sanjay Rawat</p>
-              <p className="text-slate-500">Senior Credit Analyst & Authorizer</p>
+              <p className="font-bold text-slate-900">Shivam Singh Rajput</p>
+              <p className="text-slate-500">Relationship Manager · Loan Advisory</p>
             </div>
           </div>
         </div>

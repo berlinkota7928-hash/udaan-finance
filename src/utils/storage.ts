@@ -946,11 +946,11 @@ export function savePartnersConfig(partners: LendingPartnerInfo[]): void {
 export const AUTHORIZED_RMS: RelationshipManager[] = [
   {
     code: 'UF-RM101',
-    name: 'Rohan Deshpande',
-    role: 'Senior Credit Relationship Manager',
-    hub: 'BKC Mumbai Head Office',
-    languages: 'Hindi, English, Marathi',
-    specialization: '500+ CIBIL NBFC Rescue & Muthoot / Piramal Desk',
+    name: 'Shivam Singh Rajput',
+    role: 'Relationship Manager · Loan Advisory',
+    hub: 'Udaan Finance Credit Desk',
+    languages: 'Hindi, English',
+    specialization: 'Loan Advisory, Prime & 500+ CIBIL Approvals, End-to-End File Handling',
     verifiedSince: 'Jan 2023',
   },
   {
@@ -1053,15 +1053,48 @@ export function updateCallbackRequest(id: string, partial: Partial<CallbackReque
 
 /* ==================== WEBSITE & TRUST CHARTER CMS CONFIG ==================== */
 
-function normalizeCmsFeePolicy(cfg: WebsiteCmsConfig): WebsiteCmsConfig {
-  if (cfg.feePolicyVersion === 3) return cfg;
-  return {
-    ...cfg,
-    kfsPrimeFeePct: 3,
-    kfsStandardFeePct: 3,
-    kfsGstPct: 18,
-    feePolicyVersion: 3,
-  };
+function normalizeCmsPolicy(cfg: WebsiteCmsConfig): WebsiteCmsConfig {
+  let next = cfg;
+  if (next.feePolicyVersion !== 3) {
+    next = {
+      ...next,
+      kfsPrimeFeePct: 3,
+      kfsStandardFeePct: 3,
+      kfsGstPct: 18,
+      feePolicyVersion: 3,
+    };
+  }
+  if (next.contactPolicyVersion !== 2) {
+    const primaryRm = {
+      code: 'UF-RM101',
+      name: 'Shivam Singh Rajput',
+      role: 'Relationship Manager · Loan Advisory',
+      hub: 'Udaan Finance Credit Desk',
+      languages: 'Hindi, English',
+      specialization: 'Loan Advisory, Prime & 500+ CIBIL Approvals, End-to-End File Handling',
+      verifiedSince: 'Jan 2023',
+    };
+    const restRms = (Array.isArray(next.rmDirectory) ? next.rmDirectory : []).filter(
+      (rm) => rm.code !== 'UF-RM101' && rm.name !== 'Rohan Deshpande' && rm.name !== 'Shivam Singh Rajput'
+    );
+    next = {
+      ...next,
+      helplinePhone: '+91 89576 64968',
+      landlinePhone: '',
+      supportEmail: 'creditdesk@udaanloan.in',
+      groName: 'Shivam Singh Rajput',
+      groEmail: 'creditdesk@udaanloan.in',
+      whatsappLink: 'https://wa.me/message/574JER75TNRRF1',
+      whatsappQrImage: '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg',
+      facebookPageName: 'Udaan Finance Loan',
+      facebookUrl: 'https://www.facebook.com/search/top/?q=Udaan%20Finance%20Loan',
+      instagramHandle: 'udaan.finserv',
+      instagramUrl: 'https://www.instagram.com/udaan.finserv/',
+      rmDirectory: [primaryRm, ...restRms],
+      contactPolicyVersion: 2,
+    };
+  }
+  return next;
 }
 
 export function getWebsiteConfig(): WebsiteCmsConfig {
@@ -1084,8 +1117,8 @@ export function getWebsiteConfig(): WebsiteCmsConfig {
         ? parsed.customerAdvantages
         : DEFAULT_WEBSITE_CONFIG.customerAdvantages,
     };
-    const normalized = normalizeCmsFeePolicy(merged);
-    if (merged.feePolicyVersion !== 3) {
+    const normalized = normalizeCmsPolicy(merged);
+    if (merged.feePolicyVersion !== 3 || merged.contactPolicyVersion !== 2) {
       localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(normalized));
     }
     return normalized;
@@ -1095,7 +1128,7 @@ export function getWebsiteConfig(): WebsiteCmsConfig {
 }
 
 export function saveWebsiteConfig(config: WebsiteCmsConfig): void {
-  const payload: WebsiteCmsConfig = { ...config, feePolicyVersion: 3 };
+  const payload: WebsiteCmsConfig = { ...config, feePolicyVersion: 3, contactPolicyVersion: 2 };
   localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(payload));
   emitUpdate();
   void pushPublicConfigToCloud('website_cms', payload).catch((e) => console.error('Cloud website CMS sync failed:', e));
@@ -1128,7 +1161,7 @@ export const INITIAL_NOTIFICATIONS: ClientNotification[] = [
     stage: 'approved',
     createdAt: '2026-11-10T14:32:00.000Z',
     isRead: false,
-    sentBy: 'Sanjay Rawat · Senior Credit Officer (UF-901)',
+    sentBy: 'Shivam Singh Rajput · Relationship Manager (Loan Advisory)',
     hasPdfAttachment: true,
   },
   {
@@ -1221,7 +1254,7 @@ export const INITIAL_NOTIFICATIONS: ClientNotification[] = [
     stage: 'rejected',
     createdAt: '2026-11-08T17:35:00.000Z',
     isRead: false,
-    sentBy: 'Rohan Deshpande · NBFC Rescue Desk (UF-RM101)',
+    sentBy: 'Shivam Singh Rajput · Relationship Manager (UF-RM101)',
     hasPdfAttachment: false,
   },
   {
@@ -2124,7 +2157,7 @@ export function findLocalVerificationRecord(lookupKey: string): VerificationReco
 }
 
 export function applyCloudSnapshotWebsiteCms(cfg: WebsiteCmsConfig): void {
-  const normalized = normalizeCmsFeePolicy({ ...DEFAULT_WEBSITE_CONFIG, ...cfg });
+  const normalized = normalizeCmsPolicy({ ...DEFAULT_WEBSITE_CONFIG, ...cfg });
   localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(normalized));
   emitUpdate();
 }

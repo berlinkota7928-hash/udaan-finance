@@ -1821,10 +1821,10 @@ async function sendTransactionalMail(params: {
   // when dispatching over a personal Gmail/SMTP mailbox so DMARC/anti-phishing filters do not flag domain mismatch.
   const alignUnverifiedDomainText = (content: string): string => {
     if (!content) return content;
-    if (senderDomain === 'udaanfinance.in') return content;
+    if (senderDomain === 'udaanloan.in') return content;
     return content
-      .replace(/creditdesk@udaanfinance\.in/gi, replyToAddress)
-      .replace(/gro@udaanfinance\.in/gi, replyToAddress);
+      .replace(/creditdesk@udaan(?:finance|loan)\.in/gi, replyToAddress)
+      .replace(/gro@udaan(?:finance|loan)\.in/gi, replyToAddress);
   };
 
   const cleanTextBody = alignUnverifiedDomainText(params.textBody || cleanSubject);

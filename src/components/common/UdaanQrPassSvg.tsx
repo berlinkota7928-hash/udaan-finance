@@ -33,7 +33,7 @@ export const UdaanQrPassSvg: React.FC<UdaanQrPassSvgProps> = ({
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   const qrMatrix = useMemo(() => {
-    const safeVal = (value || 'https://udaanfinance.in').trim();
+    const safeVal = (value || 'https://www.udaanloan.in').trim();
     const generated = QRCode.create(safeVal, { errorCorrectionLevel: 'H' });
     const count = generated.modules.size;
     const data = generated.modules.data;

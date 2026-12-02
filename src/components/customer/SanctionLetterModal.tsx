@@ -119,7 +119,7 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://udaanfinance.in';
+      : 'https://www.udaanloan.in';
   const sanctionVerifyUrl = `${origin}/?verify=${encodeURIComponent(qrToken)}`;
 
   const handlePrintPdf = () => {

@@ -95,7 +95,7 @@ export const DocumentVerifierModal: React.FC<DocumentVerifierModalProps> = ({
   const verifyUrl =
     typeof window !== 'undefined' && verifyKey
       ? `${window.location.origin}/?verify=${encodeURIComponent(verifyKey)}`
-      : `https://udaanfinance.in/?verify=${encodeURIComponent(verifyKey)}`;
+      : `https://www.udaanloan.in/?verify=${encodeURIComponent(verifyKey)}`;
   const isBorrowerPass = result?.recordType === 'borrower_pass';
   const displayName = result?.maskedBorrowerName || result?.applicantMaskedName || 'Verified Borrower';
 

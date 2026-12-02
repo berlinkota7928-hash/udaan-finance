@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Phone, Mail, MapPin, Award, Smartphone } from 'lucide-react';
+import { Phone, Mail, MapPin, Award, Smartphone, MessageCircle, ExternalLink, UserCheck } from 'lucide-react';
 import { PartnerLogo } from './common/BankLogos';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { LendingPartnerName, WebsiteCmsConfig } from '../types/loan';
@@ -92,27 +92,101 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
           </div>
 
           {/* Col 4 */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <h4 className="text-xs font-bold text-white uppercase tracking-wider">
               Udaan Finance Desk
             </h4>
             <div className="space-y-2 text-xs text-slate-400">
               <p className="flex items-center gap-2">
-                <Phone className="w-3.5 h-3.5 text-amber-400" />
-                <span>
-                  {cms.helplinePhone} / {cms.landlinePhone}
-                </span>
+                <Phone className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <a
+                  href={`tel:${(cms.helplinePhone || '+918957664968').replace(/\s+/g, '')}`}
+                  className="text-slate-200 hover:text-amber-300 font-mono font-semibold transition-colors"
+                >
+                  {cms.helplinePhone}
+                  {cms.landlinePhone ? ` / ${cms.landlinePhone}` : ''}
+                </a>
               </p>
               <p className="flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5 text-amber-400" />
-                <span>{cms.supportEmail}</span>
+                <Mail className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <a
+                  href={`mailto:${cms.supportEmail || 'creditdesk@udaanloan.in'}`}
+                  className="text-slate-200 hover:text-amber-300 font-mono transition-colors break-all"
+                >
+                  {cms.supportEmail}
+                </a>
+              </p>
+              <p className="flex items-start gap-2">
+                <UserCheck className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-100 block">{cms.rmDirectory[0]?.name || 'Shivam Singh Rajput'}</strong>
+                  <span className="text-[11px] text-amber-300/90">
+                    {cms.rmDirectory[0]?.role || 'Relationship Manager · Loan Advisory'}
+                  </span>
+                </span>
               </p>
               <p className="flex items-start gap-2">
                 <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                 <span>{cms.officeAddress}</span>
               </p>
+
+              {/* Official WhatsApp Credit Desk QR & 1-Tap Chat */}
+              <div className="p-2.5 bg-slate-900 rounded-xl border border-emerald-500/30 flex items-center gap-3 mt-2">
+                <a
+                  href={cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Scan or tap to chat with Udaan Finance Credit Desk on WhatsApp"
+                  className="w-14 h-14 rounded-lg overflow-hidden bg-white p-0.5 shrink-0 border border-slate-700 hover:border-emerald-400 transition-colors"
+                >
+                  <img
+                    src={cms.whatsappQrImage || '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg'}
+                    alt="Udaan Finance Credit Desk WhatsApp QR"
+                    className="w-full h-full object-cover rounded"
+                  />
+                </a>
+                <div className="min-w-0 space-y-1">
+                  <span className="text-[11px] font-bold text-emerald-400 block">
+                    Official WhatsApp Desk
+                  </span>
+                  <a
+                    href={cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition-colors"
+                  >
+                    <MessageCircle className="w-3 h-3" />
+                    <span>Chat on WhatsApp</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Official Facebook & Instagram Handles */}
+              <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                <a
+                  href={cms.facebookUrl || 'https://www.facebook.com/search/top/?q=Udaan%20Finance%20Loan'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 transition-colors"
+                >
+                  <span className="font-bold text-blue-400">FB:</span>
+                  <span>{cms.facebookPageName || 'Udaan Finance Loan'}</span>
+                  <ExternalLink className="w-2.5 h-2.5 text-slate-500" />
+                </a>
+                <a
+                  href={cms.instagramUrl || 'https://www.instagram.com/udaan.finserv/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 transition-colors"
+                >
+                  <span className="font-bold text-pink-400">IG:</span>
+                  <span>@{cms.instagramHandle || 'udaan.finserv'}</span>
+                  <ExternalLink className="w-2.5 h-2.5 text-slate-500" />
+                </a>
+              </div>
+
               <div className="p-2.5 bg-slate-900 rounded-xl border border-slate-800 space-y-1 text-[11px] mt-2">
-                <span className="text-amber-400 font-bold block">Grievance Officer ({cms.groSla})</span>
+                <span className="text-amber-400 font-bold block">Grievance &amp; Advisory ({cms.groSla})</span>
                 <span className="text-slate-300 block">
                   {cms.groName} · {cms.groEmail}
                 </span>

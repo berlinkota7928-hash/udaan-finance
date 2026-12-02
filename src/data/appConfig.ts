@@ -207,12 +207,12 @@ export const DEFAULT_WEBSITE_CONFIG: WebsiteCmsConfig = {
   charterHeadline: 'Udaan Finance Never Asks for Cash, UPI, or Upfront Processing Fees',
   charterDescription:
     'Every single processing fee is transparently documented inside your Bank/NBFC Key Fact Statement (KFS) and adjusted automatically only from your sanctioned disbursement — never paid in advance to any agent or personal QR code.',
-  helplinePhone: '+91 98201 45990',
-  landlinePhone: '+91 020 6789 1234',
-  supportEmail: 'creditdesk@udaanfinance.in',
-  officeAddress: 'BKC Financial Center, Bandra Kurla Complex, Mumbai - 400051',
-  groName: 'Ananya Kulkarni',
-  groEmail: 'gro@udaanfinance.in',
+  helplinePhone: '+91 89576 64968',
+  landlinePhone: '',
+  supportEmail: 'creditdesk@udaanloan.in',
+  officeAddress: 'Udaan Finance Credit Desk · Mumbai & Pan-India Digital Advisory',
+  groName: 'Shivam Singh Rajput',
+  groEmail: 'creditdesk@udaanloan.in',
   groSla: '48-Hr SLA',
 
   kfsPrimeRoi: 10.5,
@@ -222,6 +222,14 @@ export const DEFAULT_WEBSITE_CONFIG: WebsiteCmsConfig = {
   kfsStandardFeePct: 3,
   kfsGstPct: 18,
   feePolicyVersion: 3,
+  contactPolicyVersion: 2,
+
+  whatsappLink: 'https://wa.me/message/574JER75TNRRF1',
+  whatsappQrImage: '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg',
+  facebookPageName: 'Udaan Finance Loan',
+  facebookUrl: 'https://www.facebook.com/search/top/?q=Udaan%20Finance%20Loan',
+  instagramHandle: 'udaan.finserv',
+  instagramUrl: 'https://www.instagram.com/udaan.finserv/',
 
   showZeroFeeCharter: true,
   showKfsSimulator: true,
@@ -233,11 +241,11 @@ export const DEFAULT_WEBSITE_CONFIG: WebsiteCmsConfig = {
   rmDirectory: [
     {
       code: 'UF-RM101',
-      name: 'Rohan Deshpande',
-      role: 'Senior Credit Relationship Manager',
-      hub: 'BKC Mumbai Head Office',
-      languages: 'Hindi, English, Marathi',
-      specialization: '500+ CIBIL NBFC Rescue & Muthoot / Piramal Desk',
+      name: 'Shivam Singh Rajput',
+      role: 'Relationship Manager · Loan Advisory',
+      hub: 'Udaan Finance Credit Desk',
+      languages: 'Hindi, English',
+      specialization: 'Loan Advisory, Prime & 500+ CIBIL Approvals, End-to-End File Handling',
       verifiedSince: 'Jan 2023',
     },
     {
@@ -317,10 +325,10 @@ export const DEFAULT_WEBSITE_CONFIG: WebsiteCmsConfig = {
   creditCommittee: [
     {
       id: 'cc1',
-      initials: 'SR',
-      name: 'Sanjay Rawat',
-      role: 'Chief Credit Officer (Ex-HDFC Retail Credit)',
-      experience: '14+ Yrs · CAM & Prime Bank Sanction Specialist',
+      initials: 'SS',
+      name: 'Shivam Singh Rajput',
+      role: 'Relationship Manager · Loan Advisory',
+      experience: 'Loan Advisory · CAM & Prime Bank Sanction Specialist',
     },
     {
       id: 'cc2',

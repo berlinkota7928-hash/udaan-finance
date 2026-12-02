@@ -852,7 +852,7 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
       currentApp,
       customAlertTitle.trim(),
       customAlertBody.trim(),
-      'Sanjay Rawat · Senior Credit Officer (UF-901)'
+      'Shivam Singh Rajput · Relationship Manager (UF-RM101)'
     );
     addClientNotification(notif);
     setDispatchedList(getClientNotifications(currentApp.id));
@@ -878,7 +878,7 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
     const newNote = {
       id: `note-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      author: 'Sanjay Rawat (DSA Manager)',
+      author: 'Shivam Singh Rajput (Relationship Manager)',
       text: newNoteText.trim(),
     };
 

@@ -4,7 +4,7 @@ import { getShareableAppUrl } from './usePWAInstall';
 
 export function normalizeIndianWhatsAppNumber(phone: string): string {
   const digits = (phone || '').replace(/\D/g, '');
-  if (!digits) return '919820145990';
+  if (!digits) return '918957664968';
   const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
   return `91${last10}`;
 }

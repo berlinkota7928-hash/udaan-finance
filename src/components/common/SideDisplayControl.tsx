@@ -33,12 +33,18 @@ export const SideDisplayControl: React.FC<SideDisplayControlProps> = ({
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [helplinePhone, setHelplinePhone] = useState<string>(() => getWebsiteConfig().helplinePhone);
 
+  const [whatsappLink, setWhatsappLink] = useState<string>(
+    () => getWebsiteConfig().whatsappLink || 'https://wa.me/message/574JER75TNRRF1'
+  );
+
   useEffect(() => {
     const onFsChange = () => {
       setIsNativeFullscreen(Boolean(document.fullscreenElement));
     };
     const onCmsUpdate = () => {
-      setHelplinePhone(getWebsiteConfig().helplinePhone);
+      const cfg = getWebsiteConfig();
+      setHelplinePhone(cfg.helplinePhone);
+      setWhatsappLink(cfg.whatsappLink || 'https://wa.me/message/574JER75TNRRF1');
     };
     document.addEventListener('fullscreenchange', onFsChange);
     window.addEventListener('vittriddhi_storage_update', onCmsUpdate);
@@ -73,12 +79,14 @@ export const SideDisplayControl: React.FC<SideDisplayControlProps> = ({
     openInstallGuideDialog();
   };
 
-  const cleanWhatsappDigits = (helplinePhone || '919820145990').replace(/\D/g, '');
+  const cleanWhatsappDigits = (helplinePhone || '918957664968').replace(/\D/g, '');
   const normalizedWhatsappDigits =
-    cleanWhatsappDigits.length >= 10 ? `91${cleanWhatsappDigits.slice(-10)}` : '919820145990';
-  const whatsappDeskHref = `https://api.whatsapp.com/send?phone=${normalizedWhatsappDigits}&text=${encodeURIComponent(
-    'Hello Udaan Finance HelpDesk, I need quick assistance with my Loan Application / Eligibility.'
-  )}`;
+    cleanWhatsappDigits.length >= 10 ? `91${cleanWhatsappDigits.slice(-10)}` : '918957664968';
+  const whatsappDeskHref =
+    whatsappLink ||
+    `https://api.whatsapp.com/send?phone=${normalizedWhatsappDigits}&text=${encodeURIComponent(
+      'Hello Udaan Finance HelpDesk, I need quick assistance with my Loan Application / Eligibility.'
+    )}`;
 
   return (
     <aside

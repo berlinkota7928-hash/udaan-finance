@@ -1807,29 +1807,65 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
 
                       <div className="bg-amber-50/50 dark:bg-slate-800/60 rounded-xl border border-amber-200 dark:border-slate-700 p-5 space-y-3 text-xs">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-slate-400 block">
-                          Assigned Loan Officer
+                          Assigned Relationship Manager · Loan Advisory
                         </span>
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-300 to-amber-400 text-slate-950 border border-amber-500/60 font-bold flex items-center justify-center text-sm">
-                            SR
-                          </div>
-                          <div>
-                            <strong className="text-slate-900 dark:text-white block text-sm">Sanjay Rawat</strong>
-                            <span className="text-slate-500 dark:text-slate-400">Senior Credit Manager (Udaan Finance Pvt. Ltd.)</span>
-                          </div>
-                        </div>
-                        <div className="pt-1 flex items-center gap-3">
-                          <a
-                            href={`tel:+${(() => {
-                              const d = (websiteConfig.helplinePhone || '919820145990').replace(/\D/g, '');
-                              return d.length >= 10 ? `91${d.slice(-10)}` : '919820145990';
-                            })()}`}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded text-slate-800 dark:text-slate-200 font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          >
-                            <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>{websiteConfig.helplinePhone}</span>
-                          </a>
-                        </div>
+                        {(() => {
+                          const primaryRm = websiteConfig.rmDirectory?.[0];
+                          const rmName = primaryRm?.name || 'Shivam Singh Rajput';
+                          const rmRole = primaryRm?.role || 'Relationship Manager · Loan Advisory';
+                          const rmCode = primaryRm?.code || 'UF-RM101';
+                          const initials = rmName
+                            .split(/\s+/)
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .map((w) => w[0]?.toUpperCase() || '')
+                            .join('') || 'SS';
+                          const digits = (websiteConfig.helplinePhone || '918957664968').replace(/\D/g, '');
+                          const telDigits = digits.length >= 10 ? `91${digits.slice(-10)}` : '918957664968';
+                          const waHref = websiteConfig.whatsappLink || 'https://wa.me/message/574JER75TNRRF1';
+                          const deskEmail = websiteConfig.supportEmail || 'creditdesk@udaanloan.in';
+
+                          return (
+                            <>
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-300 to-amber-400 text-slate-950 border border-amber-500/60 font-bold flex items-center justify-center text-sm shrink-0">
+                                  {initials}
+                                </div>
+                                <div className="min-w-0">
+                                  <strong className="text-slate-900 dark:text-white block text-sm truncate">{rmName}</strong>
+                                  <span className="text-slate-500 dark:text-slate-400 block">
+                                    {rmRole} · {rmCode}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="pt-1 flex flex-wrap items-center gap-2">
+                                <a
+                                  href={`tel:+${telDigits}`}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-800 dark:text-slate-200 font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                >
+                                  <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  <span>{websiteConfig.helplinePhone || '+91 89576 64968'}</span>
+                                </a>
+                                <a
+                                  href={`mailto:${deskEmail}`}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-800 dark:text-slate-200 font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                >
+                                  <Mail className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                  <span>{deskEmail}</span>
+                                </a>
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-lg font-bold transition-colors"
+                                >
+                                  <span>WhatsApp Credit Desk</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

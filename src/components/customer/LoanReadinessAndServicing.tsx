@@ -1673,11 +1673,11 @@ export const RmDigitalIdAndGrievanceDesk: React.FC<RmAndGrievanceProps> = ({
   const cms: WebsiteCmsConfig = getWebsiteConfig();
   const rm = cms.rmDirectory[0] || {
     code: 'UF-RM101',
-    name: 'Rohan Deshpande',
-    role: 'Senior Credit Relationship Manager',
-    hub: 'BKC Mumbai Head Office',
-    languages: 'Hindi, English, Marathi',
-    specialization: 'Prime & 500+ CIBIL Loans',
+    name: 'Shivam Singh Rajput',
+    role: 'Relationship Manager · Loan Advisory',
+    hub: 'Udaan Finance Credit Desk',
+    languages: 'Hindi, English',
+    specialization: 'Loan Advisory, Prime & 500+ CIBIL Approvals',
     verifiedSince: 'Jan 2023',
   };
 
@@ -1758,10 +1758,43 @@ export const RmDigitalIdAndGrievanceDesk: React.FC<RmAndGrievanceProps> = ({
             <strong className="text-slate-950 dark:text-white">Desk Focus:</strong> {rm.specialization}
           </div>
           <div>
-            <strong className="text-slate-950 dark:text-white">Languages:</strong> {rm.languages}
+            <strong className="text-slate-950 dark:text-white">Direct Contact:</strong>{' '}
+            <a href={`tel:${(cms.helplinePhone || '+918957664968').replace(/\s+/g, '')}`} className="font-mono font-bold underline">
+              {cms.helplinePhone}
+            </a>{' '}
+            ·{' '}
+            <a href={`mailto:${cms.supportEmail || 'creditdesk@udaanloan.in'}`} className="font-mono underline">
+              {cms.supportEmail}
+            </a>
           </div>
           <div>
-            <strong className="text-slate-950 dark:text-white">GRO Escalation:</strong> {cms.groName} ({cms.groEmail})
+            <strong className="text-slate-950 dark:text-white">Advisory &amp; GRO:</strong> {cms.groName} ({cms.groEmail})
+          </div>
+        </div>
+
+        <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700/60 flex items-center gap-3">
+          <a
+            href={cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-14 h-14 rounded-lg overflow-hidden bg-white p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
+          >
+            <img
+              src={cms.whatsappQrImage || '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg'}
+              alt="Udaan Finance Credit Desk WhatsApp QR"
+              className="w-full h-full object-cover rounded"
+            />
+          </a>
+          <div className="min-w-0 space-y-1 text-[11px]">
+            <strong className="text-slate-900 dark:text-white block">Udaan Finance Credit Desk (WhatsApp)</strong>
+            <a
+              href={cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors"
+            >
+              <span>Open WhatsApp Chat →</span>
+            </a>
           </div>
         </div>
 

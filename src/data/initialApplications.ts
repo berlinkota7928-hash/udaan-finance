@@ -149,7 +149,7 @@ export const INITIAL_APPLICATIONS: LoanApplication[] = [
       {
         id: 'note-1',
         timestamp: '2026-11-09T10:30:00.000Z',
-        author: 'Sanjay Rawat (DSA Manager)',
+        author: 'Shivam Singh Rajput (Relationship Manager)',
         text: 'Spoke to ABFL credit manager Vikas Joshi. Since CIBIL is 782, negotiated special ROI of 10.99% instead of 11.75%. Customer is very keen.',
       },
     ],
@@ -278,7 +278,7 @@ export const INITIAL_APPLICATIONS: LoanApplication[] = [
       {
         id: 'note-1',
         timestamp: '2026-11-11T15:30:00.000Z',
-        author: 'Sanjay Rawat (DSA Manager)',
+        author: 'Shivam Singh Rajput (Relationship Manager)',
         text: 'Followed up with Axis Credit Manager Mr. Arvind Dave. Field visit was positive. Awaiting sanction committee approval tomorrow morning for ₹35L @ 11.25%.',
       },
     ],
@@ -528,7 +528,7 @@ export const INITIAL_APPLICATIONS: LoanApplication[] = [
       {
         id: 'note-1',
         timestamp: '2026-11-08T17:30:00.000Z',
-        author: 'Sanjay Rawat (DSA Manager)',
+        author: 'Shivam Singh Rajput (Relationship Manager)',
         text: 'Axis rejected as expected due to CIBIL 662. Called customer Amit Verma; explained that we can process ₹4 Lakhs sanction through Si Creva Capital NBFC instead with 1-day turnaround. Ready to re-assign.',
       },
     ],

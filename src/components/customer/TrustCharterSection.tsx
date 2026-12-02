@@ -18,6 +18,8 @@ import {
   Clock,
   Lock,
   HeartHandshake,
+  MessageCircle,
+  Mail,
 } from 'lucide-react';
 
 interface TrustCharterSectionProps {
@@ -250,16 +252,52 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               </div>
             </div>
 
-            <div className="lg:col-span-4 bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-300 dark:border-amber-500/30 p-5 space-y-2.5 text-xs shadow-xs">
+            <div className="lg:col-span-4 bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-300 dark:border-amber-500/30 p-5 space-y-3 text-xs shadow-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
-                Report Any Suspicious Call Immediately
+                Official Credit &amp; Advisory Desk
               </span>
-              <strong className="text-base sm:text-lg font-mono font-black text-slate-950 dark:text-white block tabular-nums">
+              <a
+                href={`tel:${(cms.helplinePhone || '+918957664968').replace(/\s+/g, '')}`}
+                className="text-base sm:text-lg font-mono font-black text-slate-950 dark:text-white hover:text-amber-700 dark:hover:text-amber-300 block tabular-nums"
+              >
                 {cms.helplinePhone}
-              </strong>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                Verify your Relationship Manager Code below before sharing OTP or banking statements.
-              </p>
+              </a>
+              <a
+                href={`mailto:${cms.supportEmail || 'creditdesk@udaanloan.in'}`}
+                className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-300 hover:underline break-all"
+              >
+                <Mail className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>{cms.supportEmail}</span>
+              </a>
+
+              <div className="pt-2 border-t border-amber-200/70 dark:border-slate-800 flex items-center gap-3">
+                <a
+                  href={cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-14 h-14 rounded-xl overflow-hidden bg-white p-0.5 border border-emerald-300 dark:border-slate-700 shrink-0"
+                >
+                  <img
+                    src={cms.whatsappQrImage || '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg'}
+                    alt="Udaan Finance Credit Desk WhatsApp QR"
+                    className="w-full h-full object-cover rounded-lg"
+                  />
+                </a>
+                <div className="min-w-0 space-y-1.5">
+                  <a
+                    href={cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>WhatsApp Credit Desk</span>
+                  </a>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                    RM: <strong className="text-slate-900 dark:text-white">{cms.rmDirectory[0]?.name || 'Shivam Singh Rajput'}</strong>
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -579,7 +617,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-950 dark:text-emerald-200 flex items-center justify-between gap-3">
                 <div>
                   <strong className="block text-sm">Callback Confirmed · Ticket #{cbSuccessId}</strong>
-                  <span>Senior Underwriter ({matchedRm?.name || 'BKC Desk'}) will call you in your selected slot.</span>
+                  <span>{matchedRm?.name || 'Shivam Singh Rajput'} ({matchedRm?.role || 'Relationship Manager · Loan Advisory'}) will call you in your selected slot.</span>
                 </div>
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               </div>

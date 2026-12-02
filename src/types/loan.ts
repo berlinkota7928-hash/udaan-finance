@@ -521,6 +521,14 @@ export interface WebsiteCmsConfig {
   kfsStandardFeePct: number;
   kfsGstPct: number;
   feePolicyVersion?: number;
+  contactPolicyVersion?: number;
+
+  whatsappLink?: string;
+  whatsappQrImage?: string;
+  facebookPageName?: string;
+  facebookUrl?: string;
+  instagramHandle?: string;
+  instagramUrl?: string;
 
   showZeroFeeCharter: boolean;
   showKfsSimulator: boolean;

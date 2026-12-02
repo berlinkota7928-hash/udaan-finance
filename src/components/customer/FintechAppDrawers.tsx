@@ -101,6 +101,7 @@ import {
   CheckCircle2,
   Clock,
   Unlock,
+  Mail,
 } from 'lucide-react';
 
 /* ==================== LOCAL CLIENT PREFERENCES STORE ==================== */
@@ -3360,7 +3361,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                   {t('Dedicated RM Digital ID & Grievance Desk', 'आपका RM डिजिटल ID और शिकायत निवारण डेस्क')}
                 </strong>
                 <span className="text-xs text-slate-500 dark:text-slate-400 block truncate">
-                  RM {cms.rmDirectory[0]?.name || 'Rohan Deshpande'} ({cms.rmDirectory[0]?.code || 'UF-RM101'}) · {cms.groSla} GRO SLA
+                  RM {cms.rmDirectory[0]?.name || 'Shivam Singh Rajput'} ({cms.rmDirectory[0]?.code || 'UF-RM101'}) · {cms.groSla} GRO SLA
                 </span>
               </div>
             </div>
@@ -3530,7 +3531,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     const origin =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
-        : 'https://udaanfinance.in';
+        : 'https://www.udaanloan.in';
     const borrowerQrUrl = `${origin}/?verify=${encodeURIComponent(clientQrToken)}`;
     const rmCode = cms.rmDirectory[0]?.code || 'UF-RM101';
     const fullBorrowerName = `${client.firstName} ${client.lastName}`.trim();
@@ -4104,7 +4105,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
               Need Urgent Help on Your Loan?
             </strong>
             <span className="text-slate-700 dark:text-slate-300">
-              Request a verified call from RM {cms.rmDirectory[0]?.name || 'Rohan Deshpande'} ({cms.rmDirectory[0]?.code || 'UF-RM101'}).
+              Request a verified call from RM {cms.rmDirectory[0]?.name || 'Shivam Singh Rajput'} ({cms.rmDirectory[0]?.code || 'UF-RM101'}).
             </span>
           </div>
           {cbTicket ? (
@@ -4136,6 +4137,91 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             </button>
           )}
         </div>
+
+        {/* Official Credit Desk Contact, WhatsApp QR & Social Channels */}
+        {(() => {
+          const cleanDigits = (cms.helplinePhone || '918957664968').replace(/\D/g, '');
+          const telDigits = cleanDigits.length >= 10 ? `91${cleanDigits.slice(-10)}` : '918957664968';
+          const rmName = cms.rmDirectory?.[0]?.name || 'Shivam Singh Rajput';
+          const rmRole = cms.rmDirectory?.[0]?.role || 'Relationship Manager · Loan Advisory';
+          const deskEmail = cms.supportEmail || 'creditdesk@udaanloan.in';
+          const waLink = cms.whatsappLink || 'https://wa.me/message/574JER75TNRRF1';
+          const waQr =
+            cms.whatsappQrImage ||
+            '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg';
+          const fbName = cms.facebookPageName || 'Udaan Finance Loan';
+          const fbUrl =
+            cms.facebookUrl || 'https://www.facebook.com/search/top/?q=Udaan%20Finance%20Loan';
+          const igHandle = (cms.instagramHandle || 'udaan.finserv').replace(/^@/, '');
+          const igUrl = cms.instagramUrl || `https://www.instagram.com/${igHandle}/`;
+
+          return (
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1.5 min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
+                    Udaan Finance Official Credit Desk
+                  </span>
+                  <strong className="text-sm font-extrabold text-slate-900 dark:text-white block">
+                    {rmName} · <span className="font-semibold text-slate-600 dark:text-slate-300">{rmRole}</span>
+                  </strong>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <a
+                      href={`tel:+${telDigits}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold hover:border-emerald-500 transition-colors"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{cms.helplinePhone || '+91 89576 64968'}</span>
+                    </a>
+                    <a
+                      href={`mailto:${deskEmail}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold hover:border-amber-500 transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>{deskEmail}</span>
+                    </a>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={waLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold transition-colors"
+                    >
+                      <span>WhatsApp Credit Desk →</span>
+                    </a>
+                    <a
+                      href={fbUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 font-bold"
+                    >
+                      <span>Facebook: {fbName}</span>
+                    </a>
+                    <a
+                      href={igUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-pink-50 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-800 text-pink-900 dark:text-pink-200 font-bold"
+                    >
+                      <span>Instagram: @{igHandle}</span>
+                    </a>
+                  </div>
+                </div>
+                <div className="flex flex-col items-center p-2 rounded-xl bg-white border border-emerald-300 dark:border-emerald-700 shrink-0 self-start sm:self-center shadow-2xs">
+                  <img
+                    src={waQr}
+                    alt="Udaan Finance Credit Desk WhatsApp QR"
+                    className="w-24 h-24 object-contain rounded-lg"
+                  />
+                  <span className="text-[9px] font-extrabold text-emerald-800 mt-1">
+                    Scan WhatsApp QR
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <HelpDeskFAQView lang={lang} />
       </div>
