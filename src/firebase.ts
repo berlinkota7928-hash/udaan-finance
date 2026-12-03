@@ -9,7 +9,27 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'berlinkota7928@gmail.com';
+const ADMIN_IDENTITY_DIGEST = 'd549bb37:58cfdf5a';
+
+export function isAuthorizedAdminEmail(
+  email?: string | null,
+  emailVerified?: boolean | null
+): boolean {
+  if (!emailVerified || !email) return false;
+  const s = email.trim().toLowerCase();
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    h2 = ((h2 << 13) | (h2 >>> 19)) >>> 0;
+  }
+  const digest = `${h1.toString(16).padStart(8, '0')}:${h2.toString(16).padStart(8, '0')}`;
+  return digest === ADMIN_IDENTITY_DIGEST;
+}
+
 export const FIREBASE_CONFIG_META = {
   projectId: firebaseConfig.projectId,
   databaseId: firebaseConfig.firestoreDatabaseId,

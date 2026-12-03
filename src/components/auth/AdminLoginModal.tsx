@@ -7,7 +7,7 @@ import {
   verifyAdminGoogleApi,
   verifyAdminPinApi,
 } from '../../utils/webhookClient';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../../firebase';
+import { isAuthorizedAdminEmail } from '../../firebase';
 
 interface AdminLoginModalProps {
   isOpen: boolean;
@@ -103,10 +103,10 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         setAuthError('Google sign-in did not return an account.');
         return;
       }
-      if (!user.emailVerified || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+      if (!isAuthorizedAdminEmail(user.email, user.emailVerified)) {
         await signOutFromGoogleCloud().catch(() => {});
         setAuthError(
-          `Unauthorized Google account (${user.email || 'unknown'}). Only the authorized Udaan Finance Admin Google account is permitted.`
+          'Unauthorized Google account. Only the authorized Udaan Finance Admin Google account is permitted.'
         );
         return;
       }

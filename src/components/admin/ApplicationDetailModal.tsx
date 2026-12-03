@@ -36,6 +36,11 @@ import {
 import { PartnerLogo } from '../common/BankLogos';
 import { buildClientWhatsAppHref, buildClientWhatsAppMessage } from '../../utils/whatsappHelper';
 import { emitFinTechWebhookEvent, sendTransactionalEmailApi } from '../../utils/webhookClient';
+import {
+  AdminDocumentLightbox,
+  LightboxBorrowerContext,
+  LightboxDocumentInput,
+} from './AdminDocumentLightbox';
 import { 
   X, 
   Check, 
@@ -89,6 +94,10 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
   const [dispatchedList, setDispatchedList] = useState(() => getClientNotifications(application.id));
   const [isEmailPreviewOpen, setIsEmailPreviewOpen] = useState<boolean>(false);
   const [emailPreviewMode, setEmailPreviewMode] = useState<'current' | 'sample_approved' | 'sample_disbursed'>('sample_approved');
+  const [inspectDocState, setInspectDocState] = useState<{
+    doc: LightboxDocumentInput;
+    gateType?: 'selfie' | 'bank';
+  } | null>(null);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   // Decision Form State
@@ -915,7 +924,11 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
     );
   };
 
-  const handleVerifyDocument = (docId: string, status: 'Verified' | 'Re-upload Requested') => {
+  const handleVerifyDocument = (
+    docId: string,
+    status: 'Verified' | 'Re-upload Requested',
+    customNote?: string
+  ) => {
     const targetDoc = currentApp.documents.find((d) => d.id === docId);
     const updatedDocs = currentApp.documents.map((d) => {
       if (d.id === docId) {
@@ -923,9 +936,10 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
           ...d,
           status,
           reviewNote:
-            status === 'Verified'
+            customNote?.trim() ||
+            (status === 'Verified'
               ? 'Verified & Locked by Admin (client re-upload disabled)'
-              : 'Re-upload enabled by Admin (client can upload updated file)',
+              : 'Re-upload enabled by Admin (client can upload updated file)'),
         };
       }
       return d;
@@ -2161,69 +2175,109 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
               </div>
 
               <div className="space-y-3">
-                {currentApp.documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0">
-                        <FileText className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="font-bold text-slate-900 dark:text-white block">{doc.name}</span>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono">
-                          <span>{doc.fileName}</span>
-                          {doc.fileSize && <span>· {doc.fileSize}</span>}
-                          <span>· {doc.category}</span>
-                        </div>
-                        {doc.reviewNote && (
-                          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 italic">
-                            Reviewer note: "{doc.reviewNote}"
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleVerifyDocument(doc.id, 'Verified')}
-                        className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors flex items-center gap-1 ${
-                          doc.status === 'Verified'
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {doc.status === 'Verified' ? (
-                          <Lock className="w-3.5 h-3.5" />
+                {currentApp.documents.map((doc) => {
+                  const isImg =
+                    Boolean(doc.fileDataUrl) &&
+                    (doc.mimeType?.startsWith('image/') ||
+                      doc.fileDataUrl?.startsWith('data:image/'));
+                  return (
+                    <div
+                      key={doc.id}
+                      className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        {isImg && doc.fileDataUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setInspectDocState({ doc })}
+                            className="w-14 h-14 rounded-lg overflow-hidden border-2 border-amber-400 shrink-0 hover:opacity-90 transition-opacity"
+                            title="Click to View Full & Zoom"
+                          >
+                            <img
+                              src={doc.fileDataUrl}
+                              alt={doc.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
                         ) : (
-                          <Check className="w-3.5 h-3.5" />
+                          <button
+                            type="button"
+                            onClick={() => setInspectDocState({ doc })}
+                            className="w-12 h-12 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0 hover:border-amber-400"
+                            title="Inspect Document"
+                          >
+                            <FileText className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                          </button>
                         )}
-                        <span>{doc.status === 'Verified' ? 'Verified & Locked' : 'Verify & Lock'}</span>
-                      </button>
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900 dark:text-white block">{doc.name}</span>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 font-mono">
+                            <span className="truncate max-w-[210px]">{doc.fileName}</span>
+                            {doc.fileSize && <span>· {doc.fileSize}</span>}
+                            <span>· {doc.category}</span>
+                            {doc.fileDataUrl && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold">
+                                Preview Ready ✓
+                              </span>
+                            )}
+                          </div>
+                          {doc.reviewNote && (
+                            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 italic">
+                              Reviewer note: &quot;{doc.reviewNote}&quot;
+                            </p>
+                          )}
+                        </div>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleVerifyDocument(doc.id, 'Re-upload Requested')}
-                        className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors flex items-center gap-1 ${
-                          doc.status === 'Re-upload Requested'
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                        }`}
-                      >
-                        <Unlock className="w-3.5 h-3.5" />
-                        <span>
-                          {doc.status === 'Verified'
-                            ? 'Unlock & Enable Re-upload'
-                            : doc.status === 'Re-upload Requested'
-                            ? 'Re-upload Enabled'
-                            : 'Enable Re-upload'}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setInspectDocState({ doc })}
+                          className="px-3 py-1.5 rounded bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 text-amber-400 dark:text-slate-950 text-xs font-bold flex items-center gap-1"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View / Zoom</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyDocument(doc.id, 'Verified')}
+                          className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors flex items-center gap-1 ${
+                            doc.status === 'Verified'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {doc.status === 'Verified' ? (
+                            <Lock className="w-3.5 h-3.5" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          <span>{doc.status === 'Verified' ? 'Verified & Locked' : 'Verify & Lock'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyDocument(doc.id, 'Re-upload Requested')}
+                          className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors flex items-center gap-1 ${
+                            doc.status === 'Re-upload Requested'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                          }`}
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>
+                            {doc.status === 'Verified'
+                              ? 'Unlock & Enable Re-upload'
+                              : doc.status === 'Re-upload Requested'
+                              ? 'Re-upload Enabled'
+                              : 'Enable Re-upload'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Linked RegisteredClient RBI Gate Assets (Live Selfie, Bank PDF / AA Fetch, GPS Pin, SMS Consent) */}
@@ -2272,11 +2326,31 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                           </span>
                         </div>
                         {linkedClient.kycSelfieDataUrl ? (
-                          <img
-                            src={linkedClient.kycSelfieDataUrl}
-                            alt="Client KYC Selfie"
-                            className="w-full h-28 object-cover rounded-lg border border-slate-200 dark:border-slate-700"
-                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectDocState({
+                                gateType: 'selfie',
+                                doc: {
+                                  id: 'gate-selfie',
+                                  name: 'Live Camera Selfie KYC',
+                                  category: 'Identity Proof',
+                                  fileName: `Selfie_KYC_${linkedClient.id}.jpg`,
+                                  uploadedAt: linkedClient.kycSelfieCapturedAt || currentApp.createdAt,
+                                  status: linkedClient.selfieStatus || 'Pending Review',
+                                  fileDataUrl: linkedClient.kycSelfieDataUrl,
+                                  mimeType: 'image/jpeg',
+                                },
+                              })
+                            }
+                            className="w-full block rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:border-amber-400"
+                          >
+                            <img
+                              src={linkedClient.kycSelfieDataUrl}
+                              alt="Client KYC Selfie"
+                              className="w-full h-28 object-cover"
+                            />
+                          </button>
                         ) : (
                           <div className="h-28 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center text-[11px] text-slate-400">
                             No Selfie Captured Yet
@@ -2339,7 +2413,32 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                           )}
                         </div>
                         {linkedClient.bankStatementUploadedAt && (
-                          <div className="flex items-center gap-1.5 pt-2">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                            {linkedClient.bankStatementFileDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInspectDocState({
+                                    gateType: 'bank',
+                                    doc: {
+                                      id: 'gate-bank',
+                                      name: '6 Months Bank Statement',
+                                      category: 'Banking',
+                                      fileName: linkedClient.bankStatementFileName || 'bank_statement.pdf',
+                                      fileSize: linkedClient.bankStatementFileSize,
+                                      uploadedAt: linkedClient.bankStatementUploadedAt || currentApp.createdAt,
+                                      status: linkedClient.bankStatementStatus || 'Pending Review',
+                                      fileDataUrl: linkedClient.bankStatementFileDataUrl,
+                                      mimeType: linkedClient.bankStatementMimeType,
+                                    },
+                                  })
+                                }
+                                className="py-1.5 px-2 rounded bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold text-[10px] inline-flex items-center gap-1"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>View</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -2969,6 +3068,69 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
               </div>
             </div>
           </div>
+        );
+      })()}
+
+      {inspectDocState && (() => {
+        const borrowerCtx: LightboxBorrowerContext = {
+          fullName: currentApp.customer.fullName,
+          mobile: currentApp.customer.mobile,
+          email: currentApp.customer.email,
+          panNumber: currentApp.customer.panNumber,
+          aadhaarLast4: currentApp.customer.aadhaarLast4,
+          dob: currentApp.customer.dob,
+          gender: currentApp.customer.gender,
+          residenceType: currentApp.customer.residenceType,
+          currentAddress: currentApp.customer.currentAddress,
+          city: currentApp.customer.city,
+          state: currentApp.customer.state,
+          pincode: currentApp.customer.pincode,
+          employmentType: currentApp.financials.employmentType,
+          employerName: currentApp.financials.employerOrBusinessName,
+          monthlyIncome: currentApp.financials.monthlyInHandIncome,
+          cibilScore: currentApp.financials.estimatedCibilScore,
+          bankName:
+            currentApp.disbursalChecklist?.disbursalBankName ||
+            currentApp.financials.salaryCreditBank,
+          bankAccountLast4: currentApp.disbursalChecklist?.bankAccountLast4,
+          ifscCode: currentApp.disbursalChecklist?.ifscCode,
+          pennyDropVerified: currentApp.disbursalChecklist?.pennyDropVerified,
+          applicationId: currentApp.id,
+        };
+        return (
+          <AdminDocumentLightbox
+            doc={inspectDocState.doc}
+            borrower={borrowerCtx}
+            onClose={() => setInspectDocState(null)}
+            onVerifyAndLock={(note) => {
+              const linked = findLinkedRegisteredClient();
+              if (inspectDocState.gateType === 'selfie' && linked) {
+                updateRegisteredClient(linked.id, { selfieStatus: 'Verified' });
+                setAlertSentToast('Client Live Selfie Verified & Locked.');
+              } else if (inspectDocState.gateType === 'bank' && linked) {
+                updateRegisteredClient(linked.id, { bankStatementStatus: 'Verified' });
+                setAlertSentToast('Bank Statement Verified & Locked.');
+              } else {
+                handleVerifyDocument(inspectDocState.doc.id, 'Verified', note);
+                setAlertSentToast(`${inspectDocState.doc.name} Verified & Locked ✓`);
+              }
+              setInspectDocState(null);
+            }}
+            onEnableReupload={(note) => {
+              const linked = findLinkedRegisteredClient();
+              if (inspectDocState.gateType === 'selfie' && linked) {
+                updateRegisteredClient(linked.id, { selfieStatus: 'Re-upload Requested' });
+                setAlertSentToast('Enabled Selfie re-upload for client.');
+              } else if (inspectDocState.gateType === 'bank' && linked) {
+                updateRegisteredClient(linked.id, { bankStatementStatus: 'Re-upload Requested' });
+                setAlertSentToast('Enabled Bank Statement re-upload for client.');
+              } else {
+                handleVerifyDocument(inspectDocState.doc.id, 'Re-upload Requested', note);
+                setAlertSentToast(`Re-upload enabled for ${inspectDocState.doc.name}`);
+              }
+              setInspectDocState(null);
+            }}
+          />
         );
       })()}
     </div>

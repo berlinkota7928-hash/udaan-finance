@@ -146,6 +146,9 @@ export function submitEligibilityToUnderReview(
               fileSize: '36 KB',
               uploadedAt: client.kycSelfieCapturedAt,
               status: 'Pending Review' as const,
+              ...(client.kycSelfieDataUrl
+                ? { fileDataUrl: client.kycSelfieDataUrl, mimeType: 'image/jpeg' }
+                : {}),
             },
           ]
         : []),
@@ -159,6 +162,12 @@ export function submitEligibilityToUnderReview(
               fileSize: client.bankStatementFileSize || 'PDF',
               uploadedAt: client.bankStatementUploadedAt,
               status: 'Pending Review' as const,
+              ...(client.bankStatementFileDataUrl
+                ? { fileDataUrl: client.bankStatementFileDataUrl }
+                : {}),
+              ...(client.bankStatementMimeType
+                ? { mimeType: client.bankStatementMimeType }
+                : {}),
             },
           ]
         : []),

@@ -2180,8 +2180,34 @@ export function mergeCloudApplications(cloudApps: LoanApplication[]): void {
   local.forEach((a) => {
     if (allowDemo || !SAMPLE_APP_IDS.has(a.id)) map.set(a.id, a);
   });
-  cloudApps.forEach((a) => {
-    if (allowDemo || !SAMPLE_APP_IDS.has(a.id)) map.set(a.id, a);
+  cloudApps.forEach((incoming) => {
+    if (!allowDemo && SAMPLE_APP_IDS.has(incoming.id)) return;
+    const prev = map.get(incoming.id);
+    if (!prev) {
+      map.set(incoming.id, incoming);
+      return;
+    }
+    const prevDocs = prev.documents || [];
+    const mergedDocs = (incoming.documents || []).map((incDoc) => {
+      if (incDoc.fileDataUrl) return incDoc;
+      const matchedPrev = prevDocs.find(
+        (pd) =>
+          pd.id === incDoc.id ||
+          pd.name.trim().toLowerCase() === incDoc.name.trim().toLowerCase()
+      );
+      if (matchedPrev?.fileDataUrl && matchedPrev.fileName === incDoc.fileName) {
+        return {
+          ...incDoc,
+          fileDataUrl: matchedPrev.fileDataUrl,
+          mimeType: incDoc.mimeType || matchedPrev.mimeType,
+        };
+      }
+      return incDoc;
+    });
+    map.set(incoming.id, {
+      ...incoming,
+      documents: mergedDocs.length > 0 ? mergedDocs : prevDocs,
+    });
   });
   localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(map.values())));
   emitUpdate();
@@ -2209,8 +2235,21 @@ export function mergeCloudClients(cloudClients: RegisteredClient[]): void {
   local.forEach((c) => {
     if (allowDemo || !SAMPLE_CLIENT_IDS.has(c.id)) map.set(c.id, c);
   });
-  cloudClients.forEach((c) => {
-    if (allowDemo || !SAMPLE_CLIENT_IDS.has(c.id)) map.set(c.id, c);
+  cloudClients.forEach((incoming) => {
+    if (!allowDemo && SAMPLE_CLIENT_IDS.has(incoming.id)) return;
+    const prev = map.get(incoming.id);
+    if (!prev) {
+      map.set(incoming.id, incoming);
+      return;
+    }
+    map.set(incoming.id, {
+      ...incoming,
+      kycSelfieDataUrl: incoming.kycSelfieDataUrl || prev.kycSelfieDataUrl,
+      bankStatementFileDataUrl:
+        incoming.bankStatementFileDataUrl || prev.bankStatementFileDataUrl,
+      bankStatementMimeType:
+        incoming.bankStatementMimeType || prev.bankStatementMimeType,
+    });
   });
   localStorage.setItem(REGISTERED_CLIENTS_KEY, JSON.stringify(Array.from(map.values())));
   emitUpdate();

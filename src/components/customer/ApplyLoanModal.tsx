@@ -43,6 +43,15 @@ import {
   PincodeLookupResult,
 } from '../../utils/pincodeLookup';
 import { formatINR, calculateEMI } from '../../utils/formatters';
+import {
+  compressImageFileToDataUrl,
+  prepareDocumentPreviewDataUrl,
+} from '../../utils/imageCompress';
+import {
+  clearApplyModalDraft,
+  loadApplyModalDraft,
+  saveApplyModalDraft,
+} from '../../utils/applyDraftStorage';
 import { LENDING_PARTNERS } from '../../data/partners';
 import { useLanguage } from '../../utils/i18n';
 import { PartnerLogo } from '../common/BankLogos';
@@ -92,6 +101,8 @@ interface AttachedFileMeta {
   fileSize: string;
   attached: boolean;
   userUploaded?: boolean;
+  fileDataUrl?: string;
+  mimeType?: string;
 }
 
 function formatFileSize(bytes: number): string {
@@ -246,6 +257,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
   });
 
+  const wasOpenRef = useRef<boolean>(false);
+  const draftLoadedRef = useRef<boolean>(false);
+
   const stopCameraStream = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
@@ -267,59 +281,196 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     };
   }, [isOpen, step]);
 
+  // Only initialize when modal transitions from closed -> open so background Cloud/Server syncs never reset active steps
   useEffect(() => {
-    if (isOpen) {
-      setStep(1);
-      setValidationError(null);
-      setLoanType(defaultLoanType);
-      setAmount(defaultAmount);
-      setTenure(defaultTenure);
-      setPreferredPartner(defaultPartner);
-      setIsPurposePickerOpen(false);
-      setIsCustomPurposeMode(false);
-      setDocUploadNotice(null);
-      setDocAttachments({
-        pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-        aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-        income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-        bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-      });
-      setSelfiePreviewUrl(null);
-      setSelfieFileName('');
-      setSelfieSizeLabel('');
-      setSelfieVerifyRef(null);
-      setCameraError(null);
-      setPennyDropVerified(false);
-      setPennyDropRef(null);
-      setPennyDropStatusText(null);
-      setBankAccountNumber('');
-      setConfirmBankAccountNumber('');
-      setIfscCode('');
-      setArea('');
-      setState('');
-      setPincode('');
-      setPincodeData(null);
-      setPincodeLoading(false);
-      setPincodeError(null);
-      setCityTouchedManually(false);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      draftLoadedRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
 
-      if (prefillClient) {
-        setFullName(`${prefillClient.firstName} ${prefillClient.lastName}`.trim());
-        setMobile(prefillClient.phone);
-        setEmail(prefillClient.email);
-        setCity(prefillClient.city || '');
-        const pinMatch = prefillClient.adminNote?.match(/\bPIN[:\s]+([1-8][0-9]{5})\b/i);
-        if (pinMatch?.[1]) {
-          setPincode(pinMatch[1]);
-        }
-        setEmploymentType(prefillClient.employmentType);
-        setMonthlyIncome(prefillClient.monthlySalary);
-        if (prefillClient.panNumber) setPanNumber(prefillClient.panNumber);
-      } else {
-        setCity('');
+    const draft = loadApplyModalDraft();
+    if (draft && draft.isOpen) {
+      draftLoadedRef.current = true;
+      setStep(Math.min(5, Math.max(1, draft.step || 1)));
+      setValidationError(null);
+      setLoanType(draft.loanType || defaultLoanType);
+      setAmount(draft.amount || defaultAmount);
+      setTenure(draft.tenure || defaultTenure);
+      setPurpose(draft.purpose || '');
+      setPreferredPartner(draft.preferredPartner || defaultPartner);
+      setFullName(draft.fullName || '');
+      setMobile(draft.mobile || '');
+      setEmail(draft.email || '');
+      setCity(draft.city || '');
+      setState(draft.state || '');
+      setArea(draft.area || '');
+      setPincode(draft.pincode || '');
+      setPanNumber(draft.panNumber || '');
+      setAadhaarLast4(draft.aadhaarLast4 || '');
+      setDob(draft.dob || '1992-05-15');
+      setGender(draft.gender || 'Male');
+      setResidenceType(draft.residenceType || 'Owned');
+      setSelfiePreviewUrl(draft.selfiePreviewUrl || null);
+      setSelfieFileName(draft.selfieFileName || '');
+      setSelfieSizeLabel(draft.selfieSizeLabel || '');
+      setSelfieVerifyRef(draft.selfieVerifyRef || null);
+      setBankAccountNumber(draft.bankAccountNumber || '');
+      setConfirmBankAccountNumber(draft.confirmBankAccountNumber || '');
+      setIfscCode(draft.ifscCode || '');
+      setBankName(draft.bankName || 'HDFC Bank');
+      setBankAccountType(draft.bankAccountType || 'Savings Account');
+      setPennyDropVerified(Boolean(draft.pennyDropVerified));
+      setPennyDropRef(draft.pennyDropRef || null);
+      setPennyDropStatusText(draft.pennyDropStatusText || null);
+      setEmploymentType(draft.employmentType || 'Salaried');
+      setEmployerName(draft.employerName || '');
+      setMonthlyIncome(draft.monthlyIncome || 65000);
+      setExistingEmis(draft.existingEmis || 0);
+      setCibilScore(draft.cibilScore || 740);
+      setNoSpamConsent(draft.noSpamConsent !== false);
+      if (draft.docAttachments) {
+        setDocAttachments(draft.docAttachments);
       }
+      return;
+    }
+
+    setStep(1);
+    setValidationError(null);
+    setLoanType(defaultLoanType);
+    setAmount(defaultAmount);
+    setTenure(defaultTenure);
+    setPreferredPartner(defaultPartner);
+    setIsPurposePickerOpen(false);
+    setIsCustomPurposeMode(false);
+    setDocUploadNotice(null);
+    setDocAttachments({
+      pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+      aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+      income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+      bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+    });
+    setSelfiePreviewUrl(null);
+    setSelfieFileName('');
+    setSelfieSizeLabel('');
+    setSelfieVerifyRef(null);
+    setCameraError(null);
+    setPennyDropVerified(false);
+    setPennyDropRef(null);
+    setPennyDropStatusText(null);
+    setBankAccountNumber('');
+    setConfirmBankAccountNumber('');
+    setIfscCode('');
+    setArea('');
+    setState('');
+    setPincode('');
+    setPincodeData(null);
+    setPincodeLoading(false);
+    setPincodeError(null);
+    setCityTouchedManually(false);
+
+    if (prefillClient) {
+      setFullName(`${prefillClient.firstName} ${prefillClient.lastName}`.trim());
+      setMobile(prefillClient.phone);
+      setEmail(prefillClient.email);
+      setCity(prefillClient.city || '');
+      const pinMatch = prefillClient.adminNote?.match(/\bPIN[:\s]+([1-8][0-9]{5})\b/i);
+      if (pinMatch?.[1]) {
+        setPincode(pinMatch[1]);
+      }
+      setEmploymentType(prefillClient.employmentType);
+      setMonthlyIncome(prefillClient.monthlySalary);
+      if (prefillClient.panNumber) setPanNumber(prefillClient.panNumber);
+    } else {
+      setCity('');
     }
   }, [isOpen, defaultLoanType, defaultAmount, defaultTenure, defaultPartner, prefillClient]);
+
+  // Continuously persist lightweight draft while open so Android low-memory reloads resume right at the active step
+  useEffect(() => {
+    if (!isOpen || !wasOpenRef.current) return;
+    saveApplyModalDraft({
+      isOpen: true,
+      step,
+      loanType,
+      amount,
+      tenure,
+      purpose,
+      preferredPartner,
+      fullName,
+      mobile,
+      email,
+      city,
+      state,
+      area,
+      pincode,
+      panNumber,
+      aadhaarLast4,
+      dob,
+      gender,
+      residenceType,
+      selfiePreviewUrl,
+      selfieFileName,
+      selfieSizeLabel,
+      selfieVerifyRef,
+      bankAccountNumber,
+      confirmBankAccountNumber,
+      ifscCode,
+      bankName,
+      bankAccountType,
+      pennyDropVerified,
+      pennyDropRef,
+      pennyDropStatusText,
+      employmentType,
+      employerName,
+      monthlyIncome,
+      existingEmis,
+      cibilScore,
+      noSpamConsent,
+      docAttachments,
+    });
+  }, [
+    isOpen,
+    step,
+    loanType,
+    amount,
+    tenure,
+    purpose,
+    preferredPartner,
+    fullName,
+    mobile,
+    email,
+    city,
+    state,
+    area,
+    pincode,
+    panNumber,
+    aadhaarLast4,
+    dob,
+    gender,
+    residenceType,
+    selfiePreviewUrl,
+    selfieFileName,
+    selfieSizeLabel,
+    selfieVerifyRef,
+    bankAccountNumber,
+    confirmBankAccountNumber,
+    ifscCode,
+    bankName,
+    bankAccountType,
+    pennyDropVerified,
+    pennyDropRef,
+    pennyDropStatusText,
+    employmentType,
+    employerName,
+    monthlyIncome,
+    existingEmis,
+    cibilScore,
+    noSpamConsent,
+    docAttachments,
+  ]);
 
   // Live Indian PIN Code -> State, City/District & Area Lookup
   useEffect(() => {
@@ -388,14 +539,18 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     setValidationError(null);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraError(
-        'Live camera preview is not supported in this browser view. Use "Take Photo / Upload" below.'
+        'Live camera preview is not supported in this browser view. Use "Upload / Choose Photo" below.'
       );
       return;
     }
     try {
       stopCameraStream();
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        video: {
+          facingMode: 'user',
+          width: { ideal: 480, max: 720 },
+          height: { ideal: 360, max: 540 },
+        },
         audio: false,
       });
       streamRef.current = stream;
@@ -408,7 +563,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       });
     } catch {
       setCameraError(
-        'Camera permission was blocked or no webcam detected. Use the "Capture via Phone Camera / Photo" button below.'
+        'Camera permission was blocked or no webcam detected. Use the "Upload / Choose Photo" button below.'
       );
       setCameraActive(false);
     }
@@ -418,8 +573,11 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
-    const width = video.videoWidth || 480;
-    const height = video.videoHeight || 360;
+    const rawW = video.videoWidth || 480;
+    const rawH = video.videoHeight || 360;
+    const scale = Math.min(1, 640 / Math.max(rawW, rawH));
+    const width = Math.max(1, Math.round(rawW * scale));
+    const height = Math.max(1, Math.round(rawH * scale));
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
@@ -432,8 +590,12 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     ctx.drawImage(video, 0, 0, width, height);
     ctx.restore();
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-    const approxBytes = Math.round((dataUrl.length * 3) / 4);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    // Free native canvas backing buffer immediately on low-RAM Android devices
+    canvas.width = 0;
+    canvas.height = 0;
+
+    const approxBytes = Math.max(1024, Math.round((dataUrl.length * 3) / 4));
     const fname = `live_selfie_${Date.now().toString().slice(-6)}.jpg`;
 
     stopCameraStream();
@@ -458,33 +620,34 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setCameraError('Selfie image exceeds 8 MB. Please capture a standard photo.');
+    if (file.size > 20 * 1024 * 1024) {
+      setCameraError('Selfie image exceeds 20 MB. Please choose a smaller photo.');
       return;
     }
     stopCameraStream();
     setCameraError(null);
     setValidationError(null);
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSelfiePreviewUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-
-    setSelfieFileName(file.name.slice(0, 80));
-    setSelfieSizeLabel(formatFileSize(file.size));
     setSelfieBusy(true);
+
     try {
+      // Compress immediately via object URL + bounded canvas so 50MP Android photos never blow up Chrome RAM
+      const compressed = await compressImageFileToDataUrl(file, {
+        maxDimension: 720,
+        quality: 0.72,
+      });
+      setSelfiePreviewUrl(compressed.dataUrl);
+      setSelfieFileName(file.name.slice(0, 80));
+      setSelfieSizeLabel(formatFileSize(compressed.approxBytes));
+
       const resp = await verifySelfieKycApi({
         applicantName: fullName || 'Applicant',
         fileName: file.name,
         captureMode: 'camera_file',
-        byteLength: file.size,
+        byteLength: compressed.approxBytes,
       });
       setSelfieVerifyRef(resp.selfieVerificationRef);
+    } catch {
+      setCameraError('Could not process the selected photo. Please use "Start Live Camera" or try another image.');
     } finally {
       setSelfieBusy(false);
     }
@@ -543,7 +706,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     }
   };
 
-  const handleAttachDocFile = (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAttachDocFile = async (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -559,6 +722,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     setValidationError(null);
     const cleanName = file.name.slice(0, 90);
     const sizeLabel = formatFileSize(file.size);
+    const previewRes = await prepareDocumentPreviewDataUrl(file);
     setDocAttachments((prev) => ({
       ...prev,
       [key]: {
@@ -566,10 +730,15 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         fileSize: sizeLabel,
         attached: true,
         userUploaded: true,
+        ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
+        ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
       },
     }));
     setDocUploadNotice(
-      t(`Uploaded "${cleanName}" (${sizeLabel}) ✓`, `"${cleanName}" (${sizeLabel}) अपलोड हो गया ✓`)
+      t(
+        `Uploaded "${cleanName}" (${sizeLabel}) ✓`,
+        `"${cleanName}" (${sizeLabel}) अपलोड हो गया ✓`
+      )
     );
   };
 
@@ -804,6 +973,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           fileSize: selfieSizeLabel || '240 KB',
           uploadedAt: nowIso,
           status: selfieVerifyRef ? 'Verified' : 'Pending Review',
+          ...(selfiePreviewUrl
+            ? { fileDataUrl: selfiePreviewUrl, mimeType: 'image/jpeg' }
+            : {}),
           reviewNote: selfieVerifyRef
             ? `Face Liveness Token: ${selfieVerifyRef} · Captured at intake`
             : 'Live selfie photo captured during online application.',
@@ -816,6 +988,10 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           fileSize: docAttachments.pan.fileSize,
           uploadedAt: nowIso,
           status: docAttachments.pan.attached ? 'Pending Review' : 'Not Uploaded',
+          ...(docAttachments.pan.fileDataUrl
+            ? { fileDataUrl: docAttachments.pan.fileDataUrl }
+            : {}),
+          ...(docAttachments.pan.mimeType ? { mimeType: docAttachments.pan.mimeType } : {}),
         },
         {
           id: `doc-${Date.now()}-2`,
@@ -825,6 +1001,12 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           fileSize: docAttachments.aadhaar.fileSize,
           uploadedAt: nowIso,
           status: docAttachments.aadhaar.attached ? 'Pending Review' : 'Not Uploaded',
+          ...(docAttachments.aadhaar.fileDataUrl
+            ? { fileDataUrl: docAttachments.aadhaar.fileDataUrl }
+            : {}),
+          ...(docAttachments.aadhaar.mimeType
+            ? { mimeType: docAttachments.aadhaar.mimeType }
+            : {}),
         },
         {
           id: `doc-${Date.now()}-3`,
@@ -834,6 +1016,10 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           fileSize: docAttachments.income.fileSize,
           uploadedAt: nowIso,
           status: docAttachments.income.attached ? 'Pending Review' : 'Not Uploaded',
+          ...(docAttachments.income.fileDataUrl
+            ? { fileDataUrl: docAttachments.income.fileDataUrl }
+            : {}),
+          ...(docAttachments.income.mimeType ? { mimeType: docAttachments.income.mimeType } : {}),
         },
         {
           id: `doc-${Date.now()}-4`,
@@ -843,6 +1029,12 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           fileSize: docAttachments.bankStmt.fileSize,
           uploadedAt: nowIso,
           status: docAttachments.bankStmt.attached ? 'Pending Review' : 'Not Uploaded',
+          ...(docAttachments.bankStmt.fileDataUrl
+            ? { fileDataUrl: docAttachments.bankStmt.fileDataUrl }
+            : {}),
+          ...(docAttachments.bankStmt.mimeType
+            ? { mimeType: docAttachments.bankStmt.mimeType }
+            : {}),
         },
       ];
 
@@ -964,10 +1156,23 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           referralCode: `UF-${codePrefix}${Math.floor(10 + Math.random() * 89)}`,
           referralEarnings: 0,
           verifiedReferralsCount: 0,
+          ...(selfiePreviewUrl
+            ? {
+                kycSelfieDataUrl: selfiePreviewUrl,
+                kycSelfieCapturedAt: nowIso,
+                selfieStatus: selfieVerifyRef ? ('Verified' as const) : ('Pending Review' as const),
+              }
+            : {}),
           ...(docAttachments.bankStmt.userUploaded
             ? {
                 bankStatementFileName: docAttachments.bankStmt.fileName,
                 bankStatementFileSize: docAttachments.bankStmt.fileSize,
+                ...(docAttachments.bankStmt.fileDataUrl
+                  ? { bankStatementFileDataUrl: docAttachments.bankStmt.fileDataUrl }
+                  : {}),
+                ...(docAttachments.bankStmt.mimeType
+                  ? { bankStatementMimeType: docAttachments.bankStmt.mimeType }
+                  : {}),
                 bankStatementBankName: bankName,
                 bankStatementPeriod: 'Last 6 Months PDF',
                 bankStatementUploadedAt: nowIso,
@@ -989,12 +1194,23 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         if (!existingClientProfile.city && newApp.customer.city) {
           enrichPatch.city = newApp.customer.city;
         }
+        if (selfiePreviewUrl && existingClientProfile.selfieStatus !== 'Verified') {
+          enrichPatch.kycSelfieDataUrl = selfiePreviewUrl;
+          enrichPatch.kycSelfieCapturedAt = nowIso;
+          enrichPatch.selfieStatus = selfieVerifyRef ? 'Verified' : 'Pending Review';
+        }
         if (
           docAttachments.bankStmt.userUploaded &&
           existingClientProfile.bankStatementStatus !== 'Verified'
         ) {
           enrichPatch.bankStatementFileName = docAttachments.bankStmt.fileName;
           enrichPatch.bankStatementFileSize = docAttachments.bankStmt.fileSize;
+          if (docAttachments.bankStmt.fileDataUrl) {
+            enrichPatch.bankStatementFileDataUrl = docAttachments.bankStmt.fileDataUrl;
+          }
+          if (docAttachments.bankStmt.mimeType) {
+            enrichPatch.bankStatementMimeType = docAttachments.bankStmt.mimeType;
+          }
           enrichPatch.bankStatementBankName = bankName;
           enrichPatch.bankStatementPeriod = 'Last 6 Months PDF';
           enrichPatch.bankStatementUploadedAt = nowIso;
@@ -1042,11 +1258,18 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         },
       });
 
+      clearApplyModalDraft();
       onApplicationCreated(appId);
       onClose();
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleExplicitClose = () => {
+    stopCameraStream();
+    clearApplyModalDraft();
+    onClose();
   };
 
   const stepLabels = [
@@ -1058,7 +1281,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-white dark:bg-slate-900 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[94dvh] flex flex-col">
         {/* Mobile Drag Affordance */}
         <div className="w-10 h-1 bg-slate-600/30 dark:bg-slate-400/30 rounded-full mx-auto mt-2 sm:hidden shrink-0" />
@@ -1075,10 +1298,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
-              stopCameraStream();
-              onClose();
-            }}
+            onClick={handleExplicitClose}
             aria-label="Close application modal"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-amber-200/60 dark:hover:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors shrink-0"
           >
@@ -1861,11 +2081,10 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
 
                     <label className="relative overflow-hidden min-h-[46px] px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer">
                       <UploadCloud className="w-4 h-4 text-amber-400" />
-                      <span>{t('Phone Camera / Upload Photo', 'फोन कैमरा / फोटो चुनें')}</span>
+                      <span>{t('Upload / Choose Photo', 'गैलरी / फोटो चुनें')}</span>
                       <input
                         type="file"
                         accept="image/*"
-                        capture="user"
                         onChange={(e) => void handleSelfieFileFallback(e)}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                       />
@@ -2335,10 +2554,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  stopCameraStream();
-                  onClose();
-                }}
+                onClick={handleExplicitClose}
                 className="min-h-[46px] px-4 py-2 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white text-xs font-semibold"
               >
                 Cancel

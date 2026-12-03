@@ -18,7 +18,7 @@ const PORTAL_STORE_FILE = path.join(RUNTIME_DIR, 'portal-store.json');
 const INSTANCE_KEY_FILE = path.join(RUNTIME_DIR, 'webhook-secret.key');
 const ADMIN_CRED_FILE = path.join(RUNTIME_DIR, 'admin-credential.json');
 const FIREBASE_CONFIG_FILE = path.resolve(process.cwd(), 'firebase-applet-config.json');
-const BOOTSTRAPPED_ADMIN_EMAIL = 'berlinkota7928@gmail.com';
+const BOOTSTRAPPED_ADMIN_EMAIL = (process.env.UDAAN_ADMIN_EMAIL || 'berlinkota7928@gmail.com').trim().toLowerCase();
 
 interface WebhookEventRecord {
   id: string;
@@ -380,9 +380,16 @@ function sanitizeClientDocumentsList(
       const prev = existingById.get(String(d.id || ''));
       const rawStatus = String(d.status || '');
       const safeStatus = rawStatus === 'Not Uploaded' ? 'Not Uploaded' : 'Pending Review';
+      const safeDataUrl =
+        typeof d.fileDataUrl === 'string' &&
+        d.fileDataUrl.startsWith('data:') &&
+        d.fileDataUrl.length <= 750_000
+          ? d.fileDataUrl
+          : prev?.fileDataUrl;
       return {
         ...d,
         status: safeStatus,
+        ...(safeDataUrl ? { fileDataUrl: safeDataUrl } : {}),
         ...(prev?.reviewNote ? { reviewNote: prev.reviewNote } : {}),
       };
     });
@@ -471,6 +478,14 @@ function sanitizeClientProfileUpdate(
   if (String(existing.bankStatementStatus || '') !== 'Verified') {
     if (incoming.bankStatementFileName !== undefined) next.bankStatementFileName = incoming.bankStatementFileName;
     if (incoming.bankStatementFileSize !== undefined) next.bankStatementFileSize = incoming.bankStatementFileSize;
+    if (
+      typeof incoming.bankStatementFileDataUrl === 'string' &&
+      incoming.bankStatementFileDataUrl.startsWith('data:') &&
+      incoming.bankStatementFileDataUrl.length <= 750_000
+    ) {
+      next.bankStatementFileDataUrl = incoming.bankStatementFileDataUrl;
+    }
+    if (incoming.bankStatementMimeType !== undefined) next.bankStatementMimeType = incoming.bankStatementMimeType;
     if (incoming.bankStatementBankName !== undefined) next.bankStatementBankName = incoming.bankStatementBankName;
     if (incoming.bankStatementPeriod !== undefined) next.bankStatementPeriod = incoming.bankStatementPeriod;
     if (incoming.bankStatementUploadedAt !== undefined) next.bankStatementUploadedAt = incoming.bankStatementUploadedAt;
@@ -2436,10 +2451,15 @@ async function startServer(): Promise<void> {
         users?: Array<{ email?: string; emailVerified?: boolean }>;
       };
       const user = lookup.users?.[0];
-      if (!user || !user.emailVerified || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+      if (
+        !user ||
+        !user.emailVerified ||
+        !user.email ||
+        user.email.trim().toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL
+      ) {
         res.status(403).json({
           ok: false,
-          error: `Only verified Admin email (${BOOTSTRAPPED_ADMIN_EMAIL}) is authorized.`,
+          error: 'Unauthorized Google account. Only the authorized Udaan Finance Admin account is permitted.',
         });
         return;
       }

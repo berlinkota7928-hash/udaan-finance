@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { Hero } from './components/customer/Hero';
@@ -6,17 +6,38 @@ import { RecentApprovedFeed } from './components/customer/RecentApprovedFeed';
 import { TrustProofSection } from './components/customer/TrustProofSection';
 import { TrustCharterSection } from './components/customer/TrustCharterSection';
 import { FintechStory } from './components/customer/FintechStory';
-import { PartnerShowcase } from './components/customer/PartnerShowcase';
-import { EmiCalculator } from './components/customer/EmiCalculator';
-import { CustomerAccount } from './components/customer/CustomerAccount';
-import { KreditBeeClientApp } from './components/customer/KreditBeeClientApp';
-import { ApplyLoanModal } from './components/customer/ApplyLoanModal';
-import { DocumentVerifierModal } from './components/customer/DocumentVerifierModal';
-import { AdminDashboard } from './components/admin/AdminDashboard';
-import { ClientLoginModal } from './components/auth/ClientLoginModal';
-import { AdminLoginModal } from './components/auth/AdminLoginModal';
 import { SideDisplayControl } from './components/common/SideDisplayControl';
 import { OfflineIndicator, PWAAutoInstallBanner } from './components/common/PWAInstallButton';
+
+const PartnerShowcase = lazy(() =>
+  import('./components/customer/PartnerShowcase').then((m) => ({ default: m.PartnerShowcase }))
+);
+const EmiCalculator = lazy(() =>
+  import('./components/customer/EmiCalculator').then((m) => ({ default: m.EmiCalculator }))
+);
+const CustomerAccount = lazy(() =>
+  import('./components/customer/CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
+);
+const KreditBeeClientApp = lazy(() =>
+  import('./components/customer/KreditBeeClientApp').then((m) => ({ default: m.KreditBeeClientApp }))
+);
+const ApplyLoanModal = lazy(() =>
+  import('./components/customer/ApplyLoanModal').then((m) => ({ default: m.ApplyLoanModal }))
+);
+const DocumentVerifierModal = lazy(() =>
+  import('./components/customer/DocumentVerifierModal').then((m) => ({
+    default: m.DocumentVerifierModal,
+  }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const ClientLoginModal = lazy(() =>
+  import('./components/auth/ClientLoginModal').then((m) => ({ default: m.ClientLoginModal }))
+);
+const AdminLoginModal = lazy(() =>
+  import('./components/auth/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
+);
 import { LendingPartnerName, LoanType, RegisteredClient } from './types/loan';
 import {
   applyCloudSnapshotAppConfig,
@@ -38,7 +59,7 @@ import {
   syncWithServerPortalState,
 } from './utils/storage';
 import { startCloudSyncEngine, signOutFromGoogleCloud, CloudAuthState } from './utils/cloudSync';
-import { auth, BOOTSTRAPPED_ADMIN_EMAIL } from './firebase';
+import { auth, isAuthorizedAdminEmail } from './firebase';
 import {
   checkAdminSessionApi,
   clearAdminSessionToken,
@@ -46,6 +67,7 @@ import {
   verifyAdminGoogleApi,
 } from './utils/webhookClient';
 import { PushDispatchLogEntry } from './utils/pushNotificationService';
+import { clearApplyModalDraft, loadApplyModalDraft } from './utils/applyDraftStorage';
 import { ArrowRight, Smartphone, Home, Building2, Calculator, Search, BellRing, X, CheckCircle2 } from 'lucide-react';
 
 export default function App() {
@@ -60,7 +82,9 @@ export default function App() {
     'home' | 'partners' | 'calculator' | 'track' | 'app'
   >(() => (getActiveClientSession() ? 'app' : 'home'));
 
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState<boolean>(false);
+  const [isApplyModalOpen, setIsApplyModalOpen] = useState<boolean>(() =>
+    Boolean(loadApplyModalDraft()?.isOpen)
+  );
   const [isClientLoginOpen, setIsClientLoginOpen] = useState<boolean>(false);
   const [clientAuthMode, setClientAuthMode] = useState<'login' | 'register'>('register');
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState<boolean>(false);
@@ -118,6 +142,8 @@ export default function App() {
   // Enforce 4-hour re-login policy in standard Web Browser; Installed App stays logged in until manual Sign Out
   useEffect(() => {
     const checkBrowserExpiry = () => {
+      // Do not interrupt active loan application / camera or file picker upload mid-flow
+      if (isApplyModalOpen) return;
       const { expired } = expireBrowserSessionIfNeeded();
       if (expired) {
         setLoggedInClient(null);
@@ -147,7 +173,7 @@ export default function App() {
       window.removeEventListener('focus', checkBrowserExpiry);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [currentView]);
+  }, [currentView, isApplyModalOpen]);
 
   // Verify in-memory Admin session token or silently restore via verified Google Admin session
   useEffect(() => {
@@ -163,11 +189,7 @@ export default function App() {
         return;
       }
 
-      if (
-        fbUser &&
-        fbUser.emailVerified &&
-        fbUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-      ) {
+      if (fbUser && isAuthorizedAdminEmail(fbUser.email, fbUser.emailVerified)) {
         try {
           const idToken = await fbUser.getIdToken();
           await verifyAdminGoogleApi(idToken);
@@ -386,7 +408,15 @@ export default function App() {
 
     const handleStorageSync = () => {
       const updatedSession = getActiveClientSession();
-      setLoggedInClient(updatedSession);
+      setLoggedInClient((prev) => {
+        if (prev === updatedSession) return prev;
+        try {
+          if (JSON.stringify(prev) === JSON.stringify(updatedSession)) return prev;
+        } catch {
+          // ignore
+        }
+        return updatedSession;
+      });
     };
 
     window.addEventListener('vittriddhi_open_new_application', handleOpenNew);
@@ -489,6 +519,13 @@ export default function App() {
       )}
 
       <main className="flex-1">
+        <Suspense
+          fallback={
+            <div className="min-h-[45vh] flex items-center justify-center p-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Loading Udaan Finance...
+            </div>
+          }
+        >
         {currentView === 'admin' && isAdminAuthenticated ? (
           <AdminDashboard
             onOpenNewApplication={(client) => {
@@ -512,6 +549,7 @@ export default function App() {
                   setIsApplyModalOpen(true);
                 }}
                 onLogout={() => {
+                  clearApplyModalDraft();
                   setLoggedInClient(null);
                   setActiveCustomerSearchId('');
                   setActiveCustomerTab('home');
@@ -678,6 +716,7 @@ export default function App() {
             )}
           </div>
         )}
+        </Suspense>
       </main>
 
       {/* Thumb-Zone Mobile Bottom Tab Bar on Public Views (<= 60px height, under 15% sticky cap) */}
@@ -730,50 +769,60 @@ export default function App() {
 
       <Footer onOpenAdminLogin={handleOpenAdminEntry} />
 
-      <ApplyLoanModal
-        isOpen={isApplyModalOpen}
-        onClose={() => setIsApplyModalOpen(false)}
-        onApplicationCreated={handleApplicationCreated}
-        defaultPartner={applyDefaultPartner}
-        defaultLoanType={applyDefaultLoanType}
-        defaultAmount={applyDefaultAmount}
-        defaultTenure={applyDefaultTenure}
-        prefillClient={prefillForApply}
-      />
+      <Suspense fallback={null}>
+        {isApplyModalOpen && (
+          <ApplyLoanModal
+            isOpen={isApplyModalOpen}
+            onClose={() => setIsApplyModalOpen(false)}
+            onApplicationCreated={handleApplicationCreated}
+            defaultPartner={applyDefaultPartner}
+            defaultLoanType={applyDefaultLoanType}
+            defaultAmount={applyDefaultAmount}
+            defaultTenure={applyDefaultTenure}
+            prefillClient={prefillForApply}
+          />
+        )}
 
-      <ClientLoginModal
-        isOpen={isClientLoginOpen}
-        initialMode={clientAuthMode}
-        sessionNotice={clientSessionNotice}
-        defaultLoginIdentifier={getLastClientHint()?.email || getLastClientHint()?.phone || ''}
-        onClose={() => {
-          setIsClientLoginOpen(false);
-          setClientSessionNotice(null);
-        }}
-        onTrackStatusWithoutLogin={() => handleSelectCustomerTab('track')}
-        onLoginSuccess={(client, linkedAppId) => {
-          setClientSessionNotice(null);
-          setLoggedInClient(client);
-          setActiveCustomerSearchId(linkedAppId || '');
-          setActiveCustomerTab('app');
-          setCurrentView('customer');
-        }}
-      />
+        {isClientLoginOpen && (
+          <ClientLoginModal
+            isOpen={isClientLoginOpen}
+            initialMode={clientAuthMode}
+            sessionNotice={clientSessionNotice}
+            defaultLoginIdentifier={getLastClientHint()?.email || getLastClientHint()?.phone || ''}
+            onClose={() => {
+              setIsClientLoginOpen(false);
+              setClientSessionNotice(null);
+            }}
+            onTrackStatusWithoutLogin={() => handleSelectCustomerTab('track')}
+            onLoginSuccess={(client, linkedAppId) => {
+              setClientSessionNotice(null);
+              setLoggedInClient(client);
+              setActiveCustomerSearchId(linkedAppId || '');
+              setActiveCustomerTab('app');
+              setCurrentView('customer');
+            }}
+          />
+        )}
 
-      <AdminLoginModal
-        isOpen={isAdminLoginOpen}
-        onClose={() => setIsAdminLoginOpen(false)}
-        onAdminLoginSuccess={() => {
-          setIsAdminAuthenticated(true);
-          setCurrentView('admin');
-        }}
-      />
+        {isAdminLoginOpen && (
+          <AdminLoginModal
+            isOpen={isAdminLoginOpen}
+            onClose={() => setIsAdminLoginOpen(false)}
+            onAdminLoginSuccess={() => {
+              setIsAdminAuthenticated(true);
+              setCurrentView('admin');
+            }}
+          />
+        )}
 
-      <DocumentVerifierModal
-        isOpen={isVerifierOpen}
-        initialQuery={verifierInitialQuery}
-        onClose={() => setIsVerifierOpen(false)}
-      />
+        {isVerifierOpen && (
+          <DocumentVerifierModal
+            isOpen={isVerifierOpen}
+            initialQuery={verifierInitialQuery}
+            onClose={() => setIsVerifierOpen(false)}
+          />
+        )}
+      </Suspense>
 
       <SideDisplayControl
         isFullDisplay={isFullDisplay}

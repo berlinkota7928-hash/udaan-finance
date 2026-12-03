@@ -10,6 +10,7 @@ import {
 } from '../../utils/storage';
 import { verifySelfieKycApi } from '../../utils/webhookClient';
 import { formatDate, formatINR } from '../../utils/formatters';
+import { prepareDocumentPreviewDataUrl } from '../../utils/imageCompress';
 import { useLanguage } from '../../utils/i18n';
 import {
   UploadCloud,
@@ -281,8 +282,8 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    if (f.size > 10 * 1024 * 1024) {
-      setUploadErrorMsg('File exceeds 10 MB limit. Please compress PDF or choose a smaller scan.');
+    if (f.size > 20 * 1024 * 1024) {
+      setUploadErrorMsg('File exceeds 20 MB limit. Please compress PDF or choose a smaller scan.');
       return;
     }
     setSelectedFile(f);
@@ -328,6 +329,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         });
         selfieRefNote = `Liveness Ref: ${res.selfieVerificationRef} · `;
       }
+      const previewRes = await prepareDocumentPreviewDataUrl(selectedFile);
       const newDocPayload: DocumentItem = {
         id: currentStep.existingDoc?.id || `doc-kyc-${Date.now()}`,
         name: currentStep.name,
@@ -336,6 +338,8 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         fileSize: formatBytes(selectedFile.size),
         uploadedAt: nowIso,
         status: 'Pending Review',
+        ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
+        ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
         reviewNote: docNote.trim()
           ? `${selfieRefNote}Borrower note: ${docNote.trim().slice(0, 120)}`
           : `${selfieRefNote}Uploaded via Profile KYC Document Wizard — queued for underwriter review.`,
@@ -376,10 +380,32 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         timeline: nextTimeline,
       });
 
+      const clientPatch: Partial<RegisteredClient> = {};
       if (currentStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified') {
-        const updatedClient = updateRegisteredClient(client.id, {
-          panNumber: panInput.trim().toUpperCase(),
-        });
+        clientPatch.panNumber = panInput.trim().toUpperCase();
+      }
+      if (currentStep.isSelfieStep && previewRes.fileDataUrl && client.selfieStatus !== 'Verified') {
+        clientPatch.kycSelfieDataUrl = previewRes.fileDataUrl;
+        clientPatch.kycSelfieCapturedAt = nowIso;
+        clientPatch.selfieStatus = 'Pending Review';
+      }
+      if (
+        ['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) &&
+        client.bankStatementStatus !== 'Verified'
+      ) {
+        clientPatch.bankStatementFileName = newDocPayload.fileName;
+        clientPatch.bankStatementFileSize = newDocPayload.fileSize;
+        if (previewRes.fileDataUrl) {
+          clientPatch.bankStatementFileDataUrl = previewRes.fileDataUrl;
+        }
+        if (previewRes.mimeType) {
+          clientPatch.bankStatementMimeType = previewRes.mimeType;
+        }
+        clientPatch.bankStatementUploadedAt = nowIso;
+        clientPatch.bankStatementStatus = 'Pending Review';
+      }
+      if (Object.keys(clientPatch).length > 0) {
+        const updatedClient = updateRegisteredClient(client.id, clientPatch);
         if (updatedClient) onClientUpdated(updatedClient);
       }
 
@@ -960,7 +986,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                         {selectedFile
                           ? 'Change Photo/File'
                           : currentStep.isSelfieStep
-                          ? 'Open Camera / Take Selfie'
+                          ? 'Choose / Capture Selfie'
                           : 'Select PDF / Photo'}
                       </span>
                       <input
@@ -971,7 +997,6 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                             ? 'image/*'
                             : 'application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp'
                         }
-                        capture={currentStep.isSelfieStep ? 'user' : undefined}
                         onChange={handleSelectFile}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                       />

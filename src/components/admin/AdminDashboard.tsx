@@ -12,7 +12,7 @@ import {
 } from '../../utils/storage';
 import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
 import { CloudAuthState, getCloudAuthState, signInWithGoogleCloud } from '../../utils/cloudSync';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../../firebase';
+import { isAuthorizedAdminEmail } from '../../firebase';
 import {
   formatINR,
   formatINRShort,
@@ -33,6 +33,7 @@ import { AdminAnalyticsView } from './AdminAnalyticsView';
 import { AdminWebsiteCmsPanel } from './AdminWebsiteCmsPanel';
 import { AdminSmsVaultPanel } from './AdminSmsVaultPanel';
 import { AdminCollectionPanel } from './AdminCollectionPanel';
+import { AdminActionInboxPanel } from './AdminActionInboxPanel';
 import { buildClientWhatsAppHref } from '../../utils/whatsappHelper';
 import {
   Search,
@@ -55,6 +56,10 @@ import {
   MessageSquare,
   PhoneCall,
   Trash2,
+  Inbox,
+  Eye,
+  X,
+  Phone,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -78,11 +83,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [globalSearch, setGlobalSearch] = useState<string>('');
+  const [inspectClientId, setInspectClientId] = useState<string | null>(null);
+  const [callbacksList, setCallbacksList] = useState<ReturnType<typeof getCallbackRequests>>([]);
+  const [ticketsList, setTicketsList] = useState<ReturnType<typeof getGrievanceTickets>>([]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [partnerFilter, setPartnerFilter] = useState<string>('all');
   const [loanTypeFilter, setLoanTypeFilter] = useState<string>('all');
   const [cibilFilter, setCibilFilter] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'pipeline' | 'collection_crm' | 'analytics_view' | 'fintech_ops' | 'partner_analytics' | 'clients' | 'sms_vault' | 'fraud_shield' | 'security_analytics' | 'app_config' | 'website_cms' | 'partners'>('pipeline');
+  const [activeTab, setActiveTab] = useState<'action_inbox' | 'pipeline' | 'collection_crm' | 'analytics_view' | 'fintech_ops' | 'partner_analytics' | 'clients' | 'sms_vault' | 'fraud_shield' | 'security_analytics' | 'app_config' | 'website_cms' | 'partners'>('action_inbox');
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [confirmCleanLive, setConfirmCleanLive] = useState<boolean>(false);
 
@@ -94,17 +103,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const appsList = getApplications();
     const clientsList = getRegisteredClients();
     const secLogs = getLoginSecurityLogs();
+    const cbs = getCallbackRequests();
+    const tks = getGrievanceTickets();
     setApplications(appsList);
     setRegisteredClients(clientsList);
     setSecurityLogs(secLogs);
+    setCallbacksList(cbs);
+    setTicketsList(tks);
     setRegisteredClientsCount(clientsList.length);
     setSmsApprovedCount(clientsList.filter((c) => c.smsPermissionStatus === 'Approved').length);
-    setPendingCallbacksCount(
-      getCallbackRequests().filter((c) => c.status === 'Pending Call').length
-    );
-    setOpenGrievancesCount(
-      getGrievanceTickets().filter((t) => t.status !== 'Resolved').length
-    );
+    setPendingCallbacksCount(cbs.filter((c) => c.status === 'Pending Call').length);
+    setOpenGrievancesCount(tks.filter((t) => t.status !== 'Resolved').length);
     const highRisks = secLogs.filter((l) => l.riskLevel === 'High Risk').length;
     const anomalies = scanCrossAccountAnomalies(clientsList, appsList, secLogs).length;
     setFraudAlertCount(highRisks + anomalies);
@@ -202,9 +211,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   if (!activeUser) {
                     activeUser = await signInWithGoogleCloud();
                   }
-                  if (!activeUser?.emailVerified || activeUser.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+                  if (!isAuthorizedAdminEmail(activeUser?.email, activeUser?.emailVerified)) {
                     setCloudSyncNotice(
-                      `Please sign in with authorized admin Google account (${BOOTSTRAPPED_ADMIN_EMAIL}) to push master sync.`
+                      'Please sign in with the authorized admin Google account to push master sync.'
                     );
                     return;
                   }
@@ -504,8 +513,250 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           );
         })()}
 
+        {/* #5 Global 1-Search Bar Across Loans + Clients + Callbacks + GRO Tickets */}
+        {(() => {
+          const q = globalSearch.trim().toLowerCase();
+          const matchedApps = q
+            ? applications
+                .filter((a) =>
+                  `${a.id} ${a.customer.fullName} ${a.customer.mobile} ${a.customer.panNumber} ${a.customer.city} ${a.assignedPartner}`
+                    .toLowerCase()
+                    .includes(q)
+                )
+                .slice(0, 5)
+            : [];
+          const matchedClients = q
+            ? registeredClients
+                .filter((c) =>
+                  `${c.id} ${c.firstName} ${c.lastName} ${c.phone} ${c.email} ${c.panNumber || ''} ${c.city}`
+                    .toLowerCase()
+                    .includes(q)
+                )
+                .slice(0, 5)
+            : [];
+          const matchedCallbacks = q
+            ? callbacksList
+                .filter((cb) =>
+                  `${cb.id} ${cb.name} ${cb.phone} ${cb.loanCategory} ${cb.preferredSlot}`
+                    .toLowerCase()
+                    .includes(q)
+                )
+                .slice(0, 3)
+            : [];
+          const matchedTickets = q
+            ? ticketsList
+                .filter((tk) =>
+                  `${tk.id} ${tk.applicationId} ${tk.clientName} ${tk.clientPhone} ${tk.subject}`
+                    .toLowerCase()
+                    .includes(q)
+                )
+                .slice(0, 3)
+            : [];
+          const totalMatches =
+            matchedApps.length +
+            matchedClients.length +
+            matchedCallbacks.length +
+            matchedTickets.length;
+
+          return (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-xs space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={globalSearch}
+                    onChange={(e) => setGlobalSearch(e.target.value)}
+                    placeholder="Global 1-Search: Type Name, Mobile, PAN, File ID, City across Loans + Clients + Callbacks + GRO..."
+                    className="w-full min-h-[42px] pl-10 pr-9 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
+                  />
+                  {globalSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setGlobalSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
+                      aria-label="Clear Global Search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('action_inbox')}
+                  className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Inbox className="w-4 h-4" />
+                  <span>Open Today&apos;s Inbox</span>
+                </button>
+              </div>
+
+              {q && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-xs space-y-2.5">
+                  {totalMatches === 0 ? (
+                    <p className="text-slate-500 dark:text-slate-400">
+                      No loan files, clients, callbacks or GRO tickets matched &quot;{globalSearch}&quot;.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {matchedClients.map((c) => (
+                        <div
+                          key={`gc-${c.id}`}
+                          className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[9px] font-black uppercase text-amber-700 dark:text-amber-300 block">
+                              Client 360° · {c.id}
+                            </span>
+                            <strong className="text-slate-900 dark:text-white block truncate">
+                              {c.firstName} {c.lastName} · +91 {c.phone}
+                            </strong>
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              {c.city} · PAN: {c.panNumber || '—'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectClientId(c.id);
+                                setActiveTab('clients');
+                                setGlobalSearch('');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] inline-flex items-center gap-1"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>360°</span>
+                            </button>
+                            <a
+                              href={`tel:+91${c.phone.replace(/\D/g, '').slice(-10)}`}
+                              className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200"
+                              title="Call"
+                            >
+                              <Phone className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+
+                      {matchedApps.map((a) => (
+                        <div
+                          key={`ga-${a.id}`}
+                          className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[9px] font-black uppercase text-emerald-700 dark:text-emerald-300 block">
+                              Loan File · {a.id} ({getStatusMeta(a.status).label})
+                            </span>
+                            <strong className="text-slate-900 dark:text-white block truncate">
+                              {a.customer.fullName} · {formatINRShort(a.loanRequest.requestedAmount)}
+                            </strong>
+                            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              +91 {a.customer.mobile} · {a.assignedPartner}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedApp(a);
+                                setGlobalSearch('');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-black text-[10px]"
+                            >
+                              Open File
+                            </button>
+                            <a
+                              href={buildClientWhatsAppHref(a)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1.5 rounded-lg bg-emerald-600 text-white"
+                              title="WhatsApp"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+
+                      {matchedCallbacks.map((cb) => (
+                        <div
+                          key={`gcb-${cb.id}`}
+                          className="p-2.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[9px] font-black uppercase text-amber-800 dark:text-amber-300 block">
+                              Callback · {cb.status}
+                            </span>
+                            <strong className="text-slate-900 dark:text-white block truncate">
+                              {cb.name} · +91 {cb.phone}
+                            </strong>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {cb.loanCategory} · {cb.preferredSlot}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('action_inbox');
+                              setGlobalSearch('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px]"
+                          >
+                            Inbox
+                          </button>
+                        </div>
+                      ))}
+
+                      {matchedTickets.map((tk) => (
+                        <div
+                          key={`gtk-${tk.id}`}
+                          className="p-2.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[9px] font-black uppercase text-rose-700 dark:text-rose-300 block">
+                              GRO Ticket · {tk.id} ({tk.status})
+                            </span>
+                            <strong className="text-slate-900 dark:text-white block truncate">
+                              {tk.subject} · {tk.clientName}
+                            </strong>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('action_inbox');
+                              setGlobalSearch('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-black text-[10px]"
+                          >
+                            Inbox
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Segmented Workspace Tabs (Mobile Horizontal Scrollable) */}
         <div className="flex overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <button
+            onClick={() => setActiveTab('action_inbox')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'action_inbox'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-600/50 hover:bg-amber-100'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            <span>
+              Today&apos;s Action Inbox ({pendingCallbacksCount + openGrievancesCount + applications.filter((a) => a.status === 'submitted' || a.status === 'underwriting' || a.documents?.some((d) => d.status === 'Pending Review' || d.status === 'Re-upload Requested')).length})
+            </span>
+          </button>
+
           <button
             onClick={() => setActiveTab('pipeline')}
             className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
@@ -654,6 +905,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span>8 Lending Partners</span>
           </button>
         </div>
+
+        {/* TAB 0: TODAY'S UNIFIED ACTION INBOX */}
+        {activeTab === 'action_inbox' && (
+          <AdminActionInboxPanel
+            onOpenApplication={(app) => setSelectedApp(app)}
+            onInspectClient360={(clientId) => {
+              setInspectClientId(clientId);
+              setActiveTab('clients');
+            }}
+          />
+        )}
 
         {/* TAB 1: PIPELINE WORKSPACE */}
         {activeTab === 'pipeline' && (
@@ -979,6 +1241,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <AdminClientsPanel
             onCreateLoanForClient={(client) => onOpenNewApplication(client)}
             onOpenApplication={(app) => setSelectedApp(app)}
+            initialClientId={inspectClientId}
+            onClearInitialClient={() => setInspectClientId(null)}
           />
         )}
 

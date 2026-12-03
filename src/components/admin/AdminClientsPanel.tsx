@@ -60,11 +60,25 @@ import {
   BarChart3,
   Cpu,
   Gift,
+  Eye,
+  Bell,
+  CalendarClock,
 } from 'lucide-react';
+import {
+  AdminDocumentLightbox,
+  LightboxBorrowerContext,
+  LightboxDocumentInput,
+} from './AdminDocumentLightbox';
+import {
+  ADMIN_WHATSAPP_TEMPLATES,
+  buildAdminWhatsAppTemplateHref,
+} from '../../utils/adminWhatsappTemplates';
 
 interface AdminClientsPanelProps {
   onCreateLoanForClient: (client: RegisteredClient) => void;
   onOpenApplication?: (app: LoanApplication) => void;
+  initialClientId?: string | null;
+  onClearInitialClient?: () => void;
 }
 
 type FilterMode =
@@ -249,6 +263,8 @@ function buildQuickWhatsAppLink(intel: ClientIntelligence): string {
 export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
   onCreateLoanForClient,
   onOpenApplication,
+  initialClientId,
+  onClearInitialClient,
 }) => {
   const [clients, setClients] = useState<RegisteredClient[]>(() => getRegisteredClients());
   const [apps, setApps] = useState<LoanApplication[]>(() => getApplications());
@@ -261,6 +277,17 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
 
   // Selected client for 360 Command Center Modal
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+
+  // Fullscreen Document / Aadhaar / PAN / Bank Lightbox State
+  const [inspectDocModal, setInspectDocModal] = useState<{
+    doc: LightboxDocumentInput;
+    appId?: string;
+    gateType?: 'selfie' | 'bank';
+  } | null>(null);
+
+  // Quick Call Note & Follow-up Reminder State inside 360°
+  const [quickNote, setQuickNote] = useState<string>('');
+  const [quickFollowUpAt, setQuickFollowUpAt] = useState<string>('');
 
   // Modal Profile Edit State
   const [editFirstName, setEditFirstName] = useState<string>('');
@@ -296,6 +323,13 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
     window.addEventListener('vittriddhi_storage_update', loadAll);
     return () => window.removeEventListener('vittriddhi_storage_update', loadAll);
   }, []);
+
+  useEffect(() => {
+    if (initialClientId) {
+      setSelectedClientId(initialClientId);
+      onClearInitialClient?.();
+    }
+  }, [initialClientId, onClearInitialClient]);
 
   const flash = (message: string) => {
     setToast(message);
@@ -408,6 +442,8 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
     setMsgBody('');
     setRefPayoutUtr(c.referralPayoutUtr || '');
     setRefPayoutNote(c.referralPayoutNote || '');
+    setQuickNote(c.adminFollowUpNote || '');
+    setQuickFollowUpAt(c.adminFollowUpAt || '');
   }, [selectedClientId]);
 
   const counts = useMemo(() => {
@@ -1735,6 +1771,180 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                 </div>
               </div>
 
+              {/* Full Borrower KYC Details Cross-Check Strip + Smart WhatsApp Templates + Quick Follow-Up Note */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>Full Borrower KYC Details &amp; Bank Verification Strip</span>
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                      {selectedIntel.latestApp ? `Linked File: ${selectedIntel.latestApp.id}` : 'Profile KYC Record'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">Aadhaar Last 4</span>
+                      <strong className="font-mono text-slate-900 dark:text-white">
+                        {selectedIntel.latestApp?.customer.aadhaarLast4
+                          ? `XXXX-XXXX-${selectedIntel.latestApp.customer.aadhaarLast4}`
+                          : 'Pending Loan Apply'}
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">DOB &amp; Gender</span>
+                      <strong className="text-slate-900 dark:text-white">
+                        {selectedIntel.latestApp?.customer.dob || '—'}{' '}
+                        {selectedIntel.latestApp?.customer.gender
+                          ? `· ${selectedIntel.latestApp.customer.gender}`
+                          : ''}
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">Residence / CIBIL</span>
+                      <strong className="text-slate-900 dark:text-white font-mono">
+                        {selectedIntel.latestApp?.customer.residenceType || '—'} ·{' '}
+                        {selectedIntel.latestApp?.financials.estimatedCibilScore || '—'}
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 col-span-2 sm:col-span-2">
+                      <span className="text-[10px] text-slate-400 block">Verified PIN Address</span>
+                      <strong className="text-slate-900 dark:text-white block truncate">
+                        {selectedIntel.latestApp?.customer.currentAddress ||
+                          `${selectedIntel.client.city}${selectedIntel.latestApp?.customer.pincode ? ` - ${selectedIntel.latestApp.customer.pincode}` : ''}`}
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">Bank A/C &amp; IFSC</span>
+                      <strong className="font-mono text-slate-900 dark:text-white block truncate">
+                        {selectedIntel.latestApp?.disbursalChecklist?.bankAccountLast4
+                          ? `**${selectedIntel.latestApp.disbursalChecklist.bankAccountLast4} · ${selectedIntel.latestApp.disbursalChecklist.ifscCode || ''}`
+                          : selectedIntel.client.bankStatementBankName || 'Not Linked'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Smart WhatsApp Templates + Quick Call Note & Follow-Up Reminder */}
+                <div className="lg:col-span-5 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 space-y-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>1-Click Smart WhatsApp Templates</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ADMIN_WHATSAPP_TEMPLATES.map((tpl) => (
+                        <a
+                          key={tpl.id}
+                          href={buildAdminWhatsAppTemplateHref({
+                            templateId: tpl.id,
+                            phone: selectedIntel.client.phone,
+                            clientName: `${selectedIntel.client.firstName} ${selectedIntel.client.lastName}`,
+                            amount:
+                              selectedIntel.latestApp?.loanRequest.requestedAmount ||
+                              selectedIntel.client.preApprovedLimit,
+                            fileId: selectedIntel.latestApp?.id,
+                            partner:
+                              selectedIntel.latestApp?.assignedPartner ||
+                              selectedIntel.client.preferredPartner,
+                            statusLabel: selectedIntel.latestApp
+                              ? getStatusMeta(selectedIntel.latestApp.status).label
+                              : undefined,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={tpl.description}
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-600 hover:text-white text-emerald-900 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-[10px] font-bold transition-colors"
+                        >
+                          {tpl.shortLabel}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                        <CalendarClock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        <span>Quick Call Note &amp; Follow-Up</span>
+                      </span>
+                      {quickFollowUpAt && (
+                        <span className="font-mono text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                          Due: {formatDate(quickFollowUpAt)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[
+                        {
+                          label: '+2 Hrs',
+                          iso: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+                        },
+                        {
+                          label: 'Today 5 PM',
+                          iso: (() => {
+                            const d = new Date();
+                            d.setHours(17, 0, 0, 0);
+                            return d.toISOString();
+                          })(),
+                        },
+                        {
+                          label: 'Tomorrow 11 AM',
+                          iso: (() => {
+                            const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+                            d.setHours(11, 0, 0, 0);
+                            return d.toISOString();
+                          })(),
+                        },
+                      ].map((slot) => (
+                        <button
+                          key={slot.label}
+                          type="button"
+                          onClick={() => setQuickFollowUpAt(slot.iso)}
+                          className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:border-amber-400"
+                        >
+                          <Bell className="w-2.5 h-2.5 inline mr-0.5 text-amber-600" />
+                          {slot.label}
+                        </button>
+                      ))}
+                      {quickFollowUpAt && (
+                        <button
+                          type="button"
+                          onClick={() => setQuickFollowUpAt('')}
+                          className="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[10px] font-bold"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={quickNote}
+                        onChange={(e) => setQuickNote(e.target.value)}
+                        placeholder="Quick call note (e.g. Asked Aadhaar back photo)..."
+                        className="flex-1 px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-[11px] text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateRegisteredClient(selectedIntel.client.id, {
+                            adminFollowUpNote: quickNote.trim() || undefined,
+                            adminFollowUpAt: quickFollowUpAt || undefined,
+                          });
+                          loadAll();
+                          flash(`Saved call note & follow-up reminder for ${selectedIntel.client.firstName}.`);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-black text-[10px] shrink-0"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Real-Time 0-100 Credit Trust Meter + Referral Verification Card */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className="lg:col-span-8 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
@@ -2186,11 +2396,34 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                   <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5 flex flex-col justify-between">
                     <div className="flex items-center gap-3">
                       {selectedIntel.client.kycSelfieDataUrl ? (
-                        <img
-                          src={selectedIntel.client.kycSelfieDataUrl}
-                          alt={`${selectedIntel.client.firstName} Live Selfie`}
-                          className="w-14 h-14 rounded-xl object-cover border-2 border-emerald-400 shrink-0"
-                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInspectDocModal({
+                              gateType: 'selfie',
+                              doc: {
+                                id: 'gate-selfie',
+                                name: 'Live Camera Selfie KYC',
+                                category: 'Identity Proof',
+                                fileName: `Selfie_KYC_${selectedIntel.client.id}.jpg`,
+                                uploadedAt:
+                                  selectedIntel.client.kycSelfieCapturedAt ||
+                                  selectedIntel.client.createdAt,
+                                status: selectedIntel.client.selfieStatus || 'Pending Review',
+                                fileDataUrl: selectedIntel.client.kycSelfieDataUrl,
+                                mimeType: 'image/jpeg',
+                              },
+                            })
+                          }
+                          className="w-14 h-14 rounded-xl overflow-hidden border-2 border-emerald-400 shrink-0 hover:opacity-90"
+                          title="View Live Selfie Fullscreen"
+                        >
+                          <img
+                            src={selectedIntel.client.kycSelfieDataUrl}
+                            alt={`${selectedIntel.client.firstName} Live Selfie`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
                       ) : (
                         <div className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
                           <Camera className="w-5 h-5" />
@@ -2233,6 +2466,30 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() =>
+                            setInspectDocModal({
+                              gateType: 'selfie',
+                              doc: {
+                                id: 'gate-selfie',
+                                name: 'Live Camera Selfie KYC',
+                                category: 'Identity Proof',
+                                fileName: `Selfie_KYC_${selectedIntel.client.id}.jpg`,
+                                uploadedAt:
+                                  selectedIntel.client.kycSelfieCapturedAt ||
+                                  selectedIntel.client.createdAt,
+                                status: selectedIntel.client.selfieStatus || 'Pending Review',
+                                fileDataUrl: selectedIntel.client.kycSelfieDataUrl,
+                                mimeType: 'image/jpeg',
+                              },
+                            })
+                          }
+                          className="px-2 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold text-[10px] inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleReviewSelfie(selectedIntel, 'Verified')}
                           className={`flex-1 px-2 py-1.5 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1 ${
                             selectedIntel.client.selfieStatus === 'Verified'
@@ -2252,7 +2509,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                           onClick={() => handleReviewSelfie(selectedIntel, 'Re-upload Requested')}
                           className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]"
                         >
-                          Enable Re-upload
+                          Re-upload
                         </button>
                       </div>
                     )}
@@ -2378,6 +2635,35 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
 
                     {selectedIntel.client.bankStatementUploadedAt && (
                       <div className="flex items-center gap-1.5">
+                        {selectedIntel.client.bankStatementFileDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectDocModal({
+                                gateType: 'bank',
+                                doc: {
+                                  id: 'gate-bank',
+                                  name: '6 Months Bank Statement',
+                                  category: 'Banking',
+                                  fileName:
+                                    selectedIntel.client.bankStatementFileName || 'bank_statement.pdf',
+                                  fileSize: selectedIntel.client.bankStatementFileSize,
+                                  uploadedAt:
+                                    selectedIntel.client.bankStatementUploadedAt ||
+                                    selectedIntel.client.createdAt,
+                                  status:
+                                    selectedIntel.client.bankStatementStatus || 'Pending Review',
+                                  fileDataUrl: selectedIntel.client.bankStatementFileDataUrl,
+                                  mimeType: selectedIntel.client.bankStatementMimeType,
+                                },
+                              })
+                            }
+                            className="px-2 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold text-[10px] inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>View</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleReviewBankStatement(selectedIntel, 'Verified')}
@@ -2401,7 +2687,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                           }
                           className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]"
                         >
-                          Enable Re-upload
+                          Re-upload
                         </button>
                       </div>
                     )}
@@ -2498,68 +2784,112 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                             )}
                           </div>
 
-                          {/* Uploaded Loan Documents Quick Verify/Unlock */}
+                          {/* Uploaded Loan Documents Quick View / Zoom / Verify / Unlock */}
                           {app.documents && app.documents.length > 0 && (
-                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                               <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                                Loan File Documents ({app.documents.length})
+                                Uploaded Aadhaar, PAN &amp; Loan Documents Vault ({app.documents.length}) — Click Photo/View to Inspect &amp; Verify
                               </span>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                {app.documents.map((doc) => (
-                                  <div
-                                    key={doc.id}
-                                    className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-[10px]"
-                                  >
-                                    <div className="min-w-0">
-                                      <strong className="text-slate-900 dark:text-white block truncate">
-                                        {doc.name}
-                                      </strong>
-                                      <span className="font-mono text-slate-500 dark:text-slate-400 block truncate">
-                                        {doc.fileName} · {doc.status}
-                                      </span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {app.documents.map((doc) => {
+                                  const isImg =
+                                    Boolean(doc.fileDataUrl) &&
+                                    (doc.mimeType?.startsWith('image/') ||
+                                      doc.fileDataUrl?.startsWith('data:image/'));
+                                  return (
+                                    <div
+                                      key={doc.id}
+                                      className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-[10px]"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        {isImg && doc.fileDataUrl ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setInspectDocModal({ doc, appId: app.id })}
+                                            className="w-11 h-11 rounded-lg overflow-hidden border-2 border-amber-400 shrink-0 hover:opacity-90"
+                                            title="Click to Open Aadhaar / PAN Fullscreen"
+                                          >
+                                            <img
+                                              src={doc.fileDataUrl}
+                                              alt={doc.name}
+                                              className="w-full h-full object-cover"
+                                            />
+                                          </button>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => setInspectDocModal({ doc, appId: app.id })}
+                                            className="w-10 h-10 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0"
+                                            title="Inspect Document"
+                                          >
+                                            <FileText className="w-4 h-4" />
+                                          </button>
+                                        )}
+                                        <div className="min-w-0">
+                                          <strong className="text-slate-900 dark:text-white block truncate">
+                                            {doc.name}
+                                          </strong>
+                                          <span className="font-mono text-slate-500 dark:text-slate-400 block truncate">
+                                            {doc.fileName} · {doc.status}
+                                          </span>
+                                          {doc.fileDataUrl && (
+                                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-[9px]">
+                                              Viewable ✓
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => setInspectDocModal({ doc, appId: app.id })}
+                                          className="px-2 py-1 rounded bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold inline-flex items-center gap-1"
+                                        >
+                                          <Eye className="w-3 h-3" />
+                                          <span>View</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            updateApplication(app.id, {
+                                              documents: app.documents.map((d) =>
+                                                d.id === doc.id
+                                                  ? { ...d, status: 'Verified', reviewNote: 'Verified & Locked by Admin' }
+                                                  : d
+                                              ),
+                                            });
+                                            loadAll();
+                                            flash(`Verified & Locked ${doc.name} on ${app.id}.`);
+                                          }}
+                                          className={`px-2 py-1 rounded font-bold ${
+                                            doc.status === 'Verified'
+                                              ? 'bg-emerald-600 text-white'
+                                              : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                                          }`}
+                                        >
+                                          {doc.status === 'Verified' ? 'Locked ✓' : 'Verify'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            updateApplication(app.id, {
+                                              documents: app.documents.map((d) =>
+                                                d.id === doc.id
+                                                  ? { ...d, status: 'Re-upload Requested', reviewNote: 'Re-upload enabled by Admin' }
+                                                  : d
+                                              ),
+                                            });
+                                            loadAll();
+                                            flash(`Re-upload enabled for ${doc.name} on ${app.id}.`);
+                                          }}
+                                          className="px-2 py-1 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold"
+                                        >
+                                          Unlock
+                                        </button>
+                                      </div>
                                     </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          updateApplication(app.id, {
-                                            documents: app.documents.map((d) =>
-                                              d.id === doc.id
-                                                ? { ...d, status: 'Verified', reviewNote: 'Verified & Locked by Admin' }
-                                                : d
-                                            ),
-                                          });
-                                          loadAll();
-                                          flash(`Verified & Locked ${doc.name} on ${app.id}.`);
-                                        }}
-                                        className={`px-2 py-1 rounded font-bold ${
-                                          doc.status === 'Verified'
-                                            ? 'bg-emerald-600 text-white'
-                                            : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
-                                        }`}
-                                      >
-                                        {doc.status === 'Verified' ? 'Locked ✓' : 'Verify'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          updateApplication(app.id, {
-                                            documents: app.documents.map((d) =>
-                                              d.id === doc.id
-                                                ? { ...d, status: 'Re-upload Requested', reviewNote: 'Re-upload enabled by Admin' }
-                                                : d
-                                            ),
-                                          });
-                                          loadAll();
-                                          flash(`Re-upload enabled for ${doc.name} on ${app.id}.`);
-                                        }}
-                                        className="px-2 py-1 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold"
-                                      >
-                                        Unlock
-                                      </button>
-                                    </div>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             </div>
                           )}
@@ -2999,6 +3329,90 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
           </div>
         </div>
       )}
+
+      {inspectDocModal && selectedIntel && (() => {
+        const appForDoc = inspectDocModal.appId
+          ? selectedIntel.apps.find((a) => a.id === inspectDocModal.appId) || selectedIntel.latestApp
+          : selectedIntel.latestApp;
+        const c = selectedIntel.client;
+        const borrowerCtx: LightboxBorrowerContext = {
+          fullName: appForDoc?.customer.fullName || `${c.firstName} ${c.lastName}`.trim(),
+          mobile: appForDoc?.customer.mobile || c.phone,
+          email: appForDoc?.customer.email || c.email,
+          panNumber: appForDoc?.customer.panNumber || c.panNumber,
+          aadhaarLast4: appForDoc?.customer.aadhaarLast4,
+          dob: appForDoc?.customer.dob,
+          gender: appForDoc?.customer.gender,
+          residenceType: appForDoc?.customer.residenceType,
+          currentAddress: appForDoc?.customer.currentAddress || c.city,
+          city: appForDoc?.customer.city || c.city,
+          state: appForDoc?.customer.state,
+          pincode: appForDoc?.customer.pincode,
+          employmentType: appForDoc?.financials.employmentType || c.employmentType,
+          employerName: appForDoc?.financials.employerOrBusinessName,
+          monthlyIncome: appForDoc?.financials.monthlyInHandIncome || c.monthlySalary,
+          cibilScore: appForDoc?.financials.estimatedCibilScore,
+          bankName:
+            appForDoc?.disbursalChecklist?.disbursalBankName ||
+            appForDoc?.financials.salaryCreditBank ||
+            c.bankStatementBankName,
+          bankAccountLast4: appForDoc?.disbursalChecklist?.bankAccountLast4,
+          ifscCode: appForDoc?.disbursalChecklist?.ifscCode,
+          pennyDropVerified: appForDoc?.disbursalChecklist?.pennyDropVerified,
+          applicationId: appForDoc?.id,
+        };
+        return (
+          <AdminDocumentLightbox
+            doc={inspectDocModal.doc}
+            borrower={borrowerCtx}
+            onClose={() => setInspectDocModal(null)}
+            onVerifyAndLock={(note) => {
+              if (inspectDocModal.gateType === 'selfie') {
+                handleReviewSelfie(selectedIntel, 'Verified');
+              } else if (inspectDocModal.gateType === 'bank') {
+                handleReviewBankStatement(selectedIntel, 'Verified');
+              } else if (appForDoc) {
+                updateApplication(appForDoc.id, {
+                  documents: appForDoc.documents.map((d) =>
+                    d.id === inspectDocModal.doc.id
+                      ? {
+                          ...d,
+                          status: 'Verified',
+                          reviewNote: note || 'Verified & Locked by Admin',
+                        }
+                      : d
+                  ),
+                });
+                loadAll();
+                flash(`Verified & Locked ${inspectDocModal.doc.name} on ${appForDoc.id} ✓`);
+              }
+              setInspectDocModal(null);
+            }}
+            onEnableReupload={(note) => {
+              if (inspectDocModal.gateType === 'selfie') {
+                handleReviewSelfie(selectedIntel, 'Re-upload Requested');
+              } else if (inspectDocModal.gateType === 'bank') {
+                handleReviewBankStatement(selectedIntel, 'Re-upload Requested');
+              } else if (appForDoc) {
+                updateApplication(appForDoc.id, {
+                  documents: appForDoc.documents.map((d) =>
+                    d.id === inspectDocModal.doc.id
+                      ? {
+                          ...d,
+                          status: 'Re-upload Requested',
+                          reviewNote: note || 'Re-upload enabled by Admin',
+                        }
+                      : d
+                  ),
+                });
+                loadAll();
+                flash(`Re-upload enabled for ${inspectDocModal.doc.name} on ${appForDoc.id}.`);
+              }
+              setInspectDocModal(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

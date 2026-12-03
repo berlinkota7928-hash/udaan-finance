@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import confetti from 'canvas-confetti';
 import {
@@ -29,15 +29,6 @@ import { submitEligibilityToUnderReview } from '../../utils/quickEligibilitySubm
 import { formatINR, calculateEMI, formatDate, getStatusMeta } from '../../utils/formatters';
 import { apiUrl } from '../../utils/apiBase';
 import { deriveLoanAccountId, downloadOfflineHdDocument } from '../../utils/hdDocumentGenerator';
-import { CustomerAccount } from './CustomerAccount';
-import { SanctionLetterModal } from './SanctionLetterModal';
-import { OfficialMailAndAlertsModal } from './OfficialMailAndAlertsModal';
-import {
-  CreditFoirReadinessCard,
-} from './LoanReadinessAndServicing';
-import { MyLoanVaultTab } from './MyLoanVaultTab';
-import { LoanRepaymentPlanner } from './LoanRepaymentPlanner';
-import { InterestVsTenureChart } from './InterestVsTenureChart';
 import { RecentApprovedFeed } from './RecentApprovedFeed';
 import { BiometricLockGate } from './BiometricLockGate';
 import { OnboardingVerificationGate } from './OnboardingVerificationGate';
@@ -46,18 +37,45 @@ import { lockPortalBiometricSession } from '../../utils/biometricAuth';
 import {
   queuePushForApplicationStatusChange,
 } from '../../utils/pushNotificationService';
-import {
-  CreditHealthSemicircleCard,
-  CibilBureauReportCard,
-  FintechAccountAndSettingsHub,
-  HubScreen,
-  HubViewRequest,
-} from './FintechAppDrawers';
-import {
-  EligibilityJourneyView,
-  EligibilityTrackerStep,
-} from './EligibilityJourneyView';
-import { HelpDeskFAQView } from './HelpDeskFAQView';
+import type { HubScreen, HubViewRequest } from './FintechAppDrawers';
+import type { EligibilityTrackerStep } from './EligibilityJourneyView';
+
+const CustomerAccount = lazy(() =>
+  import('./CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
+);
+const SanctionLetterModal = lazy(() =>
+  import('./SanctionLetterModal').then((m) => ({ default: m.SanctionLetterModal }))
+);
+const OfficialMailAndAlertsModal = lazy(() =>
+  import('./OfficialMailAndAlertsModal').then((m) => ({ default: m.OfficialMailAndAlertsModal }))
+);
+const CreditFoirReadinessCard = lazy(() =>
+  import('./LoanReadinessAndServicing').then((m) => ({ default: m.CreditFoirReadinessCard }))
+);
+const MyLoanVaultTab = lazy(() =>
+  import('./MyLoanVaultTab').then((m) => ({ default: m.MyLoanVaultTab }))
+);
+const LoanRepaymentPlanner = lazy(() =>
+  import('./LoanRepaymentPlanner').then((m) => ({ default: m.LoanRepaymentPlanner }))
+);
+const InterestVsTenureChart = lazy(() =>
+  import('./InterestVsTenureChart').then((m) => ({ default: m.InterestVsTenureChart }))
+);
+const CreditHealthSemicircleCard = lazy(() =>
+  import('./FintechAppDrawers').then((m) => ({ default: m.CreditHealthSemicircleCard }))
+);
+const CibilBureauReportCard = lazy(() =>
+  import('./FintechAppDrawers').then((m) => ({ default: m.CibilBureauReportCard }))
+);
+const FintechAccountAndSettingsHub = lazy(() =>
+  import('./FintechAppDrawers').then((m) => ({ default: m.FintechAccountAndSettingsHub }))
+);
+const EligibilityJourneyView = lazy(() =>
+  import('./EligibilityJourneyView').then((m) => ({ default: m.EligibilityJourneyView }))
+);
+const HelpDeskFAQView = lazy(() =>
+  import('./HelpDeskFAQView').then((m) => ({ default: m.HelpDeskFAQView }))
+);
 import { useLanguage } from '../../utils/i18n';
 import { useTheme } from '../../utils/theme';
 import { PWAInstallButton } from '../common/PWAInstallButton';
@@ -1906,6 +1924,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
       {/* MAIN APP VIEWPORT */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-3.5 sm:pt-5">
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Loading module...
+            </div>
+          }
+        >
         {/* ==================== TAB 1: SAMPLE-MATCHED FINTECH HOME ==================== */}
         {effectiveSubTab === 'home' && (() => {
           const displayedPreApprovedCap = Math.max(
@@ -4028,6 +4053,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             onLogout={handleSecureLogout}
           />
         )}
+        </Suspense>
       </div>
 
       {/* MOBILE BOTTOM FINTECH NAVIGATION BAR (MIDNIGHT NAVY + GOLD ACTIVE INDICATOR) */}
@@ -4120,27 +4146,29 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       })()}
 
       {/* Official Mail & Notification Center Modal */}
-      {activeMailNotif && (
-        <OfficialMailAndAlertsModal
-          notification={activeMailNotif}
-          application={clientApps.find((a) => a.id === activeMailNotif.applicationId) || clientApps[0]}
-          onClose={() => setActiveMailNotif(null)}
-          onOpenHdPdf={() => {
-            const targetApp =
-              clientApps.find((a) => a.id === activeMailNotif.applicationId) || clientApps[0];
-            setActiveMailNotif(null);
-            if (targetApp) setPdfModalApp(targetApp);
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {activeMailNotif && (
+          <OfficialMailAndAlertsModal
+            notification={activeMailNotif}
+            application={clientApps.find((a) => a.id === activeMailNotif.applicationId) || clientApps[0]}
+            onClose={() => setActiveMailNotif(null)}
+            onOpenHdPdf={() => {
+              const targetApp =
+                clientApps.find((a) => a.id === activeMailNotif.applicationId) || clientApps[0];
+              setActiveMailNotif(null);
+              if (targetApp) setPdfModalApp(targetApp);
+            }}
+          />
+        )}
 
-      {/* HD Sanction Letter / Application Dossier PDF Modal */}
-      {pdfModalApp && (
-        <SanctionLetterModal
-          application={pdfModalApp}
-          onClose={() => setPdfModalApp(null)}
-        />
-      )}
+        {/* HD Sanction Letter / Application Dossier PDF Modal */}
+        {pdfModalApp && (
+          <SanctionLetterModal
+            application={pdfModalApp}
+            onClose={() => setPdfModalApp(null)}
+          />
+        )}
+      </Suspense>
 
       {/* HERO CAROUSEL PHOTO GALLERY VIEWER MODAL (VIEW ALL 3 CURATED RBI / MILESTONE SLIDES) */}
       {isHeroGalleryOpen && (
@@ -4458,7 +4486,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 </button>
 
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-700">
-                  <HelpDeskFAQView lang={lang} compact />
+                  <Suspense fallback={null}>
+                    <HelpDeskFAQView lang={lang} compact />
+                  </Suspense>
                 </div>
               </div>
             </div>

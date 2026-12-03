@@ -22,7 +22,7 @@ import {
   auth,
   db,
   googleProvider,
-  BOOTSTRAPPED_ADMIN_EMAIL,
+  isAuthorizedAdminEmail,
   OperationType,
   handleFirestoreError,
 } from '../firebase';
@@ -177,7 +177,7 @@ export async function pushPublicConfigToCloud(
   configType: 'website_cms' | 'app_admin' | 'lending_partners',
   payload: WebsiteCmsConfig | AppAdminConfig | { items: LendingPartnerInfo[] }
 ): Promise<void> {
-  if (!auth.currentUser?.emailVerified || auth.currentUser.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+  if (!isAuthorizedAdminEmail(auth.currentUser?.email, auth.currentUser?.emailVerified)) {
     return;
   }
   const path = `config/${configType}`;
@@ -199,8 +199,9 @@ export function isFirebaseIdentityVerified(user: User | null): boolean {
 
 export async function pushVerificationRecordToCloud(record: VerificationRecord): Promise<void> {
   if (!isFirebaseIdentityVerified(auth.currentUser)) return;
-  const isAdmin = Boolean(
-    auth.currentUser?.emailVerified && auth.currentUser.email === BOOTSTRAPPED_ADMIN_EMAIL
+  const isAdmin = isAuthorizedAdminEmail(
+    auth.currentUser?.email,
+    auth.currentUser?.emailVerified
   );
   const keys = Array.from(
     new Set([
@@ -241,9 +242,7 @@ export async function pushVerificationRecordToCloud(record: VerificationRecord):
 /* ==================== ENTITY SYNC WRITES ==================== */
 
 function isCurrentUserAdmin(): boolean {
-  return Boolean(
-    auth.currentUser?.emailVerified && auth.currentUser.email === BOOTSTRAPPED_ADMIN_EMAIL
-  );
+  return isAuthorizedAdminEmail(auth.currentUser?.email, auth.currentUser?.emailVerified);
 }
 
 async function syncApplicationDocumentsSubcollection(
@@ -333,8 +332,15 @@ export async function syncLoanApplicationToCloud(app: LoanApplication): Promise<
       ? (existingSnap.data().documents as DocumentItem[])
       : [];
 
+    const compactDocs = (app.documents || []).slice(0, 40).map((d) => {
+      const copy = { ...d };
+      delete copy.fileDataUrl;
+      delete copy.mimeType;
+      return copy;
+    });
+
     const parentDocuments = isAdmin
-      ? (app.documents || []).slice(0, 40)
+      ? compactDocs
       : existingSnap.exists()
       ? legacyParentDocs
       : [];
@@ -890,10 +896,7 @@ export async function verifyFirebasePhoneOtp(
 
 export async function signInWithGoogleCloud(): Promise<User | null> {
   const result = await signInWithPopup(auth, googleProvider);
-  if (
-    result.user.emailVerified &&
-    result.user.email === BOOTSTRAPPED_ADMIN_EMAIL
-  ) {
+  if (isAuthorizedAdminEmail(result.user.email, result.user.emailVerified)) {
     const adminPath = `admins/${result.user.uid}`;
     try {
       await setDoc(doc(db, 'admins', result.user.uid), {
@@ -954,9 +957,7 @@ export function startCloudSyncEngine(callbacks: SnapshotMergeCallbacks): () => v
   const authUnsub = onAuthStateChanged(auth, async (user) => {
     clearListeners();
 
-    const isAdmin = Boolean(
-      user && user.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL
-    );
+    const isAdmin = Boolean(user && isAuthorizedAdminEmail(user.email, user.emailVerified));
 
     currentAuthState = {
       ready: true,

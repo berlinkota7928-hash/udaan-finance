@@ -35,6 +35,8 @@ export interface DocumentItem {
   category: 'Identity Proof' | 'Income Proof' | 'Banking' | 'Business Proof' | 'Property';
   fileName: string;
   fileSize?: string;
+  fileDataUrl?: string;
+  mimeType?: string;
   uploadedAt: string;
   status: 'Verified' | 'Pending Review' | 'Re-upload Requested' | 'Not Uploaded';
   reviewNote?: string;
@@ -283,6 +285,8 @@ export interface RegisteredClient {
   selfieStatus?: 'Pending Review' | 'Verified' | 'Re-upload Requested';
   bankStatementFileName?: string;
   bankStatementFileSize?: string;
+  bankStatementFileDataUrl?: string;
+  bankStatementMimeType?: string;
   bankStatementBankName?: string;
   bankStatementPeriod?: string;
   bankStatementUploadedAt?: string;
@@ -308,6 +312,10 @@ export interface RegisteredClient {
   repaymentEnabledByAdmin?: boolean;
   // Admin-Controlled CIBIL Option Visibility (Default OFF for all users until Admin enables per client)
   cibilEnabledByAdmin?: boolean;
+  // Admin Productivity CRM: Priority Tag & Quick Follow-up Reminder
+  adminPriorityTag?: 'hot' | 'warm' | 'inclusion';
+  adminFollowUpNote?: string;
+  adminFollowUpAt?: string;
 }
 
 export interface LoanProductConfig {
@@ -449,6 +457,8 @@ export interface CallbackRequest {
   status: CallbackStatus;
   createdAt: string;
   assignedRmCode?: string;
+  adminFollowUpNote?: string;
+  adminFollowUpAt?: string;
 }
 
 export interface RelationshipManager {
@@ -589,6 +599,8 @@ export interface GrievanceTicket {
   resolvedAt?: string;
   createdAt: string;
   updatedAt: string;
+  adminFollowUpNote?: string;
+  adminFollowUpAt?: string;
 }
 
 export interface VerificationRecord {
