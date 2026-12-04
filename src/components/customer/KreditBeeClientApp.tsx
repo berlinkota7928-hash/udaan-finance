@@ -1080,7 +1080,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       setQuickEligError(t('Please enter your current city.', 'कृपया अपना शहर दर्ज करें।'));
       return;
     }
-    const { updatedClient, application } = submitEligibilityToUnderReview({
+    const res = submitEligibilityToUnderReview({
       client,
       panNumber: cleanPan,
       monthlyIncome: quickIncome,
@@ -1092,6 +1092,16 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       loanType: 'Personal Loan',
       preferredPartner: quickPartner,
     });
+    if (!res.ok) {
+      setQuickEligError(
+        t(
+          `Active loan #${res.existingAppId} is currently ${res.existingStatus}. Wait until it is Approved or Rejected before applying again.`,
+          `आपकी पुरानी लोन फाइल #${res.existingAppId} अभी "${res.existingStatus}" में है — जब तक वह Approved या Rejected नहीं होती, नया लोन आवेदन नहीं कर सकते।`
+        )
+      );
+      return;
+    }
+    const { updatedClient, application } = res;
     onClientUpdated(updatedClient);
     syncLive();
     setIsQuickEligOpen(false);

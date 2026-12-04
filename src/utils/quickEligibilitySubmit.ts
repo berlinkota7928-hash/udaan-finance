@@ -8,13 +8,17 @@ import {
 import {
   addApplication,
   addClientNotification,
+  addDuplicateLoanAttempt,
   buildNotificationForApplication,
+  getApplications,
   updateRegisteredClient,
 } from './storage';
 import { emitFinTechWebhookEvent, sendTransactionalEmailApi } from './webhookClient';
 import { buildPremiumBankingEmailHtml, formatFormalEmailText } from './storage';
 import { formatINR } from './formatters';
 import { recordClientSecurityEvent } from './fraudTelemetry';
+import { findActiveLoanConflict } from './duplicateLoanGuard';
+import { DuplicateMatchReason } from '../types/loan';
 
 export interface QuickEligibilitySubmitInput {
   client: RegisteredClient;
@@ -29,10 +33,21 @@ export interface QuickEligibilitySubmitInput {
   preferredPartner?: LendingPartnerName | 'Best Match';
 }
 
-export interface QuickEligibilitySubmitResult {
-  updatedClient: RegisteredClient;
-  application: LoanApplication;
-}
+export type QuickEligibilitySubmitResult =
+  | {
+      ok: true;
+      duplicateBlocked?: false;
+      updatedClient: RegisteredClient;
+      application: LoanApplication;
+    }
+  | {
+      ok: false;
+      duplicateBlocked: true;
+      existingAppId: string;
+      existingStatus: string;
+      matchedBy: DuplicateMatchReason[];
+      error: string;
+    };
 
 export function submitEligibilityToUnderReview(
   input: QuickEligibilitySubmitInput
@@ -59,6 +74,40 @@ export function submitEligibilityToUnderReview(
   const safeCity = isKycLocked ? client.city : city.trim() || client.city;
   const safePartner = isKycLocked ? client.preferredPartner : preferredPartner;
   const safeRequested = Math.max(25000, Number(requestedAmount) || client.preApprovedLimit || 200000);
+
+  const conflict = findActiveLoanConflict({
+    applications: getApplications(),
+    mobile: client.phone,
+    email: client.email,
+    panNumber: cleanPan,
+    fullName: `${client.firstName} ${client.lastName}`.trim(),
+  });
+
+  if (conflict) {
+    addDuplicateLoanAttempt({
+      id: `DUP-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+      attemptedAt: new Date().toISOString(),
+      applicantName: `${client.firstName} ${client.lastName}`.trim(),
+      mobile: client.phone,
+      email: client.email,
+      panNumber: cleanPan,
+      attemptedAmount: safeRequested,
+      attemptedLoanType: loanType,
+      existingAppId: conflict.conflictApp.id,
+      existingStatus: conflict.conflictApp.status,
+      matchedBy: conflict.matchedBy,
+      source: 'Client App · Quick Eligibility',
+      ownerUid: client.ownerUid,
+    });
+    return {
+      ok: false,
+      duplicateBlocked: true,
+      existingAppId: conflict.conflictApp.id,
+      existingStatus: conflict.conflictApp.status,
+      matchedBy: conflict.matchedBy,
+      error: `Your existing loan file #${conflict.conflictApp.id} is still "${conflict.conflictApp.status}". Only 1 active request is allowed until Approved or Rejected.`,
+    };
+  }
 
   const updated = isKycLocked
     ? client
@@ -234,5 +283,5 @@ export function submitEligibilityToUnderReview(
     eventType: 'LOAN_APPLY',
   });
 
-  return { updatedClient: updated, application: newApp };
+  return { ok: true, updatedClient: updated, application: newApp };
 }

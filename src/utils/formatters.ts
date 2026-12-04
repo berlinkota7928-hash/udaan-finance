@@ -30,10 +30,14 @@ export function calculateEMI(principal: number, annualRatePercent: number, tenur
   return Math.round(emi);
 }
 
+export const IST_TIMEZONE = 'Asia/Kolkata';
+
 export function formatDate(isoString: string): string {
   if (!isoString) return '';
   const date = new Date(isoString);
+  if (!Number.isFinite(date.getTime())) return '';
   return new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -46,11 +50,87 @@ export function formatDate(isoString: string): string {
 export function formatDateOnly(isoString: string): string {
   if (!isoString) return '';
   const date = new Date(isoString);
+  if (!Number.isFinite(date.getTime())) return '';
   return new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   }).format(date);
+}
+
+/**
+ * Returns canonical Indian Standard Time (Asia/Kolkata) calendar date key: YYYY-MM-DD
+ */
+export function getIstDateKey(isoOrDate?: string | Date | number): string {
+  const date =
+    isoOrDate === undefined
+      ? new Date()
+      : isoOrDate instanceof Date
+      ? isoOrDate
+      : new Date(isoOrDate);
+  if (!Number.isFinite(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: IST_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value || '';
+  const month = parts.find((p) => p.type === 'month')?.value || '';
+  const day = parts.find((p) => p.type === 'day')?.value || '';
+  return year && month && day ? `${year}-${month}-${day}` : '';
+}
+
+export function getTodayIstKey(): string {
+  return getIstDateKey(new Date());
+}
+
+export function getYesterdayIstKey(): string {
+  return getIstDateKey(Date.now() - 24 * 60 * 60 * 1000);
+}
+
+export function getLastNDaysIstKeys(days: number): string[] {
+  const keys: string[] = [];
+  const count = Math.max(1, Math.min(90, Math.floor(days)));
+  const nowMs = Date.now();
+  for (let i = 0; i < count; i += 1) {
+    const key = getIstDateKey(nowMs - i * 24 * 60 * 60 * 1000);
+    if (key && !keys.includes(key)) {
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+export function formatIstCalendarLabel(dateKey: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey;
+  const todayKey = getTodayIstKey();
+  const yesterdayKey = getYesterdayIstKey();
+  const safeMidday = new Date(`${dateKey}T12:00:00+05:30`);
+  const shortStr = new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(safeMidday);
+  if (dateKey === todayKey) return `Today (Aaj) · ${shortStr}`;
+  if (dateKey === yesterdayKey) return `Yesterday (Kal) · ${shortStr}`;
+  return shortStr;
+}
+
+export function getLiveIstClockLabel(): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: IST_TIMEZONE,
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).format(new Date());
 }
 
 export function getStatusMeta(status: ApplicationStatus): {

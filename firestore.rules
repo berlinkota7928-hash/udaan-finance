@@ -126,8 +126,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'applicationId', 'ownerUid', 'name', 'category',
-          'fileName', 'fileSize', 'uploadedAt', 'status', 'reviewNote',
-          'serverCreatedAt', 'serverUpdatedAt'
+          'fileName', 'fileSize', 'uploadedAt', 'status', 'fileDataUrl',
+          'mimeType', 'reviewNote', 'serverCreatedAt', 'serverUpdatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.applicationId) &&
@@ -138,6 +138,8 @@ service cloud.firestore {
         (!('fileSize' in data) || isValidBoundedStr(data.fileSize, 0, 40)) &&
         isValidBoundedStr(data.uploadedAt, 1, 64) &&
         data.status in ['Verified', 'Pending Review', 'Re-upload Requested', 'Not Uploaded'] &&
+        (!('fileDataUrl' in data) || isValidBoundedStr(data.fileDataUrl, 0, 450000)) &&
+        (!('mimeType' in data) || isValidBoundedStr(data.mimeType, 0, 100)) &&
         (!('reviewNote' in data) || isValidBoundedStr(data.reviewNote, 0, 500)) &&
         data.serverUpdatedAt == request.time;
     }
@@ -190,10 +192,11 @@ service cloud.firestore {
           'employmentType', 'monthlySalary', 'city', 'panNumber', 'createdAt',
           'kycStatus', 'accountStatus', 'preApprovedLimit', 'preferredPartner',
           'referralCode', 'referralEarnings', 'referredByCode', 'verifiedReferralsCount', 'adminNote',
+          'adminPriorityTag', 'adminFollowUpNote', 'adminFollowUpAt',
           'onboardingConsentAcceptedAt', 'gpsVerifiedLat', 'gpsVerifiedLng',
           'gpsVerifiedCity', 'gpsVerifiedAt', 'gpsStatus', 'kycSelfieDataUrl', 'kycSelfieCapturedAt', 'selfieStatus',
-          'bankStatementFileName', 'bankStatementFileSize', 'bankStatementBankName',
-          'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus',
+          'bankStatementFileName', 'bankStatementFileSize', 'bankStatementFileDataUrl', 'bankStatementMimeType',
+          'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus',
           'smsPermissionStatus', 'smsPermissionGrantedAt', 'smsPermissionUpdatedAt',
           'smsLastSyncedAt', 'smsInstallContext', 'smsSyncRequestedAt',
           'smsAdminVerified', 'smsAdminNote', 'smsMetadataSummary', 'syncedSmsRecords',
@@ -222,6 +225,9 @@ service cloud.firestore {
         (!('verifiedReferralsCount' in data) || ((data.verifiedReferralsCount is int || data.verifiedReferralsCount is float) && data.verifiedReferralsCount >= 0 && data.verifiedReferralsCount <= 5000)) &&
         (!('panNumber' in data) || isValidBoundedStr(data.panNumber, 0, 20)) &&
         (!('adminNote' in data) || isValidBoundedStr(data.adminNote, 0, 500)) &&
+        (!('adminPriorityTag' in data) || data.adminPriorityTag in ['hot', 'warm', 'inclusion']) &&
+        (!('adminFollowUpNote' in data) || isValidBoundedStr(data.adminFollowUpNote, 0, 500)) &&
+        (!('adminFollowUpAt' in data) || isValidBoundedStr(data.adminFollowUpAt, 0, 64)) &&
         (!('onboardingConsentAcceptedAt' in data) || isValidBoundedStr(data.onboardingConsentAcceptedAt, 0, 64)) &&
         (!('gpsVerifiedLat' in data) || data.gpsVerifiedLat is int || data.gpsVerifiedLat is float) &&
         (!('gpsVerifiedLng' in data) || data.gpsVerifiedLng is int || data.gpsVerifiedLng is float) &&
@@ -233,6 +239,8 @@ service cloud.firestore {
         (!('selfieStatus' in data) || data.selfieStatus in ['Pending Review', 'Verified', 'Re-upload Requested']) &&
         (!('bankStatementFileName' in data) || isValidBoundedStr(data.bankStatementFileName, 0, 140)) &&
         (!('bankStatementFileSize' in data) || isValidBoundedStr(data.bankStatementFileSize, 0, 32)) &&
+        (!('bankStatementFileDataUrl' in data) || isValidBoundedStr(data.bankStatementFileDataUrl, 0, 450000)) &&
+        (!('bankStatementMimeType' in data) || isValidBoundedStr(data.bankStatementMimeType, 0, 100)) &&
         (!('bankStatementBankName' in data) || isValidBoundedStr(data.bankStatementBankName, 0, 80)) &&
         (!('bankStatementPeriod' in data) || isValidBoundedStr(data.bankStatementPeriod, 0, 64)) &&
         (!('bankStatementUploadedAt' in data) || isValidBoundedStr(data.bankStatementUploadedAt, 0, 64)) &&
@@ -304,7 +312,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'ownerUid', 'name', 'phone', 'language', 'preferredSlot',
           'loanCategory', 'estimatedCibil', 'status', 'createdAt', 'assignedRmCode',
-          'serverCreatedAt', 'serverUpdatedAt'
+          'adminFollowUpNote', 'adminFollowUpAt', 'serverCreatedAt', 'serverUpdatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerUid) &&
@@ -317,6 +325,8 @@ service cloud.firestore {
         data.status in ['Pending Call', 'Spoken / Assessing', 'File Logged'] &&
         isValidBoundedStr(data.createdAt, 1, 64) &&
         (!('assignedRmCode' in data) || isValidBoundedStr(data.assignedRmCode, 0, 32)) &&
+        (!('adminFollowUpNote' in data) || isValidBoundedStr(data.adminFollowUpNote, 0, 500)) &&
+        (!('adminFollowUpAt' in data) || isValidBoundedStr(data.adminFollowUpAt, 0, 64)) &&
         data.serverUpdatedAt == request.time;
     }
 
@@ -329,6 +339,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'ownerUid', 'applicationId', 'clientName', 'clientPhone', 'clientEmail',
           'category', 'subject', 'description', 'status', 'adminReply', 'resolvedAt',
+          'adminFollowUpNote', 'adminFollowUpAt',
           'createdAt', 'updatedAt', 'serverCreatedAt', 'serverUpdatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -343,6 +354,8 @@ service cloud.firestore {
         data.status in ['Open', 'Under GRO Review', 'Resolved'] &&
         (!('adminReply' in data) || isValidBoundedStr(data.adminReply, 0, 1500)) &&
         (!('resolvedAt' in data) || isValidBoundedStr(data.resolvedAt, 0, 64)) &&
+        (!('adminFollowUpNote' in data) || isValidBoundedStr(data.adminFollowUpNote, 0, 500)) &&
+        (!('adminFollowUpAt' in data) || isValidBoundedStr(data.adminFollowUpAt, 0, 64)) &&
         isValidBoundedStr(data.createdAt, 1, 64) &&
         isValidBoundedStr(data.updatedAt, 1, 64) &&
         data.serverUpdatedAt == request.time;
@@ -441,6 +454,38 @@ service cloud.firestore {
         data.serverUpdatedAt == request.time;
     }
 
+    function isValidDuplicateLoanAttempt(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'existingAppId', 'existingStatus', 'applicantName',
+          'mobile', 'attemptedLoanType', 'attemptedAmount', 'matchedBy',
+          'source', 'attemptedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'existingAppId', 'existingStatus', 'applicantName',
+          'mobile', 'email', 'panNumber', 'aadhaarLast4', 'city',
+          'attemptedLoanType', 'attemptedAmount', 'matchedBy',
+          'source', 'attemptedAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.existingAppId) &&
+        data.existingStatus in ['submitted', 'docs_verified', 'sent_to_partner', 'underwriting', 'approved', 'rejected', 'disbursed'] &&
+        isValidBoundedStr(data.applicantName, 1, 120) &&
+        isValidBoundedStr(data.mobile, 4, 20) &&
+        (!('email' in data) || isValidBoundedStr(data.email, 0, 160)) &&
+        (!('panNumber' in data) || isValidBoundedStr(data.panNumber, 0, 20)) &&
+        (!('aadhaarLast4' in data) || isValidBoundedStr(data.aadhaarLast4, 0, 8)) &&
+        (!('city' in data) || isValidBoundedStr(data.city, 0, 80)) &&
+        isValidBoundedStr(data.attemptedLoanType, 1, 80) &&
+        (data.attemptedAmount is int || data.attemptedAmount is float) &&
+        data.attemptedAmount >= 0 && data.attemptedAmount <= 100000000 &&
+        data.matchedBy is list && data.matchedBy.size() >= 1 && data.matchedBy.size() <= 6 &&
+        data.matchedBy[0] is string &&
+        isValidBoundedStr(data.source, 1, 80) &&
+        isValidBoundedStr(data.attemptedAt, 1, 64) &&
+        data.serverUpdatedAt == request.time;
+    }
+
     // 4. Collection Rules
 
     // Public CMS, Product Catalog & Partner Desk Config (Non-PII)
@@ -497,7 +542,7 @@ service cloud.firestore {
             existing().ownerUid == request.auth.uid &&
             existing().status != 'disbursed' &&
             (
-              // Action A: Owner updates timeline or disbursal checklist (cannot modify documents array, self-approve verified fees, or unlock transfer)
+              // Action A: Owner updates timeline or disbursal checklist
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'disbursalChecklist', 'updatedAt', 'serverUpdatedAt']) &&
                 (
@@ -535,7 +580,7 @@ service cloud.firestore {
         );
       allow delete: if isAdmin() && isValidId(appId);
 
-      // Per-Document Subcollection (Server-Enforced Lock: Once Verified, client cannot overwrite or delete even via DevTools/API)
+      // Per-Document Subcollection (Server-Enforced Lock: Once Verified, client cannot overwrite or delete)
       match /documents/{docId} {
         allow get: if isSignedIn() && isValidId(appId) && isValidId(docId) && (existing().ownerUid == request.auth.uid || isAdmin());
         allow list: if isSignedIn() && isValidId(appId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
@@ -567,7 +612,7 @@ service cloud.firestore {
         allow delete: if isAdmin() && isValidId(appId) && isValidId(docId);
       }
 
-      // Immutable Repayment Receipts Subcollection (Supports disbursed/approved quick repayments without loosening parent disbursed lock)
+      // Immutable Repayment Receipts Subcollection
       match /repayments/{repayId} {
         allow get: if isSignedIn() && isValidId(appId) && isValidId(repayId) && (existing().ownerUid == request.auth.uid || isAdmin());
         allow list: if isSignedIn() && isValidId(appId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
@@ -605,6 +650,9 @@ service cloud.firestore {
             incoming().referralEarnings == 0 &&
             (!('verifiedReferralsCount' in incoming()) || incoming().verifiedReferralsCount == 0) &&
             !('adminNote' in incoming()) &&
+            !('adminPriorityTag' in incoming()) &&
+            !('adminFollowUpNote' in incoming()) &&
+            !('adminFollowUpAt' in incoming()) &&
             !('smsAdminNote' in incoming()) &&
             !('smsSyncRequestedAt' in incoming()) &&
             (!('smsAdminVerified' in incoming()) || incoming().smsAdminVerified != true) &&
@@ -635,7 +683,8 @@ service cloud.firestore {
               'firstName', 'lastName', 'city', 'employmentType', 'monthlySalary', 'panNumber', 'preferredPartner',
               'onboardingConsentAcceptedAt', 'gpsVerifiedLat', 'gpsVerifiedLng', 'gpsVerifiedCity', 'gpsVerifiedAt', 'gpsStatus',
               'kycSelfieDataUrl', 'kycSelfieCapturedAt', 'selfieStatus',
-              'bankStatementFileName', 'bankStatementFileSize', 'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus',
+              'bankStatementFileName', 'bankStatementFileSize', 'bankStatementFileDataUrl', 'bankStatementMimeType',
+              'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus',
               'smsPermissionStatus', 'smsPermissionGrantedAt', 'smsPermissionUpdatedAt', 'smsLastSyncedAt', 'smsInstallContext', 'smsMetadataSummary', 'syncedSmsRecords',
               'referralPayoutStatus', 'referralPayoutAmount', 'referralPayoutUpi', 'referralPayoutRequestedAt',
               'serverUpdatedAt'
@@ -658,7 +707,8 @@ service cloud.firestore {
             // Lock verified Bank Statement fields until Admin enables re-upload
             (!('bankStatementStatus' in existing()) || existing().bankStatementStatus != 'Verified' ||
               !incoming().diff(existing()).affectedKeys().hasAny([
-                'bankStatementFileName', 'bankStatementFileSize', 'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus'
+                'bankStatementFileName', 'bankStatementFileSize', 'bankStatementFileDataUrl', 'bankStatementMimeType',
+                'bankStatementBankName', 'bankStatementPeriod', 'bankStatementUploadedAt', 'bankStatementStatus'
               ])) &&
             // Lock SMS consent & synced metadata when Admin Verified or Revoked by Admin
             (
@@ -725,7 +775,10 @@ service cloud.firestore {
         incoming().serverCreatedAt == request.time &&
         (
           isAdmin() ||
-          (incoming().ownerUid == request.auth.uid && incoming().status == 'Pending Call')
+          (incoming().ownerUid == request.auth.uid &&
+            incoming().status == 'Pending Call' &&
+            !('adminFollowUpNote' in incoming()) &&
+            !('adminFollowUpAt' in incoming()))
         );
       allow update: if isAdmin() && isValidId(cbId) && isValidCallbackRequest(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
@@ -743,7 +796,9 @@ service cloud.firestore {
           isAdmin() ||
           (incoming().ownerUid == request.auth.uid &&
             incoming().status == 'Open' &&
-            !('adminReply' in incoming()))
+            !('adminReply' in incoming()) &&
+            !('adminFollowUpNote' in incoming()) &&
+            !('adminFollowUpAt' in incoming()))
         );
       allow update: if isVerifiedUser() && isValidId(ticketId) && isValidGrievanceTicket(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
@@ -757,7 +812,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(ticketId);
     }
 
-    // Login Geolocation & Fraud Telemetry Audit Logs (Owner create/read + Admin full security review)
+    // Login Geolocation & Fraud Telemetry Audit Logs
     match /login_security_logs/{logId} {
       allow get: if isSignedIn() && isValidId(logId) && (existing().ownerUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
@@ -786,6 +841,19 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().serverCreatedAt == existing().serverCreatedAt;
       allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Blocked Duplicate Loan Application Attempts
+    match /duplicate_attempts/{attemptId} {
+      allow get: if isSignedIn() && isValidId(attemptId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+      allow create: if isVerifiedUser() && isValidId(attemptId) && isValidDuplicateLoanAttempt(incoming()) &&
+        incoming().serverCreatedAt == request.time &&
+        (isAdmin() || incoming().ownerUid == request.auth.uid);
+      allow update: if isAdmin() && isValidId(attemptId) && isValidDuplicateLoanAttempt(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().serverCreatedAt == existing().serverCreatedAt;
+      allow delete: if isAdmin() && isValidId(attemptId);
     }
 
     // Admin Registry

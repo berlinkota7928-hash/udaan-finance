@@ -26,7 +26,7 @@ import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
 import { computeCreditTrustScore, CreditTrustAssessment } from '../../utils/riskScore';
 import { sendTransactionalEmailApi } from '../../utils/webhookClient';
 import { normalizeIndianWhatsAppNumber } from '../../utils/whatsappHelper';
-import { formatINR, formatINRShort, formatDate, formatDateOnly, getStatusMeta } from '../../utils/formatters';
+import { formatINR, formatINRShort, formatDate, formatDateOnly, getIstDateKey, getStatusMeta, getTodayIstKey } from '../../utils/formatters';
 import {
   Search,
   Check,
@@ -375,7 +375,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
       const clientCallbacks = callbacks.filter((cb) => normalizePhone10(cb.phone) === cPhone);
       const latestLog = clientLogs[0];
       const latestApp = clientApps[0];
-      const isNew24h = now - new Date(client.createdAt).getTime() <= 24 * 60 * 60 * 1000;
+      const isNew24h = getIstDateKey(client.createdAt) === getTodayIstKey();
 
       const highestRiskScore = clientLogs.reduce((max, l) => Math.max(max, l.riskScore || 0), 0);
       const hasFlaggedAnomaly = clientLogs.some(
@@ -1057,7 +1057,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: `All Users (${clientIntelList.length})` },
-            { id: 'new_24h', label: `New 24h (${counts.new24h})` },
+            { id: 'new_24h', label: `New Today (Aaj · ${counts.new24h})` },
             { id: 'verification_pending', label: `GPS/Selfie/Bank Review (${counts.verificationPending})` },
             { id: 'referral_claims', label: `Referral Claims (${counts.referralClaims})` },
             { id: 'action_needed', label: `Action Needed (${counts.actionNeeded})` },

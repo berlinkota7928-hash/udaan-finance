@@ -55,6 +55,7 @@ import {
   mergeCloudNotifications,
   mergeCloudSecurityLogs,
   mergeCloudCollectionLogs,
+  mergeCloudDuplicateAttempts,
   seedAllLocalToCloudAsAdmin,
   syncWithServerPortalState,
 } from './utils/storage';
@@ -64,6 +65,7 @@ import {
   checkAdminSessionApi,
   clearAdminSessionToken,
   getAdminSessionToken,
+  subscribePortalRealtimeStream,
   verifyAdminGoogleApi,
 } from './utils/webhookClient';
 import { PushDispatchLogEntry } from './utils/pushNotificationService';
@@ -134,6 +136,7 @@ export default function App() {
       onGrievances: mergeCloudGrievances,
       onSecurityLogs: mergeCloudSecurityLogs,
       onCollectionLogs: mergeCloudCollectionLogs,
+      onDuplicateAttempts: mergeCloudDuplicateAttempts,
       seedCloudAsAdmin: seedAllLocalToCloudAsAdmin,
     });
     return () => stopCloud();
@@ -224,8 +227,9 @@ export default function App() {
     };
   }, []);
 
-  // Cross-device Express server sync (Admin <-> Mobile OTP Clients & Public QR/CMS Config)
+  // Real-time sub-second Express SSE + polling sync (Admin <-> Mobile OTP Clients & Public QR/CMS Config)
   useEffect(() => {
+    let sseDebounceTimer: number | null = null;
     const runSync = () => {
       void syncWithServerPortalState({
         isAdmin: isAdminAuthenticated && currentView === 'admin',
@@ -239,10 +243,23 @@ export default function App() {
       }
     };
     runSync();
-    const timer = window.setInterval(runSync, 15000);
+    const stopStream = subscribePortalRealtimeStream(() => {
+      if (sseDebounceTimer !== null) {
+        window.clearTimeout(sseDebounceTimer);
+      }
+      sseDebounceTimer = window.setTimeout(() => {
+        sseDebounceTimer = null;
+        runSync();
+      }, 120);
+    });
+    const timer = window.setInterval(runSync, 20000);
     window.addEventListener('focus', runSync);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      stopStream();
+      if (sseDebounceTimer !== null) {
+        window.clearTimeout(sseDebounceTimer);
+      }
       window.clearInterval(timer);
       window.removeEventListener('focus', runSync);
       document.removeEventListener('visibilitychange', onVisibilityChange);

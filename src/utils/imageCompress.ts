@@ -89,19 +89,25 @@ export async function prepareDocumentPreviewDataUrl(
   if (isImage) {
     try {
       const compressed = await compressImageFileToDataUrl(file, {
-        maxDimension: options?.maxDimension ?? 1200,
-        quality: options?.quality ?? 0.78,
+        maxDimension: options?.maxDimension ?? 1080,
+        quality: options?.quality ?? 0.72,
       });
-      if (compressed.dataUrl.length <= 720_000) {
+      if (compressed.dataUrl.length <= 410_000) {
         return { fileDataUrl: compressed.dataUrl, mimeType: 'image/jpeg' };
       }
-      // Retry at smaller dimension if extremely dense scan
-      const smaller = await compressImageFileToDataUrl(file, {
-        maxDimension: 900,
-        quality: 0.68,
+      const medium = await compressImageFileToDataUrl(file, {
+        maxDimension: 840,
+        quality: 0.62,
+      });
+      if (medium.dataUrl.length <= 410_000) {
+        return { fileDataUrl: medium.dataUrl, mimeType: 'image/jpeg' };
+      }
+      const compact = await compressImageFileToDataUrl(file, {
+        maxDimension: 660,
+        quality: 0.54,
       });
       return {
-        fileDataUrl: smaller.dataUrl.length <= 720_000 ? smaller.dataUrl : undefined,
+        fileDataUrl: compact.dataUrl.length <= 430_000 ? compact.dataUrl : undefined,
         mimeType: 'image/jpeg',
       };
     } catch {

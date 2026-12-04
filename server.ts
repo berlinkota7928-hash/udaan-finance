@@ -287,6 +287,7 @@ interface PortalStoreData {
   callbacks: Record<string, unknown>[];
   grievances: Record<string, unknown>[];
   securityLogs: Record<string, unknown>[];
+  duplicateAttempts: Record<string, unknown>[];
   updatedAt: string;
 }
 
@@ -306,6 +307,7 @@ function loadPortalStore(): PortalStoreData {
         callbacks: Array.isArray(parsed.callbacks) ? parsed.callbacks : [],
         grievances: Array.isArray(parsed.grievances) ? parsed.grievances : [],
         securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : [],
+        duplicateAttempts: Array.isArray(parsed.duplicateAttempts) ? parsed.duplicateAttempts : [],
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       };
     } catch (err) {
@@ -322,15 +324,79 @@ function loadPortalStore(): PortalStoreData {
     callbacks: [],
     grievances: [],
     securityLogs: [],
+    duplicateAttempts: [],
     updatedAt: new Date().toISOString(),
   };
 }
 
 const portalStore: PortalStoreData = loadPortalStore();
+const portalSseClients = new Set<express.Response>();
 
-function savePortalStore(): void {
+function broadcastPortalUpdate(reason = 'portal_update'): void {
+  if (portalSseClients.size === 0) return;
+  const payload = JSON.stringify({
+    reason,
+    updatedAt: portalStore.updatedAt,
+  });
+  for (const clientRes of portalSseClients) {
+    try {
+      clientRes.write(`event: portal_update\ndata: ${payload}\n\n`);
+    } catch {
+      portalSseClients.delete(clientRes);
+    }
+  }
+}
+
+function savePortalStore(reason = 'portal_update'): void {
   portalStore.updatedAt = new Date().toISOString();
   writeJsonAtomic(PORTAL_STORE_FILE, portalStore);
+  broadcastPortalUpdate(reason);
+}
+
+const DECIDED_STATUSES_SERVER = new Set(['approved', 'rejected', 'disbursed']);
+
+function findServerActiveLoanConflict(incomingApp: Record<string, unknown>): {
+  existingApp: Record<string, unknown>;
+  matchedBy: string[];
+} | null {
+  const incomingId = String(incomingApp.id || '').trim().toLowerCase();
+  const inCust = (incomingApp.customer as Record<string, unknown> | undefined) || {};
+  const inMobile = String(inCust.mobile || '').replace(/\D/g, '').slice(-10);
+  const inEmail = String(inCust.email || '').trim().toLowerCase();
+  const rawPan = String(inCust.panNumber || '').trim().toUpperCase();
+  const inPan = rawPan && rawPan !== 'ABCDE1234F' && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(rawPan) ? rawPan : '';
+  const inName = String(inCust.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const rawAadhaar = String(inCust.aadhaarLast4 || '').replace(/\D/g, '').slice(-4);
+  const inAadhaar = rawAadhaar.length === 4 && rawAadhaar !== '1234' && rawAadhaar !== '4829' ? rawAadhaar : '';
+
+  for (const app of portalStore.applications) {
+    const aid = String(app.id || '').trim().toLowerCase();
+    if (incomingId && aid === incomingId) continue;
+    const status = String(app.status || 'submitted');
+    if (DECIDED_STATUSES_SERVER.has(status)) continue;
+
+    const cust = (app.customer as Record<string, unknown> | undefined) || {};
+    const apMobile = String(cust.mobile || '').replace(/\D/g, '').slice(-10);
+    const apEmail = String(cust.email || '').trim().toLowerCase();
+    const apRawPan = String(cust.panNumber || '').trim().toUpperCase();
+    const apPan = apRawPan && apRawPan !== 'ABCDE1234F' && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(apRawPan) ? apRawPan : '';
+    const apName = String(cust.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const apRawAadhaar = String(cust.aadhaarLast4 || '').replace(/\D/g, '').slice(-4);
+    const apAadhaar = apRawAadhaar.length === 4 && apRawAadhaar !== '1234' && apRawAadhaar !== '4829' ? apRawAadhaar : '';
+
+    const matchedBy: string[] = [];
+    if (inMobile.length === 10 && apMobile === inMobile) matchedBy.push('Mobile');
+    if (inEmail && apEmail && inEmail.includes('@') && apEmail === inEmail) matchedBy.push('Email');
+    if (inPan && apPan && apPan === inPan) matchedBy.push('PAN');
+    if (inName && apName && inName === apName && inAadhaar && apAadhaar && inAadhaar === apAadhaar) {
+      matchedBy.push('Same Details');
+    }
+
+    if (matchedBy.length > 0) {
+      return { existingApp: app, matchedBy };
+    }
+  }
+  return null;
 }
 
 function upsertById(
@@ -386,10 +452,15 @@ function sanitizeClientDocumentsList(
         d.fileDataUrl.length <= 750_000
           ? d.fileDataUrl
           : prev?.fileDataUrl;
+      const safeMime =
+        typeof d.mimeType === 'string' && d.mimeType.trim()
+          ? d.mimeType.trim().slice(0, 100)
+          : prev?.mimeType;
       return {
         ...d,
         status: safeStatus,
         ...(safeDataUrl ? { fileDataUrl: safeDataUrl } : {}),
+        ...(safeMime ? { mimeType: safeMime } : {}),
         ...(prev?.reviewNote ? { reviewNote: prev.reviewNote } : {}),
       };
     });
@@ -2582,8 +2653,42 @@ async function startServer(): Promise<void> {
     res.status(404).json({ ok: false, error: 'Record not found in server ledger' });
   });
 
+  app.get('/api/portal/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    portalSseClients.add(res);
+    res.write(
+      `event: connected\ndata: ${JSON.stringify({ updatedAt: portalStore.updatedAt })}\n\n`
+    );
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': heartbeat\n\n');
+      } catch {
+        clearInterval(heartbeat);
+        portalSseClients.delete(res);
+      }
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      portalSseClients.delete(res);
+    });
+  });
+
   app.post('/api/portal/client-sync', async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
+    if (body.duplicateAttempt && typeof body.duplicateAttempt === 'object') {
+      upsertById(
+        portalStore.duplicateAttempts,
+        body.duplicateAttempt as Record<string, unknown>,
+        400
+      );
+    }
     if (body.client && typeof body.client === 'object') {
       const incomingClient = body.client as Record<string, unknown>;
       const incomingEmail = String(incomingClient.email || '').trim().toLowerCase();
@@ -2612,6 +2717,40 @@ async function startServer(): Promise<void> {
       const existing = portalStore.applications.find(
         (a) => String(a.id || '').toLowerCase() === appId.toLowerCase()
       );
+      if (!existing) {
+        const conflict = findServerActiveLoanConflict(incomingApp);
+        if (conflict) {
+          const inCust = (incomingApp.customer as Record<string, unknown> | undefined) || {};
+          const inReq = (incomingApp.loanRequest as Record<string, unknown> | undefined) || {};
+          const attemptRec = {
+            id: `DUP-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+            existingAppId: String(conflict.existingApp.id || ''),
+            existingStatus: String(conflict.existingApp.status || 'submitted'),
+            applicantName: String(inCust.fullName || 'Applicant'),
+            mobile: String(inCust.mobile || ''),
+            email: String(inCust.email || ''),
+            panNumber: String(inCust.panNumber || ''),
+            aadhaarLast4: String(inCust.aadhaarLast4 || ''),
+            city: String(inCust.city || ''),
+            attemptedLoanType: String(inReq.loanType || 'Personal Loan'),
+            attemptedAmount: Number(inReq.requestedAmount) || 0,
+            matchedBy: conflict.matchedBy,
+            source: String(inReq.entrySource || 'Server Guard'),
+            attemptedAt: new Date().toISOString(),
+          };
+          upsertById(portalStore.duplicateAttempts, attemptRec, 400);
+          savePortalStore('duplicate_blocked');
+          res.status(409).json({
+            ok: false,
+            duplicateBlocked: true,
+            existingAppId: attemptRec.existingAppId,
+            existingStatus: attemptRec.existingStatus,
+            matchedBy: attemptRec.matchedBy,
+            error: `Active loan request ${attemptRec.existingAppId} is already in progress. A new application can only be submitted after it is Approved or Rejected.`,
+          });
+          return;
+        }
+      }
       const sanitized = sanitizeClientApplicationUpdate(existing, incomingApp);
       upsertById(portalStore.applications, sanitized, 500);
     }
@@ -2939,7 +3078,16 @@ async function startServer(): Promise<void> {
         );
       }
     }
-    savePortalStore();
+    if (Array.isArray(body.duplicateAttempts)) {
+      if (replaceMode) {
+        portalStore.duplicateAttempts = body.duplicateAttempts as Record<string, unknown>[];
+      } else {
+        (body.duplicateAttempts as Record<string, unknown>[]).forEach((d) =>
+          upsertById(portalStore.duplicateAttempts, d, 400)
+        );
+      }
+    }
+    savePortalStore('admin_sync');
     res.json({ ok: true, updatedAt: portalStore.updatedAt });
   });
 

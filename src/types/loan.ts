@@ -681,3 +681,24 @@ export interface CollectionFollowUpLog {
   referenceContact?: string;
   createdAt: string;
 }
+
+export type DuplicateMatchReason = 'Mobile' | 'Email' | 'PAN' | 'Same Details';
+
+export interface DuplicateLoanAttempt {
+  id: string;
+  ownerUid?: string;
+  existingAppId: string;
+  existingStatus: ApplicationStatus;
+  applicantName: string;
+  mobile: string;
+  email?: string;
+  panNumber?: string;
+  aadhaarLast4?: string;
+  city?: string;
+  attemptedLoanType: string;
+  attemptedAmount: number;
+  matchedBy: DuplicateMatchReason[];
+  source: string;
+  attemptedAt: string;
+}
+

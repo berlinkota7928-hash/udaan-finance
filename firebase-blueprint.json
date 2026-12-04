@@ -61,6 +61,8 @@
         "fileSize": { "type": "string", "maxLength": 40 },
         "uploadedAt": { "type": "string", "maxLength": 64 },
         "status": { "type": "string", "enum": ["Verified", "Pending Review", "Re-upload Requested", "Not Uploaded"] },
+        "fileDataUrl": { "type": "string", "maxLength": 450000 },
+        "mimeType": { "type": "string", "maxLength": 100 },
         "reviewNote": { "type": "string", "maxLength": 500 }
       },
       "required": ["id", "applicationId", "ownerUid", "name", "category", "fileName", "uploadedAt", "status"]
@@ -113,10 +115,15 @@
         "selfieStatus": { "type": "string", "enum": ["Pending Review", "Verified", "Re-upload Requested"] },
         "bankStatementFileName": { "type": "string", "maxLength": 140 },
         "bankStatementFileSize": { "type": "string", "maxLength": 32 },
+        "bankStatementFileDataUrl": { "type": "string", "maxLength": 450000 },
+        "bankStatementMimeType": { "type": "string", "maxLength": 100 },
         "bankStatementBankName": { "type": "string", "maxLength": 80 },
         "bankStatementPeriod": { "type": "string", "maxLength": 64 },
         "bankStatementUploadedAt": { "type": "string", "maxLength": 64 },
         "bankStatementStatus": { "type": "string", "enum": ["Not Uploaded", "Pending Review", "Verified", "Re-upload Requested"] },
+        "adminPriorityTag": { "type": "string", "enum": ["hot", "warm", "inclusion"] },
+        "adminFollowUpNote": { "type": "string", "maxLength": 500 },
+        "adminFollowUpAt": { "type": "string", "maxLength": 64 },
         "smsPermissionStatus": { "type": "string", "enum": ["Not Asked", "Approved", "Declined", "Revoked by Admin"] },
         "smsPermissionGrantedAt": { "type": "string", "maxLength": 64 },
         "smsPermissionUpdatedAt": { "type": "string", "maxLength": 64 },
@@ -166,6 +173,8 @@
         "name": { "type": "string", "maxLength": 100 },
         "phone": { "type": "string", "maxLength": 20 },
         "status": { "type": "string", "enum": ["Pending Call", "Spoken / Assessing", "File Logged"] },
+        "adminFollowUpNote": { "type": "string", "maxLength": 500 },
+        "adminFollowUpAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "phone", "status", "createdAt"]
@@ -183,6 +192,8 @@
         "description": { "type": "string", "maxLength": 1500 },
         "status": { "type": "string", "enum": ["Open", "Under GRO Review", "Resolved"] },
         "adminReply": { "type": "string", "maxLength": 1500 },
+        "adminFollowUpNote": { "type": "string", "maxLength": 500 },
+        "adminFollowUpAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -247,6 +258,29 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "applicationId", "borrowerName", "phone", "outcome", "remark", "agentName", "createdAt"]
+    },
+    "DuplicateLoanAttemptDoc": {
+      "title": "DuplicateLoanAttemptDoc",
+      "description": "Blocked duplicate loan application attempt logged when borrower already has an active pending application",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "existingAppId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "existingStatus": { "type": "string", "enum": ["submitted", "docs_verified", "sent_to_partner", "underwriting", "approved", "rejected", "disbursed"] },
+        "applicantName": { "type": "string", "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "panNumber": { "type": "string", "maxLength": 20 },
+        "aadhaarLast4": { "type": "string", "maxLength": 8 },
+        "city": { "type": "string", "maxLength": 80 },
+        "attemptedLoanType": { "type": "string", "maxLength": 80 },
+        "attemptedAmount": { "type": "number" },
+        "matchedBy": { "type": "array", "maxItems": 6 },
+        "source": { "type": "string", "maxLength": 80 },
+        "attemptedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "existingAppId", "existingStatus", "applicantName", "mobile", "attemptedLoanType", "attemptedAmount", "matchedBy", "source", "attemptedAt"]
     }
   },
   "firestore": {
@@ -293,6 +327,10 @@
     "/collection_logs/{logId}": {
       "schema": { "$ref": "#/entities/CollectionFollowUpDoc" },
       "description": "Admin telecaller collection follow-up logs and PTP tracking"
+    },
+    "/duplicate_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/DuplicateLoanAttemptDoc" },
+      "description": "Audit log of blocked duplicate loan application attempts for active borrowers"
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },

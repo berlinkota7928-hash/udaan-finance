@@ -32,6 +32,7 @@ import {
   ClientNotification,
   CollectionFollowUpLog,
   DocumentItem,
+  DuplicateLoanAttempt,
   GrievanceTicket,
   LendingPartnerInfo,
   LoanApplication,
@@ -282,6 +283,26 @@ async function syncApplicationDocumentsSubcollection(
           ? clampStr(subSnap.data().reviewNote as string, 500)
           : undefined;
 
+      const existingDataUrl =
+        subSnap.exists() && typeof subSnap.data().fileDataUrl === 'string'
+          ? (subSnap.data().fileDataUrl as string)
+          : undefined;
+      const incomingDataUrl =
+        typeof docItem.fileDataUrl === 'string' &&
+        docItem.fileDataUrl.startsWith('data:') &&
+        docItem.fileDataUrl.length <= 445_000
+          ? docItem.fileDataUrl
+          : undefined;
+      const resolvedDataUrl =
+        incomingDataUrl ||
+        (existingDataUrl && existingDataUrl.length <= 445_000 ? existingDataUrl : undefined);
+
+      const resolvedMimeType = docItem.mimeType
+        ? clampStr(docItem.mimeType, 100)
+        : subSnap.exists() && typeof subSnap.data().mimeType === 'string'
+        ? clampStr(subSnap.data().mimeType as string, 100)
+        : undefined;
+
       const subPayload = stripUndefinedDeep({
         id: subDocId,
         applicationId: appId,
@@ -292,6 +313,8 @@ async function syncApplicationDocumentsSubcollection(
         fileSize: docItem.fileSize ? clampStr(docItem.fileSize, 40) : undefined,
         uploadedAt: clampStr(docItem.uploadedAt || new Date().toISOString(), 64),
         status: safeStatus,
+        ...(resolvedDataUrl ? { fileDataUrl: resolvedDataUrl } : {}),
+        ...(resolvedMimeType ? { mimeType: resolvedMimeType } : {}),
         reviewNote: isAdmin
           ? docItem.reviewNote
             ? clampStr(docItem.reviewNote, 500)
@@ -346,12 +369,18 @@ export async function syncLoanApplicationToCloud(app: LoanApplication): Promise<
       : [];
 
     const payload = stripUndefinedDeep({
-      ...app,
       id: docId,
       ownerUid: resolvedOwnerUid,
+      status: app.status,
       assignedPartner: clampStr(app.assignedPartner, 80),
       partnerRefNumber: app.partnerRefNumber ? clampStr(app.partnerRefNumber, 80) : undefined,
       partnerDeskNotes: app.partnerDeskNotes ? clampStr(app.partnerDeskNotes, 1000) : undefined,
+      customer: app.customer,
+      financials: app.financials,
+      loanRequest: app.loanRequest,
+      sanctionDetails: app.sanctionDetails,
+      rejectionDetails: app.rejectionDetails,
+      disbursalChecklist: app.disbursalChecklist,
       documents: parentDocuments,
       timeline: (app.timeline || []).slice(0, 100),
       internalNotes: (app.internalNotes || []).slice(0, 50),
@@ -488,17 +517,27 @@ export function subscribeApplicationRepaymentsFromCloud(
 export async function syncRegisteredClientToCloud(client: RegisteredClient): Promise<void> {
   if (!isFirebaseIdentityVerified(auth.currentUser)) return;
   const currentUid = auth.currentUser!.uid;
+  const isAdmin = isCurrentUserAdmin();
   const docId = sanitizeId(client.id);
   const path = `registered_clients/${docId}`;
   try {
     const ref = doc(db, 'registered_clients', docId);
     const existingSnap = await getDoc(ref);
-    const resolvedOwnerUid = existingSnap.exists()
-      ? (existingSnap.data().ownerUid as string)
+    const existingData = existingSnap.exists() ? existingSnap.data() : undefined;
+    const resolvedOwnerUid = existingData
+      ? (existingData.ownerUid as string)
       : client.ownerUid || currentUid;
 
+    const safeBankFileDataUrl =
+      typeof client.bankStatementFileDataUrl === 'string' &&
+      client.bankStatementFileDataUrl.startsWith('data:') &&
+      client.bankStatementFileDataUrl.length <= 445_000
+        ? client.bankStatementFileDataUrl
+        : existingData && typeof existingData.bankStatementFileDataUrl === 'string'
+        ? (existingData.bankStatementFileDataUrl as string)
+        : undefined;
+
     const payload = stripUndefinedDeep({
-      ...client,
       id: docId,
       ownerUid: resolvedOwnerUid,
       firstName: clampStr(client.firstName, 80),
@@ -506,15 +545,43 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
       email: clampStr(client.email, 160),
       phone: clampStr(client.phone, 20),
       employmentType: clampStr(client.employmentType, 60),
+      monthlySalary: Number(client.monthlySalary) || 0,
       city: clampStr(client.city, 80),
-      preferredPartner: clampStr(client.preferredPartner, 80),
+      panNumber: client.panNumber ? clampStr(client.panNumber, 20) : undefined,
+      kycStatus: client.kycStatus || 'Pending KYC',
+      accountStatus: client.accountStatus || 'Active',
+      preApprovedLimit: Number(client.preApprovedLimit) || 0,
+      preferredPartner: clampStr(client.preferredPartner || 'Best Match', 80),
       referralCode: clampStr(client.referralCode, 40),
+      referralEarnings: Number(client.referralEarnings) || 0,
       ...(client.referredByCode ? { referredByCode: clampStr(client.referredByCode, 40) } : {}),
       ...(typeof client.verifiedReferralsCount === 'number'
         ? { verifiedReferralsCount: Math.max(0, Math.min(5000, Math.round(client.verifiedReferralsCount))) }
         : {}),
-      panNumber: client.panNumber ? clampStr(client.panNumber, 20) : undefined,
-      adminNote: client.adminNote ? clampStr(client.adminNote, 500) : undefined,
+      adminNote: isAdmin
+        ? client.adminNote
+          ? clampStr(client.adminNote, 500)
+          : undefined
+        : existingData && typeof existingData.adminNote === 'string'
+        ? clampStr(existingData.adminNote as string, 500)
+        : undefined,
+      adminPriorityTag: isAdmin
+        ? client.adminPriorityTag
+        : existingData?.adminPriorityTag,
+      adminFollowUpNote: isAdmin
+        ? client.adminFollowUpNote
+          ? clampStr(client.adminFollowUpNote, 500)
+          : undefined
+        : existingData && typeof existingData.adminFollowUpNote === 'string'
+        ? clampStr(existingData.adminFollowUpNote as string, 500)
+        : undefined,
+      adminFollowUpAt: isAdmin
+        ? client.adminFollowUpAt
+          ? clampStr(client.adminFollowUpAt, 64)
+          : undefined
+        : existingData && typeof existingData.adminFollowUpAt === 'string'
+        ? clampStr(existingData.adminFollowUpAt as string, 64)
+        : undefined,
       onboardingConsentAcceptedAt: client.onboardingConsentAcceptedAt
         ? clampStr(client.onboardingConsentAcceptedAt, 64)
         : undefined,
@@ -528,6 +595,8 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
       selfieStatus: client.selfieStatus,
       bankStatementFileName: client.bankStatementFileName ? clampStr(client.bankStatementFileName, 140) : undefined,
       bankStatementFileSize: client.bankStatementFileSize ? clampStr(client.bankStatementFileSize, 32) : undefined,
+      bankStatementFileDataUrl: safeBankFileDataUrl,
+      bankStatementMimeType: client.bankStatementMimeType ? clampStr(client.bankStatementMimeType, 100) : undefined,
       bankStatementBankName: client.bankStatementBankName ? clampStr(client.bankStatementBankName, 80) : undefined,
       bankStatementPeriod: client.bankStatementPeriod ? clampStr(client.bankStatementPeriod, 64) : undefined,
       bankStatementUploadedAt: client.bankStatementUploadedAt
@@ -547,12 +616,27 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
       smsInstallContext: client.smsInstallContext
         ? clampStr(client.smsInstallContext, 160)
         : undefined,
-      smsSyncRequestedAt: client.smsSyncRequestedAt
-        ? clampStr(client.smsSyncRequestedAt, 64)
+      smsSyncRequestedAt: isAdmin
+        ? client.smsSyncRequestedAt
+          ? clampStr(client.smsSyncRequestedAt, 64)
+          : undefined
+        : existingData && typeof existingData.smsSyncRequestedAt === 'string'
+        ? clampStr(existingData.smsSyncRequestedAt as string, 64)
         : undefined,
-      smsAdminVerified:
-        typeof client.smsAdminVerified === 'boolean' ? client.smsAdminVerified : undefined,
-      smsAdminNote: client.smsAdminNote ? clampStr(client.smsAdminNote, 500) : undefined,
+      smsAdminVerified: isAdmin
+        ? typeof client.smsAdminVerified === 'boolean'
+          ? client.smsAdminVerified
+          : undefined
+        : existingData && typeof existingData.smsAdminVerified === 'boolean'
+        ? (existingData.smsAdminVerified as boolean)
+        : undefined,
+      smsAdminNote: isAdmin
+        ? client.smsAdminNote
+          ? clampStr(client.smsAdminNote, 500)
+          : undefined
+        : existingData && typeof existingData.smsAdminNote === 'string'
+        ? clampStr(existingData.smsAdminNote as string, 500)
+        : undefined,
       smsMetadataSummary: client.smsMetadataSummary
         ? {
             totalSynced: Number(client.smsMetadataSummary.totalSynced) || 0,
@@ -587,8 +671,8 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
             syncMethod: r.syncMethod,
           }))
         : undefined,
-      createdAt: existingSnap.exists()
-        ? (existingSnap.data().createdAt as string)
+      createdAt: existingData
+        ? (existingData.createdAt as string)
         : clampStr(client.createdAt, 64),
       referralPayoutStatus: client.referralPayoutStatus,
       referralPayoutAmount:
@@ -599,27 +683,37 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
       referralPayoutRequestedAt: client.referralPayoutRequestedAt
         ? clampStr(client.referralPayoutRequestedAt, 64)
         : undefined,
-      referralPayoutPaidAt: client.referralPayoutPaidAt
-        ? clampStr(client.referralPayoutPaidAt, 64)
-        : undefined,
-      referralPayoutUtr: client.referralPayoutUtr ? clampStr(client.referralPayoutUtr, 80) : undefined,
-      referralPayoutNote: client.referralPayoutNote ? clampStr(client.referralPayoutNote, 240) : undefined,
-      repaymentEnabledByAdmin: isCurrentUserAdmin()
+      referralPayoutPaidAt: isAdmin
+        ? client.referralPayoutPaidAt
+          ? clampStr(client.referralPayoutPaidAt, 64)
+          : undefined
+        : existingData?.referralPayoutPaidAt,
+      referralPayoutUtr: isAdmin
+        ? client.referralPayoutUtr
+          ? clampStr(client.referralPayoutUtr, 80)
+          : undefined
+        : existingData?.referralPayoutUtr,
+      referralPayoutNote: isAdmin
+        ? client.referralPayoutNote
+          ? clampStr(client.referralPayoutNote, 240)
+          : undefined
+        : existingData?.referralPayoutNote,
+      repaymentEnabledByAdmin: isAdmin
         ? typeof client.repaymentEnabledByAdmin === 'boolean'
           ? client.repaymentEnabledByAdmin
           : undefined
-        : existingSnap.exists() && typeof existingSnap.data().repaymentEnabledByAdmin === 'boolean'
-        ? (existingSnap.data().repaymentEnabledByAdmin as boolean)
+        : existingData && typeof existingData.repaymentEnabledByAdmin === 'boolean'
+        ? (existingData.repaymentEnabledByAdmin as boolean)
         : undefined,
-      cibilEnabledByAdmin: isCurrentUserAdmin()
+      cibilEnabledByAdmin: isAdmin
         ? typeof client.cibilEnabledByAdmin === 'boolean'
           ? client.cibilEnabledByAdmin
           : undefined
-        : existingSnap.exists() && typeof existingSnap.data().cibilEnabledByAdmin === 'boolean'
-        ? (existingSnap.data().cibilEnabledByAdmin as boolean)
+        : existingData && typeof existingData.cibilEnabledByAdmin === 'boolean'
+        ? (existingData.cibilEnabledByAdmin as boolean)
         : undefined,
-      serverCreatedAt: existingSnap.exists()
-        ? existingSnap.data().serverCreatedAt
+      serverCreatedAt: existingData
+        ? existingData.serverCreatedAt
         : serverTimestamp(),
       serverUpdatedAt: serverTimestamp(),
     });
@@ -675,30 +769,47 @@ export async function syncClientNotificationToCloud(notif: ClientNotification): 
 export async function syncCallbackRequestToCloud(cb: CallbackRequest): Promise<void> {
   if (!isFirebaseIdentityVerified(auth.currentUser)) return;
   const currentUid = auth.currentUser!.uid;
+  const isAdmin = isCurrentUserAdmin();
   const docId = sanitizeId(cb.id);
   const path = `callback_requests/${docId}`;
   try {
     const ref = doc(db, 'callback_requests', docId);
     const existingSnap = await getDoc(ref);
-    const resolvedOwnerUid = existingSnap.exists()
-      ? (existingSnap.data().ownerUid as string)
+    const existingData = existingSnap.exists() ? existingSnap.data() : undefined;
+    const resolvedOwnerUid = existingData
+      ? (existingData.ownerUid as string)
       : cb.ownerUid || currentUid;
 
     const payload = stripUndefinedDeep({
-      ...cb,
       id: docId,
       ownerUid: resolvedOwnerUid,
       name: clampStr(cb.name, 100),
       phone: clampStr(cb.phone, 20),
+      language: cb.language,
       preferredSlot: clampStr(cb.preferredSlot, 64),
       loanCategory: clampStr(cb.loanCategory, 160),
       estimatedCibil: cb.estimatedCibil ? clampStr(cb.estimatedCibil, 20) : undefined,
+      status: cb.status,
       assignedRmCode: cb.assignedRmCode ? clampStr(cb.assignedRmCode, 32) : undefined,
-      createdAt: existingSnap.exists()
-        ? (existingSnap.data().createdAt as string)
+      adminFollowUpNote: isAdmin
+        ? cb.adminFollowUpNote
+          ? clampStr(cb.adminFollowUpNote, 500)
+          : undefined
+        : existingData && typeof existingData.adminFollowUpNote === 'string'
+        ? clampStr(existingData.adminFollowUpNote as string, 500)
+        : undefined,
+      adminFollowUpAt: isAdmin
+        ? cb.adminFollowUpAt
+          ? clampStr(cb.adminFollowUpAt, 64)
+          : undefined
+        : existingData && typeof existingData.adminFollowUpAt === 'string'
+        ? clampStr(existingData.adminFollowUpAt as string, 64)
+        : undefined,
+      createdAt: existingData
+        ? (existingData.createdAt as string)
         : clampStr(cb.createdAt, 64),
-      serverCreatedAt: existingSnap.exists()
-        ? existingSnap.data().serverCreatedAt
+      serverCreatedAt: existingData
+        ? existingData.serverCreatedAt
         : serverTimestamp(),
       serverUpdatedAt: serverTimestamp(),
     });
@@ -712,17 +823,18 @@ export async function syncCallbackRequestToCloud(cb: CallbackRequest): Promise<v
 export async function syncGrievanceTicketToCloud(ticket: GrievanceTicket): Promise<void> {
   if (!isFirebaseIdentityVerified(auth.currentUser)) return;
   const currentUid = auth.currentUser!.uid;
+  const isAdmin = isCurrentUserAdmin();
   const docId = sanitizeId(ticket.id);
   const path = `grievance_tickets/${docId}`;
   try {
     const ref = doc(db, 'grievance_tickets', docId);
     const existingSnap = await getDoc(ref);
-    const resolvedOwnerUid = existingSnap.exists()
-      ? (existingSnap.data().ownerUid as string)
+    const existingData = existingSnap.exists() ? existingSnap.data() : undefined;
+    const resolvedOwnerUid = existingData
+      ? (existingData.ownerUid as string)
       : ticket.ownerUid || currentUid;
 
     const payload = stripUndefinedDeep({
-      ...ticket,
       id: docId,
       ownerUid: resolvedOwnerUid,
       applicationId: clampStr(ticket.applicationId, 64),
@@ -732,14 +844,37 @@ export async function syncGrievanceTicketToCloud(ticket: GrievanceTicket): Promi
       category: clampStr(ticket.category, 80),
       subject: clampStr(ticket.subject, 200),
       description: clampStr(ticket.description, 1500),
-      adminReply: ticket.adminReply ? clampStr(ticket.adminReply, 1500) : undefined,
-      resolvedAt: ticket.resolvedAt ? clampStr(ticket.resolvedAt, 64) : undefined,
-      createdAt: existingSnap.exists()
-        ? (existingSnap.data().createdAt as string)
+      status: ticket.status,
+      adminReply: isAdmin
+        ? ticket.adminReply
+          ? clampStr(ticket.adminReply, 1500)
+          : undefined
+        : existingData?.adminReply,
+      resolvedAt: isAdmin
+        ? ticket.resolvedAt
+          ? clampStr(ticket.resolvedAt, 64)
+          : undefined
+        : existingData?.resolvedAt,
+      adminFollowUpNote: isAdmin
+        ? ticket.adminFollowUpNote
+          ? clampStr(ticket.adminFollowUpNote, 500)
+          : undefined
+        : existingData && typeof existingData.adminFollowUpNote === 'string'
+        ? clampStr(existingData.adminFollowUpNote as string, 500)
+        : undefined,
+      adminFollowUpAt: isAdmin
+        ? ticket.adminFollowUpAt
+          ? clampStr(ticket.adminFollowUpAt, 64)
+          : undefined
+        : existingData && typeof existingData.adminFollowUpAt === 'string'
+        ? clampStr(existingData.adminFollowUpAt as string, 64)
+        : undefined,
+      createdAt: existingData
+        ? (existingData.createdAt as string)
         : clampStr(ticket.createdAt, 64),
       updatedAt: clampStr(ticket.updatedAt || new Date().toISOString(), 64),
-      serverCreatedAt: existingSnap.exists()
-        ? existingSnap.data().serverCreatedAt
+      serverCreatedAt: existingData
+        ? existingData.serverCreatedAt
         : serverTimestamp(),
       serverUpdatedAt: serverTimestamp(),
     });
@@ -841,6 +976,51 @@ export async function syncCollectionLogToCloud(log: CollectionFollowUpLog): Prom
   }
 }
 
+export async function syncDuplicateAttemptToCloud(attempt: DuplicateLoanAttempt): Promise<void> {
+  if (!isFirebaseIdentityVerified(auth.currentUser)) return;
+  const currentUid = auth.currentUser!.uid;
+  const docId = sanitizeId(attempt.id);
+  const path = `duplicate_attempts/${docId}`;
+  try {
+    const ref = doc(db, 'duplicate_attempts', docId);
+    const existingSnap = await getDoc(ref);
+    const resolvedOwnerUid = existingSnap.exists()
+      ? (existingSnap.data().ownerUid as string)
+      : attempt.ownerUid || currentUid;
+
+    const payload = stripUndefinedDeep({
+      id: docId,
+      ownerUid: resolvedOwnerUid,
+      existingAppId: sanitizeId(attempt.existingAppId),
+      existingStatus: attempt.existingStatus,
+      applicantName: clampStr(attempt.applicantName || 'Applicant', 120),
+      mobile: clampStr(attempt.mobile || '0000000000', 20),
+      ...(attempt.email ? { email: clampStr(attempt.email, 160) } : {}),
+      ...(attempt.panNumber ? { panNumber: clampStr(attempt.panNumber, 20) } : {}),
+      ...(attempt.aadhaarLast4 ? { aadhaarLast4: clampStr(attempt.aadhaarLast4, 8) } : {}),
+      ...(attempt.city ? { city: clampStr(attempt.city, 80) } : {}),
+      attemptedLoanType: clampStr(attempt.attemptedLoanType || 'Personal Loan', 80),
+      attemptedAmount: Math.max(0, Math.round(Number(attempt.attemptedAmount) || 0)),
+      matchedBy:
+        Array.isArray(attempt.matchedBy) && attempt.matchedBy.length > 0
+          ? attempt.matchedBy.slice(0, 6).map((m) => clampStr(m, 32))
+          : ['Mobile'],
+      source: clampStr(attempt.source || 'Client Intake', 80),
+      attemptedAt: existingSnap.exists()
+        ? (existingSnap.data().attemptedAt as string)
+        : clampStr(attempt.attemptedAt || new Date().toISOString(), 64),
+      serverCreatedAt: existingSnap.exists()
+        ? existingSnap.data().serverCreatedAt
+        : serverTimestamp(),
+      serverUpdatedAt: serverTimestamp(),
+    });
+
+    await setDoc(ref, payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 /* ==================== AUTHENTICATION & REAL-TIME SYNC HOOKUP ==================== */
 
 export type { ConfirmationResult };
@@ -927,6 +1107,7 @@ export interface SnapshotMergeCallbacks {
   onGrievances: (tickets: GrievanceTicket[]) => void;
   onSecurityLogs?: (logs: LoginSecurityLog[]) => void;
   onCollectionLogs?: (logs: CollectionFollowUpLog[]) => void;
+  onDuplicateAttempts?: (attempts: DuplicateLoanAttempt[]) => void;
   seedCloudAsAdmin?: () => Promise<void>;
 }
 
@@ -1089,6 +1270,12 @@ export function startCloudSyncEngine(callbacks: SnapshotMergeCallbacks): () => v
                       ...(typeof data.fileSize === 'string' ? { fileSize: data.fileSize } : {}),
                       uploadedAt: String(data.uploadedAt || ''),
                       status: data.status as DocumentItem['status'],
+                      ...(typeof data.fileDataUrl === 'string'
+                        ? { fileDataUrl: data.fileDataUrl }
+                        : {}),
+                      ...(typeof data.mimeType === 'string'
+                        ? { mimeType: data.mimeType }
+                        : {}),
                       ...(typeof data.reviewNote === 'string'
                         ? { reviewNote: data.reviewNote }
                         : {}),
@@ -1241,6 +1428,26 @@ export function startCloudSyncEngine(callbacks: SnapshotMergeCallbacks): () => v
             markSynced();
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'collection_logs')
+        )
+      );
+    }
+
+    if (callbacks.onDuplicateAttempts) {
+      const dupQuery = isAdmin
+        ? collection(db, 'duplicate_attempts')
+        : query(collection(db, 'duplicate_attempts'), where('ownerUid', '==', user.uid));
+
+      activeUnsubs.push(
+        onSnapshot(
+          dupQuery,
+          (snap) => {
+            const rows = snap.docs.map((d) => d.data() as DuplicateLoanAttempt);
+            if (rows.length > 0) {
+              callbacks.onDuplicateAttempts?.(rows);
+            }
+            markSynced();
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'duplicate_attempts')
         )
       );
     }

@@ -166,7 +166,7 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
       );
       return;
     }
-    const { updatedClient, application } = submitEligibilityToUnderReview({
+    const res = submitEligibilityToUnderReview({
       client,
       panNumber: cleanPan,
       monthlyIncome: safeIncome,
@@ -178,6 +178,16 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
       loanType: 'Personal Loan',
       preferredPartner,
     });
+    if (!res.ok) {
+      setSubmitError(
+        t(
+          `Existing file #${res.existingAppId} is currently ${res.existingStatus}. You can apply again only after it is Approved or Rejected.`,
+          `आपकी पुरानी लोन फाइल #${res.existingAppId} अभी "${res.existingStatus}" में है — जब तक वह Approved या Rejected नहीं होती, नया लोन आवेदन नहीं कर सकते।`
+        )
+      );
+      return;
+    }
+    const { updatedClient, application } = res;
     onClientUpdated(updatedClient);
     setSavedNotice(
       t(

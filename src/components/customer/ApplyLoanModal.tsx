@@ -20,7 +20,9 @@ import {
   registerClient,
   updateRegisteredClient,
   getRegisteredClients,
+  addDuplicateLoanAttempt,
 } from '../../utils/storage';
+import { findActiveLoanConflict } from '../../utils/duplicateLoanGuard';
 import {
   deriveLoanAccountId,
   deriveUniqueQrToken,
@@ -36,13 +38,14 @@ import {
   sendTransactionalEmailApi,
   resolveBankFromIfsc,
   isValidIndianIfsc,
+  getAdminSessionToken,
 } from '../../utils/webhookClient';
 import {
   lookupIndianPincode,
   doesCityMatchPincode,
   PincodeLookupResult,
 } from '../../utils/pincodeLookup';
-import { formatINR, calculateEMI } from '../../utils/formatters';
+import { formatINR, calculateEMI, getStatusMeta } from '../../utils/formatters';
 import {
   compressImageFileToDataUrl,
   prepareDocumentPreviewDataUrl,
@@ -521,6 +524,19 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   const cms = getWebsiteConfig();
   const isPausedByAdmin = !!appConfig.pauseNewApplications;
   const isSuspendedClient = prefillClient?.accountStatus === 'Suspended';
+  const isAdminDesk = Boolean(getAdminSessionToken());
+  const activeLoanConflict = !isAdminDesk
+    ? findActiveLoanConflict({
+        applications: getApplications(),
+        mobile: mobile || prefillClient?.phone,
+        email: email || prefillClient?.email,
+        panNumber: panNumber || prefillClient?.panNumber,
+        aadhaarLast4,
+        fullName:
+          fullName ||
+          (prefillClient ? `${prefillClient.firstName} ${prefillClient.lastName}`.trim() : ''),
+      })
+    : null;
 
   const cityPinCheck = pincodeData?.valid ? doesCityMatchPincode(city, pincodeData) : null;
   const isAddressPinVerified = Boolean(
@@ -836,6 +852,30 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         });
         return;
       }
+      if (activeLoanConflict) {
+        addDuplicateLoanAttempt({
+          id: `DUP-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+          attemptedAt: new Date().toISOString(),
+          applicantName: fullName.trim() || 'Borrower',
+          mobile: mobile.replace(/\D/g, '').slice(-10),
+          email: email.trim(),
+          panNumber: panNumber.trim().toUpperCase(),
+          aadhaarLast4: aadhaarLast4.replace(/\D/g, '').slice(-4),
+          attemptedAmount: Number(amount) || 0,
+          attemptedLoanType: loanType,
+          existingAppId: activeLoanConflict.conflictApp.id,
+          existingStatus: activeLoanConflict.conflictApp.status,
+          matchedBy: activeLoanConflict.matchedBy,
+          source: 'Apply Modal · Step 2',
+        });
+        setValidationError(
+          t(
+            `One Active Loan Rule: Your existing file #${activeLoanConflict.conflictApp.id} (${getStatusMeta(activeLoanConflict.conflictApp.status).label}) is still under process. You can submit a new application only after it is Approved or Rejected.`,
+            `एक समय में केवल 1 सक्रिय लोन नियम: आपकी फाइल #${activeLoanConflict.conflictApp.id} (${getStatusMeta(activeLoanConflict.conflictApp.status).hindiLabel}) अभी प्रक्रिया में है — जब तक वह Approved या Rejected नहीं होती, नया आवेदन नहीं हो सकता।`
+          )
+        );
+        return;
+      }
     }
 
     if (step === 3 && !selfiePreviewUrl) {
@@ -875,6 +915,30 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     }
     if (isSuspendedClient) {
       setValidationError('Your account is currently suspended by Udaan Finance Fraud Shield.');
+      return;
+    }
+    if (activeLoanConflict) {
+      addDuplicateLoanAttempt({
+        id: `DUP-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+        attemptedAt: new Date().toISOString(),
+        applicantName: fullName.trim() || 'Borrower',
+        mobile: mobile.replace(/\D/g, '').slice(-10),
+        email: email.trim(),
+        panNumber: panNumber.trim().toUpperCase(),
+        aadhaarLast4: aadhaarLast4.replace(/\D/g, '').slice(-4),
+        attemptedAmount: Number(amount) || 0,
+        attemptedLoanType: loanType,
+        existingAppId: activeLoanConflict.conflictApp.id,
+        existingStatus: activeLoanConflict.conflictApp.status,
+        matchedBy: activeLoanConflict.matchedBy,
+        source: 'Apply Modal · Final Submit',
+      });
+      setValidationError(
+        t(
+          `Existing file #${activeLoanConflict.conflictApp.id} is still "${activeLoanConflict.conflictApp.status}". Only 1 active loan request is allowed until Approved or Rejected.`,
+          `पुरानी फाइल #${activeLoanConflict.conflictApp.id} अभी "${activeLoanConflict.conflictApp.status}" में है — Approved या Rejected होने से पहले नया लोन आवेदन नहीं कर सकते।`
+        )
+      );
       return;
     }
     if (!noSpamConsent) {
@@ -1108,7 +1172,16 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         ],
       };
 
-      addApplication(newApp);
+      try {
+        addApplication(newApp);
+      } catch (err) {
+        setValidationError(
+          err instanceof Error
+            ? err.message
+            : 'An active loan application already exists for your details.'
+        );
+        return;
+      }
 
       // Ensure every applicant is saved in Admin Clients Ledger so they can log in later via OTP without re-registering
       const existingClientProfile =
@@ -1370,6 +1443,41 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                         'New loan intakes are temporarily paused by Admin for banking reconciliation.'}
                   </p>
                 </div>
+              </div>
+            )}
+
+            {activeLoanConflict && (
+              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 dark:text-amber-200">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1 min-w-0">
+                    <strong className="font-extrabold block text-sm">
+                      Active Loan File Already Open: {activeLoanConflict.conflictApp.id}
+                    </strong>
+                    <p className="leading-relaxed">
+                      Matched on{' '}
+                      <strong>{activeLoanConflict.matchedBy.join(' / ')}</strong> · Status:{' '}
+                      <strong>{getStatusMeta(activeLoanConflict.conflictApp.status).label}</strong>.{' '}
+                      {t(
+                        'Only 1 active loan request is allowed per user until the current file is Approved or Rejected.',
+                        'एक समय में केवल 1 सक्रिय लोन आवेदन की अनुमति है — जब तक पुरानी फाइल Approved या Rejected नहीं होती।'
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = activeLoanConflict.conflictApp.id;
+                    stopCameraStream();
+                    clearApplyModalDraft();
+                    onClose();
+                    onApplicationCreated(targetId);
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-amber-400 font-black text-xs shrink-0"
+                >
+                  Track {activeLoanConflict.conflictApp.id} →
+                </button>
               </div>
             )}
 

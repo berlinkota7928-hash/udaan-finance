@@ -780,10 +780,17 @@ export async function syncClientRecordToServerApi(payload: {
   callback?: unknown;
   grievance?: unknown;
   securityLog?: unknown;
-}): Promise<void> {
+  duplicateAttempt?: unknown;
+}): Promise<{
+  ok: boolean;
+  duplicateBlocked?: boolean;
+  existingAppId?: string;
+  existingStatus?: string;
+  error?: string;
+}> {
   try {
     const clientToken = getClientSessionToken();
-    await fetch(apiUrl('/api/portal/client-sync'), {
+    const res = await fetch(apiUrl('/api/portal/client-sync'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -792,8 +799,16 @@ export async function syncClientRecordToServerApi(payload: {
       body: JSON.stringify(payload),
       keepalive: true,
     });
+    const data = await res.json().catch(() => ({ ok: res.ok }));
+    return {
+      ok: Boolean(res.ok && data?.ok !== false),
+      duplicateBlocked: Boolean(data?.duplicateBlocked),
+      existingAppId: typeof data?.existingAppId === 'string' ? data.existingAppId : undefined,
+      existingStatus: typeof data?.existingStatus === 'string' ? data.existingStatus : undefined,
+      error: typeof data?.error === 'string' ? data.error : undefined,
+    };
   } catch {
-    // non-blocking server sync
+    return { ok: true };
   }
 }
 
@@ -857,6 +872,7 @@ export async function pushAdminPortalStateApi(payload: {
   callbacks?: unknown[];
   grievances?: unknown[];
   securityLogs?: unknown[];
+  duplicateAttempts?: unknown[];
 }): Promise<void> {
   const token = getAdminSessionToken();
   if (!token) return;
@@ -873,4 +889,59 @@ export async function pushAdminPortalStateApi(payload: {
     // non-blocking server sync
   }
 }
+
+export function subscribePortalRealtimeStream(
+  onUpdate: (event: { reason?: string; updatedAt?: string }) => void
+): () => void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+    return () => {};
+  }
+
+  let closed = false;
+  let source: EventSource | null = null;
+  let reconnectTimer: number | null = null;
+
+  const connect = () => {
+    if (closed) return;
+    try {
+      source = new EventSource(apiUrl('/api/portal/stream'));
+      source.addEventListener('portal_update', (evt) => {
+        try {
+          const parsed = JSON.parse((evt as MessageEvent).data || '{}') as {
+            reason?: string;
+            updatedAt?: string;
+          };
+          onUpdate(parsed);
+        } catch {
+          onUpdate({});
+        }
+      });
+      source.onerror = () => {
+        source?.close();
+        source = null;
+        if (!closed && reconnectTimer === null) {
+          reconnectTimer = window.setTimeout(() => {
+            reconnectTimer = null;
+            connect();
+          }, 2500);
+        }
+      };
+    } catch {
+      // ignore unsupported SSE environment
+    }
+  };
+
+  connect();
+
+  return () => {
+    closed = true;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    source?.close();
+    source = null;
+  };
+}
+
 

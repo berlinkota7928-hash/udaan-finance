@@ -14,6 +14,7 @@ import {
   DocumentItem,
   LoanRepaymentRecord,
   CollectionFollowUpLog,
+  DuplicateLoanAttempt,
 } from '../types/loan';
 import { INITIAL_APPLICATIONS } from '../data/initialApplications';
 import { DEFAULT_APP_CONFIG, INITIAL_REGISTERED_CLIENTS, DEFAULT_WEBSITE_CONFIG } from '../data/appConfig';
@@ -41,7 +42,9 @@ import {
   syncLoginSecurityLogToCloud,
   syncRegisteredClientToCloud,
   syncCollectionLogToCloud,
+  syncDuplicateAttemptToCloud,
 } from './cloudSync';
+import { findActiveLoanConflict } from './duplicateLoanGuard';
 import {
   clearClientSessionToken,
   fetchAdminPortalStateApi,
@@ -73,6 +76,7 @@ const GRIEVANCES_KEY = 'udaan_grievance_tickets_v1';
 const SECURITY_LOGS_KEY = 'udaan_login_security_logs_v1';
 const REPAYMENTS_KEY = 'udaan_loan_repayments_v1';
 const COLLECTION_LOGS_KEY = 'udaan_collection_followup_logs_v1';
+const DUPLICATE_ATTEMPTS_KEY = 'udaan_duplicate_loan_attempts_v1';
 const DEMO_PURGE_FLAG_KEY = 'udaan_legacy_demo_purged_v2';
 const ALLOW_DEMO_SEED_KEY = 'udaan_allow_demo_seed';
 
@@ -178,7 +182,42 @@ export function saveApplications(apps: LoanApplication[]): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(apps));
     emitUpdate();
   } catch (e) {
-    console.error('Error saving applications to localStorage', e);
+    // Fallback if base64 document previews exceed browser 5MB localStorage quota:
+    // Strip heavy previews from older decided (rejected/disbursed) apps first, preserving newest & active files
+    try {
+      const prunedDecided = apps.map((app, index) => {
+        const isDecidedOld =
+          index >= 10 &&
+          (app.status === 'disbursed' || app.status === 'rejected' || app.status === 'approved');
+        if (!isDecidedOld || !Array.isArray(app.documents)) return app;
+        return {
+          ...app,
+          documents: app.documents.map((d) =>
+            d.fileDataUrl ? { ...d, fileDataUrl: undefined } : d
+          ),
+        };
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(prunedDecided));
+      emitUpdate();
+      return;
+    } catch {
+      try {
+        const compactAll = apps.map((app, index) => {
+          if (index < 3 || !Array.isArray(app.documents)) return app;
+          return {
+            ...app,
+            documents: app.documents.map((d) =>
+              d.fileDataUrl ? { ...d, fileDataUrl: undefined } : d
+            ),
+          };
+        });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(compactAll));
+        emitUpdate();
+        return;
+      } catch {
+        console.error('Error saving applications to localStorage', e);
+      }
+    }
   }
 }
 
@@ -228,10 +267,15 @@ function sanitizeClientDocumentsUpdate(
   return [...verifiedExisting, ...sanitizedIncoming];
 }
 
-export function addApplication(newApp: LoanApplication): void {
+export function addApplication(
+  newApp: LoanApplication,
+  options?: { bypassDuplicateCheck?: boolean }
+): void {
   const ownerUid = newApp.ownerUid || getCurrentOwnerUid();
   let appWithOwner: LoanApplication = ownerUid ? { ...newApp, ownerUid } : newApp;
-  if (!isActingAsAdmin()) {
+  const actingAsAdmin = isActingAsAdmin();
+
+  if (!actingAsAdmin) {
     appWithOwner = {
       ...appWithOwner,
       status: appWithOwner.status === 'underwriting' ? 'underwriting' : 'submitted',
@@ -255,7 +299,43 @@ export function addApplication(newApp: LoanApplication): void {
         : undefined,
     };
   }
+
   const apps = getApplications();
+
+  if (!actingAsAdmin && !options?.bypassDuplicateCheck) {
+    const conflict = findActiveLoanConflict({
+      applications: apps,
+      mobile: appWithOwner.customer?.mobile,
+      email: appWithOwner.customer?.email,
+      panNumber: appWithOwner.customer?.panNumber,
+      aadhaarLast4: appWithOwner.customer?.aadhaarLast4,
+      fullName: appWithOwner.customer?.fullName,
+      ignoreAppId: appWithOwner.id,
+    });
+    if (conflict) {
+      const attempt: DuplicateLoanAttempt = {
+        id: `DUP-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+        attemptedAt: new Date().toISOString(),
+        applicantName: appWithOwner.customer.fullName,
+        mobile: appWithOwner.customer.mobile,
+        email: appWithOwner.customer.email,
+        panNumber: appWithOwner.customer.panNumber,
+        aadhaarLast4: appWithOwner.customer.aadhaarLast4,
+        attemptedAmount: appWithOwner.loanRequest.requestedAmount,
+        attemptedLoanType: appWithOwner.loanRequest.loanType,
+        existingAppId: conflict.conflictApp.id,
+        existingStatus: conflict.conflictApp.status,
+        matchedBy: conflict.matchedBy,
+        source: appWithOwner.loanRequest.entrySource || 'Client Intake',
+        ...(ownerUid ? { ownerUid } : {}),
+      };
+      addDuplicateLoanAttempt(attempt);
+      throw new Error(
+        `[DUPLICATE_LOAN:${conflict.conflictApp.id}] Ek user ek samay par sirf 1 active loan apply kar sakta hai. Aapki file #${conflict.conflictApp.id} abhi "${conflict.conflictApp.status}" stage me hai — jab tak wo Approved ya Rejected nahi hoti, nayi application submit nahi hogi.`
+      );
+    }
+  }
+
   const updated = [appWithOwner, ...apps];
   saveApplications(updated);
   void syncLoanApplicationToCloud(appWithOwner)
@@ -264,7 +344,34 @@ export function addApplication(newApp: LoanApplication): void {
   if (getAdminSessionToken()) {
     void pushAdminPortalStateApi({ applications: [appWithOwner] });
   } else {
-    void syncClientRecordToServerApi({ application: appWithOwner });
+    void syncClientRecordToServerApi({ application: appWithOwner }).then((serverRes) => {
+      if (serverRes.duplicateBlocked && serverRes.existingAppId) {
+        // Revert optimistic local copy if server detected cross-device active loan conflict
+        const current = getApplications().filter((a) => a.id !== appWithOwner.id);
+        saveApplications(current);
+        addDuplicateLoanAttempt({
+          id: `DUP-SRV-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+          attemptedAt: new Date().toISOString(),
+          applicantName: appWithOwner.customer.fullName,
+          mobile: appWithOwner.customer.mobile,
+          email: appWithOwner.customer.email,
+          panNumber: appWithOwner.customer.panNumber,
+          aadhaarLast4: appWithOwner.customer.aadhaarLast4,
+          attemptedAmount: appWithOwner.loanRequest.requestedAmount,
+          attemptedLoanType: appWithOwner.loanRequest.loanType,
+          existingAppId: serverRes.existingAppId,
+          existingStatus: (serverRes.existingStatus as DuplicateLoanAttempt['existingStatus']) || 'submitted',
+          matchedBy: ['Mobile'],
+          source: appWithOwner.loanRequest.entrySource || 'Server Guard',
+          ...(ownerUid ? { ownerUid } : {}),
+        });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('udaan_duplicate_loan_blocked', { detail: serverRes })
+          );
+        }
+      }
+    });
   }
 }
 
@@ -2459,6 +2566,65 @@ export function mergeCloudCollectionLogs(cloudLogs: CollectionFollowUpLog[]): vo
   emitUpdate();
 }
 
+/* ==================== DUPLICATE LOAN ATTEMPTS LEDGER ==================== */
+
+export function getDuplicateLoanAttempts(): DuplicateLoanAttempt[] {
+  try {
+    const raw = localStorage.getItem(DUPLICATE_ATTEMPTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as DuplicateLoanAttempt[]).sort(
+      (a, b) => new Date(b.attemptedAt).getTime() - new Date(a.attemptedAt).getTime()
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function addDuplicateLoanAttempt(attempt: DuplicateLoanAttempt): void {
+  const ownerUid = attempt.ownerUid || getCurrentOwnerUid();
+  const record: DuplicateLoanAttempt = {
+    ...attempt,
+    ...(ownerUid ? { ownerUid } : {}),
+  };
+  const existing = getDuplicateLoanAttempts();
+  const next = [record, ...existing.filter((d) => d.id !== record.id)].slice(0, 200);
+  try {
+    localStorage.setItem(DUPLICATE_ATTEMPTS_KEY, JSON.stringify(next));
+    emitUpdate();
+  } catch {
+    // ignore quota
+  }
+  void syncDuplicateAttemptToCloud(record).catch((e) =>
+    console.error('Cloud duplicate attempt sync failed:', e)
+  );
+  if (getAdminSessionToken()) {
+    void pushAdminPortalStateApi({ duplicateAttempts: [record] });
+  } else {
+    void syncClientRecordToServerApi({ duplicateAttempt: record });
+  }
+}
+
+export function mergeCloudDuplicateAttempts(items: DuplicateLoanAttempt[]): void {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const existing = getDuplicateLoanAttempts();
+  const map = new Map<string, DuplicateLoanAttempt>();
+  existing.forEach((d) => map.set(d.id, d));
+  items.forEach((d) => {
+    if (d && d.id) map.set(d.id, d);
+  });
+  const merged = Array.from(map.values())
+    .sort((a, b) => new Date(b.attemptedAt).getTime() - new Date(a.attemptedAt).getTime())
+    .slice(0, 200);
+  try {
+    localStorage.setItem(DUPLICATE_ATTEMPTS_KEY, JSON.stringify(merged));
+    emitUpdate();
+  } catch {
+    // ignore quota
+  }
+}
+
 export async function syncWithServerPortalState(options: {
   isAdmin: boolean;
   client?: RegisteredClient | null;
@@ -2485,6 +2651,9 @@ export async function syncWithServerPortalState(options: {
       const serverLogs = Array.isArray(adminData.securityLogs)
         ? (adminData.securityLogs as LoginSecurityLog[])
         : [];
+      const serverDuplicateAttempts = Array.isArray(adminData.duplicateAttempts)
+        ? (adminData.duplicateAttempts as DuplicateLoanAttempt[])
+        : [];
 
       if (serverApps.length > 0) mergeCloudApplications(serverApps);
       if (serverClients.length > 0) mergeCloudClients(serverClients);
@@ -2492,6 +2661,9 @@ export async function syncWithServerPortalState(options: {
       if (serverCallbacks.length > 0) mergeCloudCallbacks(serverCallbacks);
       if (serverGrievances.length > 0) mergeCloudGrievances(serverGrievances);
       if (serverLogs.length > 0) mergeCloudSecurityLogs(serverLogs);
+      if (serverDuplicateAttempts.length > 0) {
+        mergeCloudDuplicateAttempts(serverDuplicateAttempts);
+      }
 
       if (adminData.websiteCms && typeof adminData.websiteCms === 'object') {
         applyCloudSnapshotWebsiteCms(adminData.websiteCms as WebsiteCmsConfig);
@@ -2515,6 +2687,7 @@ export async function syncWithServerPortalState(options: {
           callbacks: getCallbackRequests(),
           grievances: getGrievanceTickets(),
           securityLogs: getLoginSecurityLogs(),
+          duplicateAttempts: getDuplicateLoanAttempts(),
         });
       }
     }
@@ -2586,6 +2759,9 @@ export async function seedAllLocalToCloudAsAdmin(): Promise<void> {
   for (const colLog of getCollectionLogs()) {
     await syncCollectionLogToCloud(colLog);
   }
+  for (const dupAttempt of getDuplicateLoanAttempts()) {
+    await syncDuplicateAttemptToCloud(dupAttempt);
+  }
 
   if (getAdminSessionToken()) {
     await pushAdminPortalStateApi({
@@ -2598,6 +2774,7 @@ export async function seedAllLocalToCloudAsAdmin(): Promise<void> {
       callbacks: getCallbackRequests(),
       grievances: getGrievanceTickets(),
       securityLogs: getLoginSecurityLogs(),
+      duplicateAttempts: getDuplicateLoanAttempts(),
     });
   }
 }

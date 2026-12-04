@@ -1,29 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { LoanApplication, RegisteredClient } from '../../types/loan';
+import { DuplicateLoanAttempt, LoanApplication, RegisteredClient } from '../../types/loan';
 import {
   getApplications,
   getCallbackRequests,
   getGrievanceTickets,
   getRegisteredClients,
   getLoginSecurityLogs,
+  getDuplicateLoanAttempts,
+  getWebsiteConfig,
+  getAppConfig,
+  getPartnersConfig,
+  getClientNotifications,
   resetDemoData,
   clearSampleDemoDataKeepConfig,
   seedAllLocalToCloudAsAdmin,
 } from '../../utils/storage';
+import { pushAdminPortalStateApi } from '../../utils/webhookClient';
+import { getDuplicateColumnMeta } from '../../utils/duplicateLoanGuard';
 import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
 import { CloudAuthState, getCloudAuthState, signInWithGoogleCloud } from '../../utils/cloudSync';
 import { isAuthorizedAdminEmail } from '../../firebase';
 import {
   formatINR,
   formatINRShort,
+  formatDate,
   formatDateOnly,
+  getIstDateKey,
   getStatusMeta,
+  getTodayIstKey,
+  getYesterdayIstKey,
 } from '../../utils/formatters';
 import { PartnerLogo } from '../common/BankLogos';
 import { ApplicationDetailModal } from './ApplicationDetailModal';
 import { BankCamModal } from './BankCamModal';
 import { PartnersManager } from './PartnersManager';
 import { AdminClientsPanel } from './AdminClientsPanel';
+import { AdminNewUsersPanel } from './AdminNewUsersPanel';
 import { AdminAppControlsPanel } from './AdminAppControlsPanel';
 import { AdminFraudShieldPanel } from './AdminFraudShieldPanel';
 import { AdminSecurityAnalyticsPanel } from './AdminSecurityAnalyticsPanel';
@@ -60,6 +72,9 @@ import {
   Eye,
   X,
   Phone,
+  UserPlus,
+  Zap,
+  CopyCheck,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -73,6 +88,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 }) => {
   const [applications, setApplications] = useState<LoanApplication[]>([]);
   const [registeredClients, setRegisteredClients] = useState<RegisteredClient[]>([]);
+  const [duplicateAttempts, setDuplicateAttempts] = useState<DuplicateLoanAttempt[]>([]);
   const [securityLogs, setSecurityLogs] = useState<ReturnType<typeof getLoginSecurityLogs>>([]);
   const [registeredClientsCount, setRegisteredClientsCount] = useState<number>(0);
   const [pendingCallbacksCount, setPendingCallbacksCount] = useState<number>(0);
@@ -81,6 +97,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [smsApprovedCount, setSmsApprovedCount] = useState<number>(0);
   const [cloudAuth, setCloudAuth] = useState<CloudAuthState>(() => getCloudAuthState());
   const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
+  const [liveSyncing, setLiveSyncing] = useState<boolean>(false);
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [globalSearch, setGlobalSearch] = useState<string>('');
@@ -91,7 +108,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [partnerFilter, setPartnerFilter] = useState<string>('all');
   const [loanTypeFilter, setLoanTypeFilter] = useState<string>('all');
   const [cibilFilter, setCibilFilter] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'action_inbox' | 'pipeline' | 'collection_crm' | 'analytics_view' | 'fintech_ops' | 'partner_analytics' | 'clients' | 'sms_vault' | 'fraud_shield' | 'security_analytics' | 'app_config' | 'website_cms' | 'partners'>('action_inbox');
+  const [duplicateFilterOnly, setDuplicateFilterOnly] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<
+    | 'action_inbox'
+    | 'new_users'
+    | 'pipeline'
+    | 'collection_crm'
+    | 'analytics_view'
+    | 'fintech_ops'
+    | 'partner_analytics'
+    | 'clients'
+    | 'sms_vault'
+    | 'fraud_shield'
+    | 'security_analytics'
+    | 'app_config'
+    | 'website_cms'
+    | 'partners'
+  >('action_inbox');
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [confirmCleanLive, setConfirmCleanLive] = useState<boolean>(false);
 
@@ -102,11 +135,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const loadData = () => {
     const appsList = getApplications();
     const clientsList = getRegisteredClients();
+    const dupList = getDuplicateLoanAttempts();
     const secLogs = getLoginSecurityLogs();
     const cbs = getCallbackRequests();
     const tks = getGrievanceTickets();
     setApplications(appsList);
     setRegisteredClients(clientsList);
+    setDuplicateAttempts(dupList);
     setSecurityLogs(secLogs);
     setCallbacksList(cbs);
     setTicketsList(tks);
@@ -131,8 +166,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
   }, []);
 
+  const todayIstKey = getTodayIstKey();
+  const yesterdayIstKey = getYesterdayIstKey();
+  const newTodayCount = registeredClients.filter(
+    (c) => getIstDateKey(c.createdAt) === todayIstKey
+  ).length;
+  const newYesterdayCount = registeredClients.filter(
+    (c) => getIstDateKey(c.createdAt) === yesterdayIstKey
+  ).length;
+
+  const duplicateAppsCount = applications.filter(
+    (app) => getDuplicateColumnMeta(app, applications, duplicateAttempts).hasDuplicateFlag
+  ).length;
+
   // Filter logic
   const filteredApps = applications.filter((app) => {
+    if (duplicateFilterOnly) {
+      const dupMeta = getDuplicateColumnMeta(app, applications, duplicateAttempts);
+      if (!dupMeta.hasDuplicateFlag) return false;
+    }
     if (statusFilter !== 'all' && app.status !== statusFilter) return false;
     if (partnerFilter !== 'all' && app.assignedPartner !== partnerFilter) return false;
     if (loanTypeFilter !== 'all' && app.loanRequest.loanType !== loanTypeFilter) return false;
@@ -200,6 +252,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={liveSyncing}
+              onClick={async () => {
+                setLiveSyncing(true);
+                setCloudSyncNotice(null);
+                try {
+                  await pushAdminPortalStateApi({
+                    websiteCms: getWebsiteConfig(),
+                    appConfig: getAppConfig(),
+                    partners: getPartnersConfig(),
+                    applications: getApplications(),
+                    clients: getRegisteredClients(),
+                    notifications: getClientNotifications(),
+                    callbacks: getCallbackRequests(),
+                    grievances: getGrievanceTickets(),
+                    securityLogs: getLoginSecurityLogs(),
+                    duplicateAttempts: getDuplicateLoanAttempts(),
+                  });
+                  if (cloudAuth.isAdmin) {
+                    await seedAllLocalToCloudAsAdmin();
+                  }
+                  setCloudSyncNotice(
+                    '⚡ Instant Live Sync completed! Connected clients receive updates in <1 second.'
+                  );
+                  setTimeout(() => setCloudSyncNotice(null), 4500);
+                } catch (err) {
+                  setCloudSyncNotice(
+                    err instanceof Error ? `Live sync failed: ${err.message}` : 'Live sync failed.'
+                  );
+                } finally {
+                  setLiveSyncing(false);
+                }
+              }}
+              className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{liveSyncing ? 'Pushing Live...' : 'Sync Live (<1s)'}</span>
+            </button>
+
             <button
               type="button"
               disabled={cloudSyncing}
@@ -384,9 +476,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
           );
           const newestClient = sortedClients[0];
-          const new24hCount = sortedClients.filter(
-            (c) => Date.now() - new Date(c.createdAt).getTime() <= 24 * 60 * 60 * 1000
-          ).length;
           const noLoanYetCount = sortedClients.filter((c) => {
             const p10 = c.phone.replace(/\D/g, '').slice(-10);
             const em = c.email.trim().toLowerCase();
@@ -426,10 +515,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="space-y-2 text-xs flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-black uppercase text-[10px] tracking-wider">
-                    Live New User Radar
+                    Live IST New User Radar
                   </span>
                   <span className="text-slate-300 font-semibold">
-                    {new24hCount} New in 24h · {noLoanYetCount} Registered Without Loan · {pendingVerify999} Loan/₹999 Actions
+                    Today (Aaj): <strong className="text-emerald-300">{newTodayCount}</strong> · Yesterday (Kal):{' '}
+                    <strong className="text-amber-300">{newYesterdayCount}</strong> · {noLoanYetCount} Without Loan · {pendingVerify999} ₹999 Actions
                   </span>
                 </div>
                 {newestClient ? (
@@ -492,6 +582,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('new_users')}
+                  className="min-h-[38px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black rounded-xl flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>New Users Desk (Aaj: {newTodayCount})</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('analytics_view')}
@@ -758,6 +856,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('new_users')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'new_users'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-600/50 hover:bg-emerald-100'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>
+              New Users (Aaj: {newTodayCount} · Kal: {newYesterdayCount})
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('pipeline')}
             className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === 'pipeline'
@@ -917,6 +1029,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           />
         )}
 
+        {/* TAB 0B: DEDICATED IST NEW USERS DESK */}
+        {activeTab === 'new_users' && (
+          <AdminNewUsersPanel
+            clients={registeredClients}
+            applications={applications}
+            duplicateAttempts={duplicateAttempts}
+            securityLogs={securityLogs}
+            onOpenApplication={(app) => setSelectedApp(app)}
+            onCreateLoanForClient={(client) => onOpenNewApplication(client)}
+            onOpenClient360={(clientId) => {
+              setInspectClientId(clientId);
+              setActiveTab('clients');
+            }}
+            onRefresh={loadData}
+          />
+        )}
+
         {/* TAB 1: PIPELINE WORKSPACE */}
         {activeTab === 'pipeline' && (
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden space-y-4 p-5">
@@ -1003,6 +1132,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => setDuplicateFilterOnly((prev) => !prev)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors ${
+                    duplicateFilterOnly
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-100'
+                  }`}
+                >
+                  <CopyCheck className="w-3.5 h-3.5" />
+                  <span>Duplicate / Repeat ({duplicateAppsCount})</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => exportApplicationsCsv(filteredApps)}
                   className="min-h-[36px] px-3 py-1.5 bg-amber-100 dark:bg-amber-950/50 hover:bg-amber-200 dark:hover:bg-amber-900/60 text-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
                 >
@@ -1011,6 +1153,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </div>
+
+            {duplicateAttempts.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-black text-rose-900 dark:text-rose-200">
+                    <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                    <span>
+                      Blocked Duplicate Loan Attempts ({duplicateAttempts.length}) — One-Active-Loan Shield
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-rose-700 dark:text-rose-300 font-semibold">
+                    Users blocked while an existing file is still pending approval/rejection
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {duplicateAttempts.slice(0, 6).map((att) => {
+                    const existingApp = applications.find((a) => a.id === att.existingAppId);
+                    return (
+                      <div
+                        key={att.id}
+                        className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/80 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <strong className="text-slate-900 dark:text-white block truncate">
+                            {att.applicantName} · +91 {att.mobile}
+                          </strong>
+                          <span className="text-[10px] font-mono text-rose-700 dark:text-rose-300 block truncate">
+                            Tried {formatINRShort(att.attemptedAmount)} ({att.attemptedLoanType}) · Matched:{' '}
+                            {att.matchedBy.join('/')}
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                            Active File: {att.existingAppId} ({att.existingStatus}) · {formatDate(att.attemptedAt)} IST
+                          </span>
+                        </div>
+                        {existingApp && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedApp(existingApp)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-black text-[10px] shrink-0"
+                          >
+                            Open {existingApp.id}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Mobile Pipeline Cards (< md) */}
             <div className="md:hidden space-y-3">
@@ -1021,6 +1212,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               ) : (
                 filteredApps.map((app) => {
                   const statusMeta = getStatusMeta(app.status);
+                  const dupMeta = getDuplicateColumnMeta(app, applications, duplicateAttempts);
                   return (
                     <div
                       key={app.id}
@@ -1034,11 +1226,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {app.customer.mobile} · {app.customer.city}
                           </span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusMeta.badgeBg}`}
-                        >
-                          {statusMeta.label}
-                        </span>
+                        <div className="flex flex-col items-end gap-1">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusMeta.badgeBg}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              dupMeta.hasDuplicateFlag
+                                ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                                : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            }`}
+                          >
+                            {dupMeta.hasDuplicateFlag
+                              ? dupMeta.blockedAttemptsCount > 0
+                                ? `⚠ ${dupMeta.blockedAttemptsCount} Blocked Dup`
+                                : `Repeat · ${dupMeta.relatedAppsCount + 1} Files`
+                              : 'Unique · 1st'}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px]">
@@ -1099,6 +1306,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <th className="p-3">Loan Facility</th>
                     <th className="p-3 text-right">Requested Amt</th>
                     <th className="p-3">Income / CIBIL</th>
+                    <th className="p-3">Duplicate Loan</th>
                     <th className="p-3">Lending Partner</th>
                     <th className="p-3">Status</th>
                     <th className="p-3 text-right">Actions</th>
@@ -1108,19 +1316,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {filteredApps.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400">
+                      <td colSpan={9} className="p-8 text-center text-slate-400">
                         No applications found matching the current filters.
                       </td>
                     </tr>
                   ) : (
                     filteredApps.map((app) => {
                       const statusMeta = getStatusMeta(app.status);
+                      const dupMeta = getDuplicateColumnMeta(app, applications, duplicateAttempts);
                       return (
                         <tr key={app.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-colors">
                           <td className="p-3">
                             <span className="font-mono font-bold text-slate-900 dark:text-white block">{app.id}</span>
                             <span className="text-[11px] text-slate-400 font-mono">
-                              {formatDateOnly(app.createdAt)}
+                              {formatDateOnly(app.createdAt)} IST
                             </span>
                           </td>
 
@@ -1157,6 +1366,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {app.financials.estimatedCibilScore}
                               </strong>
                             </span>
+                          </td>
+
+                          <td className="p-3">
+                            {dupMeta.hasDuplicateFlag ? (
+                              <div className="space-y-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700 text-[10px] font-black">
+                                  <ShieldAlert className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {dupMeta.blockedAttemptsCount > 0
+                                      ? `${dupMeta.blockedAttemptsCount} Blocked Re-Apply`
+                                      : `Repeat (${dupMeta.relatedAppsCount + 1} Files)`}
+                                  </span>
+                                </span>
+                                {dupMeta.matchedReasons.length > 0 && (
+                                  <span className="block text-[10px] font-mono text-rose-700 dark:text-rose-300">
+                                    Same {dupMeta.matchedReasons.join(' + ')}
+                                  </span>
+                                )}
+                                {dupMeta.relatedAppIds.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {dupMeta.relatedAppIds.slice(0, 2).map((relId) => {
+                                      const relApp = applications.find((a) => a.id === relId);
+                                      return (
+                                        <button
+                                          key={relId}
+                                          type="button"
+                                          onClick={() => relApp && setSelectedApp(relApp)}
+                                          className="text-[9px] font-mono underline text-amber-800 dark:text-amber-300 hover:text-slate-900"
+                                        >
+                                          {relId}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
+                                Unique · 1st Request
+                              </span>
+                            )}
                           </td>
 
                           <td className="p-3">
