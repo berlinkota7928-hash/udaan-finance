@@ -11,7 +11,10 @@ import {
   getWebsiteConfig,
   getAppConfig,
   getRegisteredClients,
+  updateRegisteredClient,
+  getShowLendingPartners,
 } from '../../utils/storage';
+import { prepareDocumentPreviewDataUrl } from '../../utils/imageCompress';
 import { 
   formatINR, 
   formatDate, 
@@ -36,6 +39,7 @@ import {
   RmDigitalIdAndGrievanceDesk,
 } from './LoanReadinessAndServicing';
 import { useLanguage } from '../../utils/i18n';
+import { speakGuideText } from '../../utils/audioGuide';
 import { PartnerLogo } from '../common/BankLogos';
 import { LiveSyncStatusIndicator } from '../common/LiveSyncStatusIndicator';
 import { getShareableAppUrl } from '../../utils/usePWAInstall';
@@ -69,6 +73,9 @@ import {
   Landmark,
   Camera,
   Lock,
+  Languages,
+  Volume2,
+  Copy,
 } from 'lucide-react';
 
 interface CustomerAccountProps {
@@ -91,7 +98,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
   viewAllTrigger,
 }) => {
   const showCibilInfo = !clientPortalMode || cibilEnabled === true;
-  const { t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState<string>(
     initialSearchId || (clientPortalMode ? loggedInPhone || '' : '')
   );
@@ -103,6 +110,10 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
   const [isUploadingDoc, setIsUploadingDoc] = useState<boolean>(false);
   const [newDocCategory, setNewDocCategory] = useState<string>('Income Proof');
   const [newDocName, setNewDocName] = useState<string>('Updated 3 Months Bank Statement');
+  const [selectedAdditionalFile, setSelectedAdditionalFile] = useState<File | null>(null);
+  const [uploadingAdditionalBusy, setUploadingAdditionalBusy] = useState<boolean>(false);
+  const [additionalDocError, setAdditionalDocError] = useState<string | null>(null);
+  const [quickDocUploadingId, setQuickDocUploadingId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showLookupSection, setShowLookupSection] = useState<boolean>(!clientPortalMode);
   const [showVerdictSection, setShowVerdictSection] = useState<boolean>(!clientPortalMode);
@@ -114,6 +125,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
   const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<DocumentItem | null>(null);
   const [appConfig, setAppConfig] = useState(() => getAppConfig());
   const [websiteConfig, setWebsiteConfig] = useState(() => getWebsiteConfig());
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
   const [docFeeRedirectActive, setDocFeeRedirectActive] = useState<boolean>(false);
   const celebratedAppIdsRef = useRef<Set<string>>(new Set());
   const isFirstViewAllRenderRef = useRef<boolean>(true);
@@ -142,6 +154,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
   const loadData = () => {
     setAppConfig(getAppConfig());
     setWebsiteConfig(getWebsiteConfig());
+    setShowPartners(getShowLendingPartners());
     const apps = getApplications();
     setAllApps(apps);
 
@@ -273,10 +286,24 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Upload new doc simulation
-  const handleUploadAdditionalDoc = (e: React.FormEvent) => {
+  // Real compressed document upload for Loan Locker + Admin review
+  const handleUploadAdditionalDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeApp) return;
+    setAdditionalDocError(null);
+
+    if (!selectedAdditionalFile) {
+      setAdditionalDocError(
+        'Please select a PDF or photo from Gallery first (कृपया पहले PDF या फोटो चुनें)।'
+      );
+      return;
+    }
+    if (selectedAdditionalFile.size > 15 * 1024 * 1024) {
+      setAdditionalDocError(
+        'Selected file exceeds 15 MB. Please upload a smaller PDF or compressed photo.'
+      );
+      return;
+    }
 
     const normalizedTarget = newDocName.trim().toLowerCase().replace(/\s*\(updated\)\s*$/i, '');
     const matchingVerifiedDoc = activeApp.documents.find(
@@ -290,36 +317,215 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
       return;
     }
 
-    const newDocItem = {
-      id: `doc-${Date.now()}`,
-      name: newDocName,
-      category: newDocCategory as any,
-      fileName: `${newDocName.toLowerCase().replace(/\s+/g, '_')}.pdf`,
-      fileSize: '2.1 MB',
-      uploadedAt: new Date().toISOString(),
-      status: 'Pending Review' as const,
-      reviewNote: 'Uploaded by customer from My Account portal.',
-    };
+    const isImageFile =
+      (selectedAdditionalFile.type || '').toLowerCase().startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|heic|heif|bmp)$/i.test(selectedAdditionalFile.name);
 
-    const newTimelineEvent = {
-      id: `tl-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      title: 'Additional Document Uploaded by Client',
-      description: `Client uploaded: ${newDocName} for agency desk verification.`,
-      actor: 'Customer Portal',
-      stage: activeApp.status,
-      isClientVisible: true,
-    };
+    setUploadingAdditionalBusy(true);
+    try {
+      const previewRes = await prepareDocumentPreviewDataUrl(selectedAdditionalFile);
+      if (isImageFile && !previewRes.fileDataUrl) {
+        setAdditionalDocError(
+          previewRes.skippedReason ||
+            'Device low memory error while reading photo. Please pick a smaller image or screenshot from Gallery.'
+        );
+        return;
+      }
 
-    const updated = updateApplication(activeApp.id, {
-      documents: [...activeApp.documents, newDocItem],
-      timeline: [newTimelineEvent, ...activeApp.timeline],
-    });
+      const fileBytes = selectedAdditionalFile.size;
+      const sizeStr =
+        fileBytes < 1024 * 1024
+          ? `${Math.max(12, Math.round(fileBytes / 1024))} KB`
+          : `${(fileBytes / (1024 * 1024)).toFixed(1)} MB`;
 
-    if (updated) {
-      setActiveApp(updated);
-      setIsUploadingDoc(false);
-      showToast('Document uploaded successfully! Our agency loan officer will review it.');
+      const newDocItem: DocumentItem = {
+        id: `doc-${Date.now()}`,
+        name: newDocName.trim() || selectedAdditionalFile.name.slice(0, 60),
+        category: newDocCategory as DocumentItem['category'],
+        fileName: selectedAdditionalFile.name.slice(0, 90),
+        fileSize: sizeStr,
+        uploadedAt: new Date().toISOString(),
+        status: 'Pending Review',
+        reviewNote: previewRes.skippedReason
+          ? `Uploaded from Account Locker · ${previewRes.skippedReason}`
+          : 'Uploaded by customer from My Account portal.',
+        ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
+        ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
+      };
+
+      const newTimelineEvent = {
+        id: `tl-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        title: 'Additional Document Uploaded by Client',
+        description: `Client uploaded: ${newDocItem.name} (${newDocItem.fileName}) for agency desk verification.`,
+        actor: 'Customer Portal',
+        stage: activeApp.status,
+        isClientVisible: true,
+      };
+
+      const updated = updateApplication(activeApp.id, {
+        documents: [...activeApp.documents, newDocItem],
+        timeline: [newTimelineEvent, ...activeApp.timeline],
+      });
+
+      const appMobile10 = activeApp.customer.mobile.replace(/\D/g, '').slice(-10);
+      const appEmail = activeApp.customer.email.trim().toLowerCase();
+      const matchedClient = getRegisteredClients().find(
+        (c) =>
+          c.phone.replace(/\D/g, '').slice(-10) === appMobile10 ||
+          (appEmail && c.email.trim().toLowerCase() === appEmail)
+      );
+      if (matchedClient) {
+        const prevDocs = matchedClient.kycDocuments || [];
+        updateRegisteredClient(matchedClient.id, {
+          kycDocuments: [...prevDocs, newDocItem],
+        });
+      }
+
+      if (updated) {
+        setActiveApp(updated);
+        setSelectedAdditionalFile(null);
+        setIsUploadingDoc(false);
+        showToast(
+          previewRes.skippedReason
+            ? `Document attached ✓ (${previewRes.skippedReason})`
+            : 'Document uploaded successfully! Our agency loan officer can now view & verify it.'
+        );
+      }
+    } catch {
+      setAdditionalDocError(
+        'Could not process the selected file on this device. Please select a saved photo or screenshot from Gallery.'
+      );
+    } finally {
+      setUploadingAdditionalBusy(false);
+    }
+  };
+
+  // 1-Tap replacement/upload directly for any missing or re-upload requested slot (works on direct ?track= link too)
+  const handleQuickReplaceDocument = async (
+    targetDoc: DocumentItem,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeApp) return;
+
+    if (targetDoc.status === 'Verified') {
+      showToast(
+        t(
+          `"${targetDoc.name}" is Verified & Locked by Admin.`,
+          `"${targetDoc.name}" Admin द्वारा Verify व Lock है।`
+        )
+      );
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      showToast(
+        t(
+          `"${file.name}" exceeds 15 MB. Choose a smaller photo or PDF.`,
+          `"${file.name}" 15 MB से बड़ा है। कृपया छोटी फोटो या PDF चुनें।`
+        )
+      );
+      return;
+    }
+
+    const isImageFile =
+      (file.type || '').toLowerCase().startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|heic|heif|bmp)$/i.test(file.name);
+
+    setQuickDocUploadingId(targetDoc.id);
+    try {
+      const previewRes = await prepareDocumentPreviewDataUrl(file);
+      if (isImageFile && !previewRes.fileDataUrl) {
+        showToast(
+          previewRes.skippedReason ||
+            t(
+              'Phone memory low — please select a saved photo or screenshot from Gallery.',
+              'फ़ोन मेमोरी कम है — कृपया Gallery से साफ फोटो या Screenshot चुनें।'
+            )
+        );
+        return;
+      }
+
+      const fileBytes = file.size;
+      const sizeStr =
+        fileBytes < 1024 * 1024
+          ? `${Math.max(12, Math.round(fileBytes / 1024))} KB`
+          : `${(fileBytes / (1024 * 1024)).toFixed(1)} MB`;
+      const nowIso = new Date().toISOString();
+
+      const updatedSlot: DocumentItem = {
+        ...targetDoc,
+        fileName: file.name.slice(0, 90),
+        fileSize: sizeStr,
+        uploadedAt: nowIso,
+        status: 'Pending Review',
+        reviewNote: previewRes.skippedReason
+          ? `Uploaded via Direct Track Link · ${previewRes.skippedReason}`
+          : 'Uploaded directly by client via 1-Tap Upload Link.',
+        ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
+        ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
+      };
+
+      const nextDocs = activeApp.documents.map((d) =>
+        d.id === targetDoc.id ? updatedSlot : d
+      );
+
+      const tlEvent = {
+        id: `tl-${Date.now()}`,
+        timestamp: nowIso,
+        title: `${targetDoc.name} Uploaded`,
+        description: `Client uploaded ${file.name.slice(0, 60)} (${sizeStr}) via 1-Tap Upload.`,
+        actor: clientPortalMode ? 'Client App' : 'Direct Track Link',
+        stage: activeApp.status,
+        isClientVisible: true,
+      };
+
+      const updated = updateApplication(activeApp.id, {
+        documents: nextDocs,
+        timeline: [tlEvent, ...activeApp.timeline],
+      });
+
+      const appMobile10 = activeApp.customer.mobile.replace(/\D/g, '').slice(-10);
+      const appEmail = activeApp.customer.email.trim().toLowerCase();
+      const matchedClient = getRegisteredClients().find(
+        (c) =>
+          (appMobile10.length === 10 && c.phone.replace(/\D/g, '').slice(-10) === appMobile10) ||
+          (appEmail && c.email.trim().toLowerCase() === appEmail)
+      );
+      if (matchedClient) {
+        const prevKycDocs = matchedClient.kycDocuments || [];
+        const hasExisting = prevKycDocs.some(
+          (d) => d.name.toLowerCase() === targetDoc.name.toLowerCase()
+        );
+        const mergedKycDocs = hasExisting
+          ? prevKycDocs.map((d) =>
+              d.name.toLowerCase() === targetDoc.name.toLowerCase() && d.status !== 'Verified'
+                ? updatedSlot
+                : d
+            )
+          : [...prevKycDocs, updatedSlot];
+        updateRegisteredClient(matchedClient.id, { kycDocuments: mergedKycDocs });
+      }
+
+      if (updated) {
+        setActiveApp(updated);
+        showToast(
+          t(
+            `${targetDoc.name} uploaded ✓ Sent live to loan officer!`,
+            `${targetDoc.name} अपलोड हो गया ✓ लोन अधिकारी को तुरंत दिखने लगा है!`
+          )
+        );
+      }
+    } catch {
+      showToast(
+        t(
+          'Unable to process file on this device. Try selecting from Gallery.',
+          'फ़ाइल लोड नहीं हो सकी। कृपया Gallery से फोटो चुनें।'
+        )
+      );
+    } finally {
+      setQuickDocUploadingId(null);
     }
   };
 
@@ -424,12 +630,39 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
             <div className={`p-4 sm:p-5 space-y-4 ${clientPortalMode ? 'border-t border-slate-100 dark:border-slate-800' : ''}`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-bold text-amber-900 dark:text-amber-400 uppercase tracking-wider">
                   {t('Loan Approval & Status Check', 'लोन अप्रूवल और स्टेटस चेक')}
                 </span>
                 <span className="text-slate-300 dark:text-slate-600">·</span>
                 <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Live Bank Sync</span>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+                  className="ml-1 px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-bold text-[10px] inline-flex items-center gap-1"
+                >
+                  <Languages className="w-3 h-3" />
+                  <span>{lang === 'en' ? 'हिंदी में देखें' : 'English'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakGuideText(
+                      lang === 'hi'
+                        ? activeApp
+                          ? 'Yahan aap apni loan file ka live status dekh sakte hain aur Aadhaar ya PAN bina login ke 1 tap mein upload kar sakte hain.'
+                          : 'Apna loan file number ya 10 anko ka mobile number daalkar apna live status check karein.'
+                        : activeApp
+                        ? 'Check your live loan approval status here and upload any missing KYC documents in one tap.'
+                        : 'Enter your Loan File ID or 10-digit mobile number to view your live approval status.',
+                      lang
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-bold text-[10px] inline-flex items-center gap-1"
+                >
+                  <Volume2 className="w-3 h-3" />
+                  <span>{t('Listen', 'सुनें')}</span>
+                </button>
               </div>
               <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-0.5">
                 {clientPortalMode
@@ -439,12 +672,12 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
             </div>
 
             {/* Clean Lookup Form */}
-            <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 max-w-lg w-full md:w-auto">
+            <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 max-w-xl w-full md:w-auto">
               <div className="relative flex-1 min-w-[180px]">
                 <Search className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Enter File ID or Registered Mobile"
+                  placeholder={t('Enter File ID or Registered Mobile', 'फाइल नंबर या मोबाइल नंबर डालें')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -460,11 +693,11 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopyTrackLink(activeApp.id)}
-                  title="Copy Shareable Live Status Link"
+                  title="Copy Direct Track & Upload Link"
                   className="min-h-[44px] px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold rounded-xl transition-colors shrink-0 flex items-center gap-1.5"
                 >
-                  <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                  <span>{copiedLink ? 'Copied!' : 'Share'}</span>
+                  <Copy className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                  <span>{copiedLink ? t('Link Copied ✓', 'लिंक कॉपी ✓') : t('Direct Upload Link', 'डायरेक्ट लिंक')}</span>
                 </button>
               )}
             </form>
@@ -726,10 +959,18 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
 
                 {/* Real Partner Logo In Header */}
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="text-slate-400">Underwriting Partner:</span>
-                  <div className="inline-block dark:bg-white dark:px-2 dark:py-0.5 dark:rounded-lg">
-                    <PartnerLogo partner={activeApp.assignedPartner} size="sm" variant="full" />
-                  </div>
+                  <span className="text-slate-400">
+                    {showPartners ? 'Underwriting Partner:' : 'Underwriting Desk:'}
+                  </span>
+                  {showPartners ? (
+                    <div className="inline-block dark:bg-white dark:px-2 dark:py-0.5 dark:rounded-lg">
+                      <PartnerLogo partner={activeApp.assignedPartner} size="sm" variant="full" />
+                    </div>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/60 font-bold text-amber-950 dark:text-amber-300">
+                      Udaan Finance Credit Desk
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -753,7 +994,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                   {[
                     { step: 1, label: 'Applied', desc: 'File Ingested' },
                     { step: 2, label: 'KYC Verified', desc: 'Docs Checked' },
-                    { step: 3, label: 'Partner Login', desc: activeApp.assignedPartner !== 'Unassigned' ? activeApp.assignedPartner : 'Lending Desk' },
+                    { step: 3, label: showPartners ? 'Partner Login' : 'Credit Login', desc: showPartners ? (activeApp.assignedPartner !== 'Unassigned' ? activeApp.assignedPartner : 'Lending Desk') : 'Udaan Credit Desk' },
                     { 
                       step: 4, 
                       label: activeApp.status === 'rejected' ? 'Declined' : 'Underwriting', 
@@ -1008,15 +1249,19 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                       <span>Congratulations! Loan Approved &amp; Formally Sanctioned</span>
                     </div>
 
-                    <div className="pt-1">
-                      <div className="inline-block dark:bg-white dark:px-3 dark:py-1.5 dark:rounded-xl">
-                        <PartnerLogo partner={activeApp.assignedPartner} size="lg" variant="full" />
+                    {showPartners && (
+                      <div className="pt-1">
+                        <div className="inline-block dark:bg-white dark:px-3 dark:py-1.5 dark:rounded-xl">
+                          <PartnerLogo partner={activeApp.assignedPartner} size="lg" variant="full" />
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     <p className="text-xs text-slate-700 dark:text-slate-300 max-w-xl leading-relaxed">
-                      Your loan application has been formally approved by the credit committee of{' '}
-                      <strong>{activeApp.assignedPartner}</strong>. Your HD Sanction Letter, Official Email &amp; RBI KFS PDF are ready.
+                      Your loan application has been formally approved by{' '}
+                      <strong>
+                        {showPartners ? `the credit committee of ${activeApp.assignedPartner}` : 'the Udaan Finance Credit Committee'}
+                      </strong>. Your HD Sanction Letter, Official Email &amp; RBI KFS PDF are ready.
                     </p>
                   </div>
 
@@ -1171,13 +1416,18 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                   <div className="space-y-2">
                     <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-rose-800 dark:text-rose-300">
                       <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                      <span>Application Declined by {activeApp.rejectionDetails.rejectedBy}</span>
+                      <span>
+                        Application Declined by{' '}
+                        {showPartners ? activeApp.rejectionDetails.rejectedBy : 'Credit Underwriting Desk'}
+                      </span>
                     </div>
-                    <div className="pt-1">
-                      <div className="inline-block dark:bg-white dark:px-2.5 dark:py-1 dark:rounded-lg">
-                        <PartnerLogo partner={activeApp.rejectionDetails.rejectedBy} size="md" variant="full" />
+                    {showPartners && (
+                      <div className="pt-1">
+                        <div className="inline-block dark:bg-white dark:px-2.5 dark:py-1 dark:rounded-lg">
+                          <PartnerLogo partner={activeApp.rejectionDetails.rejectedBy} size="md" variant="full" />
+                        </div>
                       </div>
-                    </div>
+                    )}
                     <p className="text-xs text-slate-700 dark:text-slate-300">
                       Primary Policy Reason: <strong className="text-slate-900 dark:text-white">{activeApp.rejectionDetails.primaryReason}</strong>
                     </p>
@@ -1214,12 +1464,18 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                         className="px-4 py-2 bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-amber-400 text-slate-950 border border-amber-500/70 text-xs font-bold rounded-lg transition-colors flex items-center gap-2 shadow-xs shrink-0"
                       >
                         <RefreshCw className="w-3.5 h-3.5 text-amber-400 dark:text-slate-950" />
-                        <span>Re-Route File to {activeApp.rejectionDetails?.suggestedPartner || 'Si Creva Capital NBFC'}</span>
+                        <span>
+                          {showPartners
+                            ? `Re-Route File to ${activeApp.rejectionDetails?.suggestedPartner || 'Si Creva Capital NBFC'}`
+                            : 'Re-Route File to Alternate Credit Desk'}
+                        </span>
                       </button>
                       <div className="flex items-center gap-2">
-                        <div className="dark:bg-white dark:px-2 dark:py-0.5 dark:rounded">
-                          <PartnerLogo partner={activeApp.rejectionDetails?.suggestedPartner || 'Si Creva Capital'} size="sm" variant="full" />
-                        </div>
+                        {showPartners && (
+                          <div className="dark:bg-white dark:px-2 dark:py-0.5 dark:rounded">
+                            <PartnerLogo partner={activeApp.rejectionDetails?.suggestedPartner || 'Si Creva Capital'} size="sm" variant="full" />
+                          </div>
+                        )}
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
                           (Zero CIBIL impact for internal re-routing)
                         </span>
@@ -1335,10 +1591,10 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                     </h3>
                     <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                       {activeApp.status === 'underwriting'
-                        ? `The credit underwriting team at ${activeApp.assignedPartner} is evaluating your verified income documents for formal sanction release.`
+                        ? `The credit underwriting team at ${showPartners ? activeApp.assignedPartner : 'Udaan Finance Credit Desk'} is evaluating your verified income documents for formal sanction release.`
                         : activeApp.status === 'sent_to_partner'
-                        ? `Your file is actively logged with ${activeApp.assignedPartner}. Your dedicated senior credit manager is coordinating fast sign-off.`
-                        : 'Your application is undergoing internal KYC & banking scrub before single-lender login — protecting your CIBIL score with ₹0 advance fee.'}
+                        ? `Your file is actively logged with ${showPartners ? activeApp.assignedPartner : 'the Udaan Credit Review Desk'}. Your dedicated senior credit manager is coordinating fast sign-off.`
+                        : 'Your application is undergoing internal KYC & banking scrub before final underwriting review — protecting your CIBIL score with ₹0 advance fee.'}
                     </p>
                   </div>
 
@@ -1526,44 +1782,124 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
               )}
             </div>
 
-            {/* KYC Document Readiness Strip (Visible whenever docs are pending or flagged for re-upload) */}
+            {/* 1-Tap Direct Missing / Re-upload Requested Document Upload Bar (Works Login-Free via ?track= link) */}
             {(() => {
+              const actionDocs = activeApp.documents.filter(
+                (d) => d.status === 'Not Uploaded' || d.status === 'Re-upload Requested'
+              );
               const pendingDocs = activeApp.documents.filter((d) => d.status !== 'Verified');
               const reuploadDocs = activeApp.documents.filter((d) => d.status === 'Re-upload Requested');
               if (pendingDocs.length === 0) return null;
               return (
                 <div
-                  className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                  className={`rounded-2xl border p-4 space-y-3 text-xs ${
                     reuploadDocs.length > 0
                       ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-950 dark:text-rose-200'
                       : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200'
                   }`}
                 >
-                  <div className="flex items-start gap-2.5">
-                    <Upload className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="font-extrabold block">
-                        {reuploadDocs.length > 0
-                          ? `Action Needed: ${reuploadDocs.length} Document Re-upload Requested`
-                          : `${pendingDocs.length} KYC Document${pendingDocs.length > 1 ? 's' : ''} Pending Desk Verification`}
-                      </strong>
-                      <span className="text-[11px] opacity-90 block mt-0.5">
-                        {reuploadDocs.length > 0
-                          ? `Please upload ${reuploadDocs.map((d) => d.name).join(', ')} to avoid approval delay.`
-                          : 'Our credit officer is reviewing your uploaded KYC & income documents.'}
-                      </span>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <Upload className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="font-extrabold block">
+                          {reuploadDocs.length > 0
+                            ? t(
+                                `Action Needed: ${reuploadDocs.length} Document Re-upload Requested`,
+                                `तुरंत ध्यान दें: ${reuploadDocs.length} दस्तावेज़ दोबारा अपलोड करने को कहा गया है`
+                              )
+                            : actionDocs.length > 0
+                            ? t(
+                                `${actionDocs.length} Document${actionDocs.length > 1 ? 's' : ''} Pending Upload — 1-Tap Upload Below`,
+                                `${actionDocs.length} दस्तावेज़ बाकी हैं — नीचे 1 टैप में फोटो/PDF अपलोड करें`
+                              )
+                            : `${pendingDocs.length} KYC Document${pendingDocs.length > 1 ? 's' : ''} Pending Desk Verification`}
+                        </strong>
+                        <span className="text-[11px] opacity-90 block mt-0.5">
+                          {actionDocs.length > 0
+                            ? t(
+                                'No login required on your tracking link — select Gallery photo or PDF and it syncs live to Admin.',
+                                'बिना लॉगिन के यहीं से Gallery फोटो या PDF चुनें — सीधे लोन अधिकारी को दिख जाएगा।'
+                              )
+                            : t(
+                                'Our credit officer is reviewing your uploaded KYC & income documents.',
+                                'हमारा क्रेडिट अधिकारी आपके अपलोड दस्तावेज़ों की जांच कर रहा है।'
+                              )}
+                        </span>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFullDossier(true);
+                        setIsUploadingDoc(true);
+                      }}
+                      className="min-h-[38px] px-3.5 py-1.5 bg-white dark:bg-slate-900 border border-amber-400 text-slate-900 dark:text-amber-300 font-bold rounded-xl shrink-0"
+                    >
+                      {t('Open All Docs →', 'सभी दस्तावेज़ देखें →')}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFullDossier(true);
-                      setIsUploadingDoc(true);
-                    }}
-                    className="min-h-[40px] px-4 py-2 bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-amber-400 border border-amber-500/60 text-slate-950 font-black rounded-xl shrink-0"
-                  >
-                    {reuploadDocs.length > 0 ? 'Re-upload Document →' : 'View / Upload Docs →'}
-                  </button>
+
+                  {actionDocs.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      {actionDocs.map((doc) => {
+                        const isBusy = quickDocUploadingId === doc.id;
+                        const isReupload = doc.status === 'Re-upload Requested';
+                        return (
+                          <div
+                            key={doc.id}
+                            className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 bg-white dark:bg-slate-900 ${
+                              isReupload
+                                ? 'border-rose-300 dark:border-rose-700'
+                                : 'border-amber-300/80 dark:border-slate-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <strong className="text-slate-900 dark:text-white block truncate text-xs">
+                                {doc.name}
+                              </strong>
+                              <span
+                                className={`text-[10px] font-bold block truncate ${
+                                  isReupload
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {isReupload
+                                  ? doc.reviewNote || t('Re-upload clearer photo/PDF', 'साफ़ फोटो दोबारा अपलोड करें')
+                                  : t('Missing · Tap Upload', 'बाकी है · अपलोड करें')}
+                              </span>
+                            </div>
+                            <label
+                              className={`relative overflow-hidden min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                                isBusy
+                                  ? 'bg-amber-200 text-slate-900 cursor-wait'
+                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              }`}
+                            >
+                              {isBusy ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {isBusy
+                                  ? t('Uploading...', 'अपलोड...')
+                                  : t('Upload File', 'अपलोड करें')}
+                              </span>
+                              <input
+                                type="file"
+                                disabled={isBusy}
+                                accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+                                onChange={(e) => handleQuickReplaceDocument(doc, e)}
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                              />
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -1621,7 +1957,11 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[11px]">PAN Card</span>
-                            <strong className="font-mono text-slate-900 dark:text-white">{activeApp.customer.panNumber}</strong>
+                            <strong className="font-mono text-slate-900 dark:text-white">
+                              {activeApp.customer.panNumber === 'XXXXX****X'
+                                ? t('Protected (Login to unmask)', 'सुरक्षित (OTP लॉगिन से देखें)')
+                                : activeApp.customer.panNumber}
+                            </strong>
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[11px]">Employment Type</span>
@@ -1709,19 +2049,66 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                               </div>
                             </div>
 
+                            <div className="space-y-1.5 text-xs">
+                              <label className="text-slate-600 dark:text-slate-300 font-semibold block">
+                                Select Photo / Screenshot / PDF (Gallery या PDF चुनें)
+                              </label>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="relative overflow-hidden min-h-[42px] px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-dashed border-amber-400 hover:border-amber-500 text-slate-900 dark:text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer">
+                                  <Upload className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                                  <span>
+                                    {selectedAdditionalFile
+                                      ? `Selected: ${selectedAdditionalFile.name.slice(0, 36)}`
+                                      : 'Choose Gallery Photo or PDF'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+                                    onChange={(ev) => {
+                                      const f = ev.target.files?.[0] || null;
+                                      ev.target.value = '';
+                                      setAdditionalDocError(null);
+                                      setSelectedAdditionalFile(f);
+                                    }}
+                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                  />
+                                </label>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Android tip: Camera low-memory error आए तो Gallery से फोटो या screenshot चुनें — auto compress हो जाएगा।
+                              </p>
+                            </div>
+
+                            {additionalDocError && (
+                              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-[11px] font-bold">
+                                {additionalDocError}
+                              </div>
+                            )}
+
                             <div className="flex items-center justify-end gap-2 pt-1">
                               <button
                                 type="button"
-                                onClick={() => setIsUploadingDoc(false)}
+                                disabled={uploadingAdditionalBusy}
+                                onClick={() => {
+                                  setIsUploadingDoc(false);
+                                  setSelectedAdditionalFile(null);
+                                  setAdditionalDocError(null);
+                                }}
                                 className="min-h-[40px] px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold"
                               >
                                 Cancel
                               </button>
                               <button
                                 type="submit"
-                                className="min-h-[42px] px-4 py-2 bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-amber-400 border border-amber-500/60 text-slate-950 text-xs font-black rounded-xl"
+                                disabled={uploadingAdditionalBusy}
+                                className="min-h-[42px] px-4 py-2 bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-amber-400 disabled:opacity-60 border border-amber-500/60 text-slate-950 text-xs font-black rounded-xl inline-flex items-center gap-1.5"
                               >
-                                Confirm &amp; Upload
+                                {uploadingAdditionalBusy && (
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                )}
+                                <span>
+                                  {uploadingAdditionalBusy ? 'Compressing & Uploading...' : 'Confirm & Upload'}
+                                </span>
                               </button>
                             </div>
                           </form>

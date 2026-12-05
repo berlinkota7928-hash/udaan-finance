@@ -291,6 +291,7 @@ export interface RegisteredClient {
   bankStatementPeriod?: string;
   bankStatementUploadedAt?: string;
   bankStatementStatus?: 'Not Uploaded' | 'Pending Review' | 'Verified' | 'Re-upload Requested';
+  kycDocuments?: DocumentItem[];
   smsPermissionStatus?: SmsPermissionStatus;
   smsPermissionGrantedAt?: string;
   smsPermissionUpdatedAt?: string;
@@ -532,6 +533,7 @@ export interface WebsiteCmsConfig {
   kfsGstPct: number;
   feePolicyVersion?: number;
   contactPolicyVersion?: number;
+  partnersVisibilityPolicyVersion?: number;
 
   whatsappLink?: string;
   whatsappQrImage?: string;
@@ -540,6 +542,7 @@ export interface WebsiteCmsConfig {
   instagramHandle?: string;
   instagramUrl?: string;
 
+  showLendingPartners?: boolean;
   showZeroFeeCharter: boolean;
   showKfsSimulator: boolean;
   showCibilJourneys: boolean;

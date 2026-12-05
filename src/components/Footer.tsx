@@ -29,10 +29,12 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
 
+  const showPartners = cms.showLendingPartners === true;
+
   return (
     <footer className="bg-slate-950 text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t border-amber-500/20 no-print">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-10 border-b border-slate-800">
+        <div className={`grid grid-cols-1 ${showPartners ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-8 pb-10 border-b border-slate-800`}>
           {/* Col 1 */}
           <div className="space-y-3 md:col-span-1">
             <div className="inline-block bg-white rounded-xl px-2.5 py-1 border border-amber-400/40 shadow-xs">
@@ -43,34 +45,38 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
               />
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Corporate FinTech loan distribution company (DSA Code: {cms.dsaCode}). Structured underwriting for prime CIBIL and 500+ credit-inclusion profiles across 8 RBI-regulated banks &amp; NBFCs.
+              {showPartners
+                ? `Corporate FinTech loan distribution company (DSA Code: ${cms.dsaCode}). Structured underwriting for prime CIBIL and 500+ credit-inclusion profiles across 8 RBI-regulated banks & NBFCs.`
+                : `Corporate FinTech loan distribution company (DSA Code: ${cms.dsaCode}). Structured digital underwriting for prime CIBIL and 500+ credit-inclusion profiles across India.`}
             </p>
             <p className="text-xs font-bold text-amber-300 italic">
               “{cms.brandTagline}”
             </p>
             <div className="flex items-center gap-1.5 text-xs text-amber-400 pt-1 font-semibold">
               <Award className="w-4 h-4 shrink-0 text-amber-400" />
-              <span>Authorized Institutional Partner</span>
+              <span>Authorized Institutional Credit Desk</span>
             </div>
           </div>
 
-          {/* Col 2: All 8 Partners */}
-          <div className="space-y-3 md:col-span-1">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-              8 Authorized Lending Partners
-            </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-1 gap-1.5">
-              {FOOTER_PARTNERS.map((p) => (
-                <div
-                  key={p}
-                  className="px-2.5 py-1.5 bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-between gap-2"
-                >
-                  <PartnerLogo partner={p} size="sm" variant="icon" />
-                  <span className="text-[11px] text-slate-200 font-medium truncate">{p}</span>
-                </div>
-              ))}
+          {/* Col 2: All 8 Partners (shown only when Lending Partners toggle is ON) */}
+          {showPartners && (
+            <div className="space-y-3 md:col-span-1">
+              <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                8 Authorized Lending Partners
+              </h4>
+              <div className="grid grid-cols-2 sm:grid-cols-1 gap-1.5">
+                {FOOTER_PARTNERS.map((p) => (
+                  <div
+                    key={p}
+                    className="px-2.5 py-1.5 bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-between gap-2"
+                  >
+                    <PartnerLogo partner={p} size="sm" variant="icon" />
+                    <span className="text-[11px] text-slate-200 font-medium truncate">{p}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Col 3 */}
           <div className="space-y-2.5">
@@ -79,7 +85,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
               <li>Personal Loans (500+ CIBIL Accepted)</li>
               <li>Loan Against Mutual Funds (10% p.a.)</li>
               <li>Business Growth Loans (Up to ₹1 Crore)</li>
-              <li>Two Wheeler Loans (TVS &amp; Home Credit)</li>
+              <li>{showPartners ? 'Two Wheeler Loans (TVS & Home Credit)' : 'Two Wheeler & Mobility Loans'}</li>
               <li>Loan Against Property (Up to 20 Years)</li>
             </ul>
             <button
@@ -226,7 +232,11 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
 
         <div className="pt-6 text-[11px] text-slate-500 space-y-2 leading-relaxed">
           <p>
-            <strong>Regulatory, ₹0 Agent Commission &amp; Agency Disclosure:</strong> {cms.companyLegalName} (CIN: {cms.cinNumber} · DSA Code: {cms.dsaCode}) operates as an authorized corporate loan distribution company under institutional agreements with Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit India, and TVS Credit Services (all RBI-regulated Banks &amp; NBFCs). <strong>{cms.companyLegalName} charges ₹0 unofficial agent commissions</strong> — only official portal documentation charges shown inside your verified customer desk and lender Key Fact Statement (KFS) apply.
+            <strong>Regulatory, ₹0 Agent Commission &amp; Agency Disclosure:</strong> {cms.companyLegalName} (CIN: {cms.cinNumber} · DSA Code: {cms.dsaCode}) operates as an authorized corporate loan distribution company{' '}
+            {showPartners
+              ? 'under institutional agreements with Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit India, and TVS Credit Services (all RBI-regulated Banks & NBFCs).'
+              : 'facilitating RBI-compliant digital credit underwriting across regulated institutional channels.'}{' '}
+            <strong>{cms.companyLegalName} charges ₹0 unofficial agent commissions</strong> — only official portal documentation charges shown inside your verified customer desk and Key Fact Statement (KFS) apply.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-slate-500">
             <span>© 2026 {cms.companyLegalName}. All rights reserved.</span>

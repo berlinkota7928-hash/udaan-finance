@@ -14,6 +14,7 @@ export interface ApplyAttachedFileMeta {
 
 export interface ApplyModalDraft {
   isOpen: boolean;
+  applyMode?: 'quick' | 'full';
   step: number;
   loanType: LoanType;
   amount: number;

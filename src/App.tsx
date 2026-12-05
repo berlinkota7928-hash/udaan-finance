@@ -48,6 +48,7 @@ import {
   getAppConfig,
   getLastClientHint,
   getRegisteredClients,
+  getShowLendingPartners,
   mergeCloudApplications,
   mergeCloudCallbacks,
   mergeCloudClients,
@@ -64,6 +65,7 @@ import { auth, isAuthorizedAdminEmail } from './firebase';
 import {
   checkAdminSessionApi,
   clearAdminSessionToken,
+  flushPendingServerSyncQueue,
   getAdminSessionToken,
   subscribePortalRealtimeStream,
   verifyAdminGoogleApi,
@@ -93,6 +95,7 @@ export default function App() {
   const [isVerifierOpen, setIsVerifierOpen] = useState<boolean>(false);
   const [verifierInitialQuery, setVerifierInitialQuery] = useState<string>('');
   const [showAutoInstallBanner, setShowAutoInstallBanner] = useState<boolean>(false);
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
   const [isFullDisplay, setIsFullDisplay] = useState<boolean>(() => {
     try {
       return localStorage.getItem('udaan_full_display_view') === 'true';
@@ -100,6 +103,18 @@ export default function App() {
       return false;
     }
   });
+
+  useEffect(() => {
+    const syncVisibility = () => {
+      const nextVisible = getShowLendingPartners();
+      setShowPartners(nextVisible);
+      if (!nextVisible) {
+        setActiveCustomerTab((prev) => (prev === 'partners' ? 'home' : prev));
+      }
+    };
+    window.addEventListener('vittriddhi_storage_update', syncVisibility);
+    return () => window.removeEventListener('vittriddhi_storage_update', syncVisibility);
+  }, []);
 
   const handleToggleFullDisplay = () => {
     setIsFullDisplay((prev) => {
@@ -253,7 +268,11 @@ export default function App() {
       }, 120);
     });
     const timer = window.setInterval(runSync, 20000);
+    const onOnline = () => {
+      void flushPendingServerSyncQueue().then(() => runSync());
+    };
     window.addEventListener('focus', runSync);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       stopStream();
@@ -262,6 +281,7 @@ export default function App() {
       }
       window.clearInterval(timer);
       window.removeEventListener('focus', runSync);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
@@ -617,7 +637,7 @@ export default function App() {
                   onOpenClientLogin={() => handleOpenClientAuth('register')}
                 />
 
-                <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />
+                {showPartners && <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />}
 
                 <EmiCalculator onProceedWithLoan={handleProceedWithEmi} />
 
@@ -632,7 +652,9 @@ export default function App() {
                         Structured Underwriting for Prime &amp; 500+ CIBIL Profiles
                       </h2>
                       <p className="text-sm text-slate-600 dark:text-slate-400">
-                        Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit &amp; TVS Credit.
+                        {showPartners
+                          ? 'Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit & TVS Credit.'
+                          : 'Our credit managers build compliant loan dossiers matched to RBI-regulated banking and NBFC underwriting policies for prime and 500+ CIBIL profiles.'}
                       </p>
                     </div>
 
@@ -653,7 +675,9 @@ export default function App() {
                         </div>
                         <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">500+ CIBIL Inclusion Check</h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for Muthoot, Home Credit, Si Creva &amp; TVS Credit.
+                          {showPartners
+                            ? 'Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for Muthoot, Home Credit, Si Creva & TVS Credit.'
+                            : 'Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for specialized NBFC credit inclusion.'}
                         </p>
                       </div>
 
@@ -661,9 +685,11 @@ export default function App() {
                         <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
                           03
                         </div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Direct Bank &amp; NBFC Submission</h3>
+                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Direct Underwriting Submission</h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          Formal CAM dossier forwarded to your matched lender among our 8 institutional partners with real-time app tracking.
+                          {showPartners
+                            ? 'Formal CAM dossier forwarded to your matched lender among our 8 institutional partners with real-time app tracking.'
+                            : 'Formal CAM dossier processed through our direct underwriting desk with real-time digital application tracking.'}
                         </p>
                       </div>
 
@@ -713,7 +739,7 @@ export default function App() {
               </div>
             )}
 
-            {activeCustomerTab === 'partners' && (
+            {showPartners && activeCustomerTab === 'partners' && (
               <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />
             )}
 
@@ -742,13 +768,15 @@ export default function App() {
           aria-label="Mobile Navigation"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg pb-safe no-print"
         >
-          <div className="grid grid-cols-5 items-center h-[58px] px-1">
+          <div className={`grid ${showPartners ? 'grid-cols-5' : 'grid-cols-4'} items-center h-[58px] px-1`}>
             {[
-              { id: 'home', label: 'Home', icon: Home },
-              { id: 'partners', label: 'Partners', icon: Building2 },
-              { id: 'calculator', label: 'EMI Calc', icon: Calculator },
-              { id: 'track', label: 'Track', icon: Search },
-            ].map((item) => {
+              { id: 'home', label: 'Home', icon: Home, visible: true },
+              { id: 'partners', label: 'Partners', icon: Building2, visible: showPartners },
+              { id: 'calculator', label: 'EMI Calc', icon: Calculator, visible: true },
+              { id: 'track', label: 'Track', icon: Search, visible: true },
+            ]
+              .filter((item) => item.visible)
+              .map((item) => {
               const Icon = item.icon;
               const active = activeCustomerTab === item.id;
               return (

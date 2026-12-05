@@ -9,6 +9,7 @@ import {
 } from '../../types/loan';
 import {
   getPartnersConfig,
+  getShowLendingPartners,
   getWebsiteConfig,
   getAppConfig,
   getLoginSecurityLogs,
@@ -324,6 +325,12 @@ export const CreditHealthSemicircleCard: React.FC<CreditHealthSemicircleProps> =
   onApplyBest,
 }) => {
   const { t } = useLanguage();
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
+  useEffect(() => {
+    const sync = () => setShowPartners(getShowLendingPartners());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
   const clamped = Math.max(300, Math.min(900, score));
   const normalized = (clamped - 300) / 600; // 0 .. 1
   const needleAngleDeg = -90 + normalized * 180; // -90deg left to +90deg right
@@ -354,10 +361,15 @@ export const CreditHealthSemicircleCard: React.FC<CreditHealthSemicircleProps> =
     },
     {
       title: t('500+ CIBIL? Build back to 720+', '500+ स्कोर को 720+ तक बढ़ाएं'),
-      body: t(
-        'Start with Muthoot, Home Credit or Si Creva & pay 6 timely EMIs to unlock 10.25% prime bank rates.',
-        'Muthoot या Home Credit से शुरुआत करके 6 समय पर EMI भरें और प्राइम बैंक रेट पाएं।'
-      ),
+      body: showPartners
+        ? t(
+            'Start with Muthoot, Home Credit or Si Creva & pay 6 timely EMIs to unlock 10.25% prime bank rates.',
+            'Muthoot या Home Credit से शुरुआत करके 6 समय पर EMI भरें और प्राइम बैंक रेट पाएं।'
+          )
+        : t(
+            'Start with an entry credit-builder loan & pay 6 timely EMIs to unlock 10.25% prime bank rates.',
+            'शुरुआती क्रेडिट बिल्डर लोन पर 6 समय पर EMI भरें और कम ब्याज वाले प्राइम रेट पाएं।'
+          ),
     },
   ];
 
@@ -425,13 +437,20 @@ export const CreditHealthSemicircleCard: React.FC<CreditHealthSemicircleProps> =
                 <span>Credit Health Matters · Zero Score Impact</span>
               </span>
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 dark:text-white">
-                {t(
-                  'Know Your Score & 8-Bank Pre-Approval Status Today',
-                  'आज ही अपना स्कोर और 8 बैंकों में प्री-अप्रूवल जांचें'
-                )}
+                {showPartners
+                  ? t(
+                      'Know Your Score & 8-Bank Pre-Approval Status Today',
+                      'आज ही अपना स्कोर और 8 बैंकों में प्री-अप्रूवल जांचें'
+                    )
+                  : t(
+                      'Know Your Credit Score & Pre-Approval Status Today',
+                      'आज ही अपना क्रेडिट स्कोर और प्री-अप्रूवल जांचें'
+                    )}
               </h2>
               <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                {matchedCount} of {totalPartners} RBI partners match score {clamped}. Adjust slider below to simulate approval power immediately.
+                {showPartners
+                  ? `${matchedCount} of ${totalPartners} RBI partners match score ${clamped}. Adjust slider below to simulate approval power immediately.`
+                  : `Score ${clamped} unlocks matched credit offers. Adjust slider below to simulate your approval power immediately.`}
               </p>
             </div>
 
@@ -819,6 +838,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   const [pinDraft, setPinDraft] = useState<string>(() => getBiometricPrefs(client.id).backupPin);
   const [cms, setCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
   const [appCfg, setAppCfg] = useState<AppAdminConfig>(() => getAppConfig());
+  const showPartners = cms.showLendingPartners === true && appCfg.showLendingPartnersBar !== false;
   const [partners, setPartners] = useState(() => getPartnersConfig().filter((p) => p.isActive !== false));
   const [cloudAuth, setCloudAuth] = useState<CloudAuthState>(() => getCloudAuthState());
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -1298,7 +1318,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
         <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FEF6DA] to-[#FDE68A]/80 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/35 rounded-2xl border border-amber-300 dark:border-amber-500/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5 text-xs">
             <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
-              {activeApprovedApp.assignedPartner} · App {activeApprovedApp.id} · {deskLoanId}
+              {showPartners ? activeApprovedApp.assignedPartner : 'Udaan Credit Desk'} · App {activeApprovedApp.id} · {deskLoanId}
             </span>
             <strong className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums block">
               {t('Sanctioned Amount:', 'स्वीकृत राशि:')}{' '}
@@ -1307,7 +1327,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <LiveSyncStatusIndicator
-              partnerName={activeApprovedApp.assignedPartner}
+              partnerName={showPartners ? activeApprovedApp.assignedPartner : 'Udaan Credit Desk'}
               updatedAt={activeApprovedApp.updatedAt}
               onManualSync={() => onAppUpdated?.()}
             />
@@ -3403,7 +3423,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       { id: 'about_us', label: t('About Udaan Finance', 'हमारे बारे में (About Us)'), icon: Info, visible: appCfg.showPolicyReader !== false },
       { id: 'legal', label: t('Legal & Fair Practices', 'कानूनी व नियम (Legal)'), icon: Scale, visible: appCfg.showPolicyReader !== false },
       { id: 'grievance_policy', label: t('Grievance Redressal Policy', 'शिकायत निवारण नीति'), icon: ShieldAlert, visible: appCfg.showPolicyReader !== false },
-      { id: 'lending_partners', label: t('Authorized Lending Partners (8)', 'हमारे 8 पार्टनर बैंक'), icon: Building2, visible: appCfg.showLendingPartnersBar !== false },
+      { id: 'lending_partners', label: t('Authorized Lending Partners (8)', 'हमारे 8 पार्टनर बैंक'), icon: Building2, visible: showPartners },
       {
         id: 'lang',
         label: t('Change Language / भाषा बदलें', 'भाषा बदलें / Language'),
@@ -3910,11 +3930,14 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   if (screen === 'about_us') {
     const aboutTitle = t('About Udaan Finance', 'उड़ान फाइनेंस के बारे में');
     const htmlExport = `
-      <p>${cms.companyLegalName} (${cms.dsaCode}) is India's borrower-first mobile credit platform connecting salaried professionals, shop owners, MSMEs, and 500+ CIBIL inclusion applicants with 8 RBI-regulated banks and NBFCs.</p>
+      <p>${cms.companyLegalName} (${cms.dsaCode}) is India's borrower-first mobile credit platform connecting salaried professionals, shop owners, MSMEs, and 500+ CIBIL inclusion applicants with ${showPartners ? '8 RBI-regulated banks and NBFCs' : 'RBI-regulated banking & NBFC credit desks'}.</p>
       <h2>Why Apply Through Udaan Finance?</h2>
-      <p>Unlike automated rejection portals, our senior underwriters manually structure your Credit Appraisal Memo (CAM) and place your dossier with the highest-approval bank or NBFC — protecting your CIBIL score and locking negotiated interest rates.</p>
-      <h2>8 Direct RBI Lending Partners</h2>
-      <p>Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit &amp; TVS Credit.</p>
+      <p>Unlike automated rejection portals, our senior underwriters manually structure your Credit Appraisal Memo (CAM) and place your dossier with the highest-approval underwriting desk — protecting your CIBIL score and locking negotiated interest rates.</p>
+      ${
+        showPartners
+          ? '<h2>8 Direct RBI Lending Partners</h2><p>Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit &amp; TVS Credit.</p>'
+          : ''
+      }
     `;
 
     return (
@@ -3950,7 +3973,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 <strong className="text-slate-900 dark:text-slate-100">₹25,000 से ₹1 करोड़</strong> तक आसान लोन दिलाता है।
               </p>
               <p>
-                अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को Muthoot Finance, Home Credit, Si Creva, Piramal Finance, TVS Credit, Axis Bank, Bajaj Finserv और Aditya Birla Capital जैसे 8 RBI-पंजीकृत पार्टनर बैंकों से जोड़ती है।
+                {showPartners
+                  ? 'अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को Muthoot Finance, Home Credit, Si Creva, Piramal Finance, TVS Credit, Axis Bank, Bajaj Finserv और Aditya Birla Capital जैसे 8 RBI-पंजीकृत पार्टनर बैंकों से जोड़ती है।'
+                  : 'अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को RBI-पंजीकृत बैंकिंग व NBFC क्रेडिट डेस्क के माध्यम से प्रोसेस करती है।'}
               </p>
               <p>
                 <strong className="text-emerald-800 dark:text-emerald-400">₹0 एडवांस फीस गारंटी:</strong> लोन सैंक्शन से पहले Udaan Finance कभी कोई एडवांस फीस या कैश नहीं लेता।
@@ -3963,7 +3988,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 <span className="font-mono font-bold">{cms.dsaCode}</span>) is a transparent personal, business &amp; MSME loan platform offering sanctions starting from <strong className="text-slate-900 dark:text-slate-100">₹25,000 up to ₹1 Crore</strong>.
               </p>
               <p>
-                Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance connects your file directly to specialized RBI-registered NBFC inclusion desks including Muthoot Finance, Home Credit, Si Creva Capital, Piramal Finance &amp; TVS Credit — and prime bank desks like Axis Bank, Bajaj Finserv &amp; Aditya Birla Capital.
+                {showPartners
+                  ? 'Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance connects your file directly to specialized RBI-registered NBFC inclusion desks including Muthoot Finance, Home Credit, Si Creva Capital, Piramal Finance & TVS Credit — and prime bank desks like Axis Bank, Bajaj Finserv & Aditya Birla Capital.'
+                  : 'Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance routes your file directly through specialized RBI-registered banking and NBFC underwriting desks.'}
               </p>
               <p>
                 <strong className="text-emerald-800 dark:text-emerald-400">₹0 Advance Fee Guarantee:</strong> Udaan Finance never charges cash, registration fees, or UPI advance payments before bank sanction.
@@ -4066,6 +4093,31 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
   /* ==================== AUTHORIZED LENDING PARTNERS LIST ==================== */
   if (screen === 'lending_partners') {
+    if (!showPartners) {
+      return (
+        <div className="max-w-2xl mx-auto space-y-4">
+          {renderSubHeader(t('Credit Underwriting Desk', 'क्रेडिट अंडरराइटिंग डेस्क'), 'settings')}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 text-center space-y-3 text-xs">
+            <strong className="text-sm font-extrabold text-slate-900 dark:text-white block">
+              {t('Direct Credit Routing Active', 'डायरेक्ट क्रेडिट रूटिंग सक्रिय है')}
+            </strong>
+            <p className="text-slate-600 dark:text-slate-400">
+              {t(
+                'Partner listing is currently managed internally by the Udaan Finance Credit Desk.',
+                'लेंडिंग पार्टनर सूची वर्तमान में एडमिन द्वारा हाइड की गई है — आपका आवेदन सीधे क्रेडिट डेस्क से प्रोसेस होता है।'
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => setScreen('settings')}
+              className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-black"
+            >
+              {t('Back to Settings', 'सेटिंग्स पर वापस जाएं')}
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="max-w-3xl mx-auto space-y-4">
         {renderSubHeader(t('Authorized RBI Lending Partners', 'हमारे 8 RBI पार्टनर बैंक'), 'settings')}

@@ -6,7 +6,7 @@ import {
   LoanType,
   RegisteredClient,
 } from '../../types/loan';
-import { getPartnersConfig, updateRegisteredClient } from '../../utils/storage';
+import { getPartnersConfig, updateRegisteredClient, getShowLendingPartners } from '../../utils/storage';
 import { submitEligibilityToUnderReview } from '../../utils/quickEligibilitySubmit';
 import { formatINR } from '../../utils/formatters';
 import { useLanguage } from '../../utils/i18n';
@@ -77,6 +77,13 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
   const [partners] = useState<LendingPartnerInfo[]>(() =>
     getPartnersConfig().filter((p) => p.isActive !== false)
   );
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
+
+  useEffect(() => {
+    const sync = () => setShowPartners(getShowLendingPartners());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
 
   const [panInput, setPanInput] = useState<string>(client.panNumber || '');
   const [monthlyIncome, setMonthlyIncome] = useState<number>(client.monthlySalary || 35000);
@@ -242,7 +249,9 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
               <span>
                 {cibilEnabled
                   ? t('Next: CIBIL & Eligibility Parameters', 'अगला कदम: CIBIL व पात्रता जांच')
-                  : t('Next: Bank Selection & Apply', 'अगला कदम: बैंक चुनें व अप्लाई करें')}
+                  : showPartners
+                  ? t('Next: Bank Selection & Apply', 'अगला कदम: बैंक चुनें व अप्लाई करें')
+                  : t('Next: Confirm Profile & Apply', 'अगला कदम: प्रोफाइल कन्फर्म करें व अप्लाई करें')}
               </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -261,10 +270,15 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
                   {t('Income, PAN & Credit Eligibility Parameters', 'आय, PAN और लोन पात्रता विकल्प')}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t(
-                    'Adjust income, existing EMIs or score posture to calculate instant loan eligibility across 8 RBI banks.',
-                    'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत 8 बैंकों में अपनी पात्रता देखें।'
-                  )}
+                  {showPartners
+                    ? t(
+                        'Adjust income, existing EMIs or score posture to calculate instant loan eligibility across 8 RBI banks.',
+                        'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत 8 बैंकों में अपनी पात्रता देखें।'
+                      )
+                    : t(
+                        'Adjust income, existing EMIs or score posture to calculate your instant loan eligibility.',
+                        'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत अपनी लोन पात्रता देखें।'
+                      )}
                 </p>
               </div>
               <button
@@ -404,12 +418,25 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 space-y-1">
-                <span className="text-[11px] text-amber-800 dark:text-amber-300 block">
-                  {t('RBI Partners Matched', 'उपलब्ध RBI बैंक')}
-                </span>
-                <strong className="font-mono text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 tabular-nums block">
-                  {matchedPartners.length} / {partners.length}
-                </strong>
+                {showPartners ? (
+                  <>
+                    <span className="text-[11px] text-amber-800 dark:text-amber-300 block">
+                      {t('RBI Partners Matched', 'उपलब्ध RBI बैंक')}
+                    </span>
+                    <strong className="font-mono text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 tabular-nums block">
+                      {matchedPartners.length} / {partners.length}
+                    </strong>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[11px] text-amber-800 dark:text-amber-300 block">
+                      {t('Underwriting Desk', 'अंडरराइटिंग डेस्क')}
+                    </span>
+                    <strong className="font-mono text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 tabular-nums block">
+                      {t('Active ✓', 'सक्रिय ✓')}
+                    </strong>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -470,13 +497,20 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100">
-                  {t('Confirm Preferred Bank & Borrower Profile', 'पसंदीदा बैंक व प्रोफाइल कन्फर्म करें')}
+                  {showPartners
+                    ? t('Confirm Preferred Bank & Borrower Profile', 'पसंदीदा बैंक व प्रोफाइल कन्फर्म करें')
+                    : t('Confirm Borrower Profile & Apply', 'प्रोफाइल कन्फर्म करें व अप्लाई करें')}
                 </h2>
                 <p className="text-slate-500 dark:text-slate-400">
-                  {t(
-                    'Select your primary bank or let Udaan route your application to the fastest approval match.',
-                    'अपना पसंदीदा बैंक चुनें या बेस्ट रेट वाले बैंक से तुरंत अप्रूवल पाएं।'
-                  )}
+                  {showPartners
+                    ? t(
+                        'Select your primary bank or let Udaan route your application to the fastest approval match.',
+                        'अपना पसंदीदा बैंक चुनें या बेस्ट रेट वाले बैंक से तुरंत अप्रूवल पाएं।'
+                      )
+                    : t(
+                        'Confirm your city and PAN details to submit directly to the Udaan Credit Underwriting Desk.',
+                        'सीधे उड़ान क्रेडिट डेस्क पर आवेदन के लिए अपना शहर व PAN विवरण कन्फर्म करें।'
+                      )}
                 </p>
               </div>
               <span className="text-emerald-700 dark:text-emerald-400 font-bold inline-flex items-center gap-1 shrink-0">
@@ -485,26 +519,28 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1.5">
-                  Preferred Banking Partner
-                </label>
-                <select
-                  value={preferredPartner}
-                  onChange={(e) =>
-                    setPreferredPartner(e.target.value as LendingPartnerName | 'Best Match')
-                  }
-                  className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-slate-900 dark:text-slate-100 text-base sm:text-sm"
-                >
-                  <option value="Best Match">Best Match (Auto-Route Top Rate)</option>
-                  {partners.map((p) => (
-                    <option key={p.id} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className={`grid grid-cols-1 ${showPartners ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
+              {showPartners && (
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1.5">
+                    Preferred Banking Partner
+                  </label>
+                  <select
+                    value={preferredPartner}
+                    onChange={(e) =>
+                      setPreferredPartner(e.target.value as LendingPartnerName | 'Best Match')
+                    }
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-semibold text-slate-900 dark:text-slate-100 text-base sm:text-sm"
+                  >
+                    <option value="Best Match">Best Match (Auto-Route Top Rate)</option>
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1.5">City</label>
@@ -567,7 +603,9 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
                   type="submit"
                   className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-slate-700 border border-amber-300 dark:border-slate-700 text-amber-950 dark:text-amber-300 font-bold transition-colors"
                 >
-                  {t('Save Bank Choice', 'बैंक प्राथमिकता सेव करें')}
+                  {showPartners
+                    ? t('Save Bank Choice', 'बैंक प्राथमिकता सेव करें')
+                    : t('Save Profile', 'प्रोफाइल सेव करें')}
                 </button>
                 {clientApps.length === 0 && (
                   <button

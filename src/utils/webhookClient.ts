@@ -773,7 +773,9 @@ export async function lookupClientAccountApi(params: {
   }
 }
 
-export async function syncClientRecordToServerApi(payload: {
+const PENDING_SYNC_QUEUE_KEY = 'vittriddhi_pending_server_sync_v1';
+
+type ClientSyncPayload = {
   client?: unknown;
   application?: unknown;
   notification?: unknown;
@@ -781,7 +783,127 @@ export async function syncClientRecordToServerApi(payload: {
   grievance?: unknown;
   securityLog?: unknown;
   duplicateAttempt?: unknown;
-}): Promise<{
+};
+
+function stripHeavyMediaFromSyncPayload(payload: ClientSyncPayload): ClientSyncPayload {
+  const cloned = { ...payload };
+  if (cloned.client && typeof cloned.client === 'object') {
+    const c = { ...(cloned.client as Record<string, unknown>) };
+    delete c.bankStatementFileDataUrl;
+    if (Array.isArray(c.kycDocuments)) {
+      c.kycDocuments = (c.kycDocuments as Record<string, unknown>[]).map((d) => ({
+        ...d,
+        fileDataUrl: undefined,
+      }));
+    }
+    cloned.client = c;
+  }
+  if (cloned.application && typeof cloned.application === 'object') {
+    const a = { ...(cloned.application as Record<string, unknown>) };
+    if (Array.isArray(a.documents)) {
+      a.documents = (a.documents as Record<string, unknown>[]).map((d) => ({
+        ...d,
+        fileDataUrl: undefined,
+      }));
+    }
+    cloned.application = a;
+  }
+  return cloned;
+}
+
+function enqueuePendingServerSync(payload: ClientSyncPayload): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_QUEUE_KEY);
+    const list: ClientSyncPayload[] = raw ? JSON.parse(raw) : [];
+    const next = Array.isArray(list) ? [...list, payload].slice(-12) : [payload];
+    try {
+      localStorage.setItem(PENDING_SYNC_QUEUE_KEY, JSON.stringify(next));
+    } catch {
+      const compact = next.map(stripHeavyMediaFromSyncPayload);
+      localStorage.setItem(PENDING_SYNC_QUEUE_KEY, JSON.stringify(compact));
+    }
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+async function postClientSyncPayload(payload: ClientSyncPayload): Promise<{
+  ok: boolean;
+  duplicateBlocked?: boolean;
+  existingAppId?: string;
+  existingStatus?: string;
+  error?: string;
+}> {
+  const clientToken = getClientSessionToken();
+  const bodyStr = JSON.stringify(payload);
+  // Browsers silently abort fetch() with keepalive:true if body exceeds 64 KiB
+  const canKeepalive = bodyStr.length <= 50_000;
+  const res = await fetch(apiUrl('/api/portal/client-sync'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(clientToken ? { 'X-Udaan-Client-Token': clientToken } : {}),
+    },
+    body: bodyStr,
+    ...(canKeepalive ? { keepalive: true } : {}),
+  });
+  const data = await res.json().catch(() => ({ ok: res.ok }));
+  return {
+    ok: Boolean(res.ok && data?.ok !== false),
+    duplicateBlocked: Boolean(data?.duplicateBlocked),
+    existingAppId: typeof data?.existingAppId === 'string' ? data.existingAppId : undefined,
+    existingStatus: typeof data?.existingStatus === 'string' ? data.existingStatus : undefined,
+    error: typeof data?.error === 'string' ? data.error : !res.ok ? `HTTP ${res.status}` : undefined,
+  };
+}
+
+let isFlushingPendingSync = false;
+
+export async function flushPendingServerSyncQueue(): Promise<number> {
+  if (typeof localStorage === 'undefined' || isFlushingPendingSync) return 0;
+  isFlushingPendingSync = true;
+  let flushed = 0;
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_QUEUE_KEY);
+    if (!raw) return 0;
+    const queue = JSON.parse(raw);
+    if (!Array.isArray(queue) || queue.length === 0) return 0;
+
+    const remaining: ClientSyncPayload[] = [];
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i] as ClientSyncPayload;
+      try {
+        const result = await postClientSyncPayload(item);
+        if (result.ok || result.duplicateBlocked) {
+          flushed += 1;
+        } else {
+          remaining.push(item, ...queue.slice(i + 1));
+          break;
+        }
+      } catch {
+        remaining.push(item, ...queue.slice(i + 1));
+        break;
+      }
+    }
+    if (remaining.length === 0) {
+      localStorage.removeItem(PENDING_SYNC_QUEUE_KEY);
+    } else {
+      try {
+        localStorage.setItem(PENDING_SYNC_QUEUE_KEY, JSON.stringify(remaining));
+      } catch {
+        localStorage.removeItem(PENDING_SYNC_QUEUE_KEY);
+      }
+    }
+  } catch {
+    // ignore malformed queue
+  } finally {
+    isFlushingPendingSync = false;
+  }
+  return flushed;
+}
+
+export async function syncClientRecordToServerApi(payload: ClientSyncPayload): Promise<{
   ok: boolean;
   duplicateBlocked?: boolean;
   existingAppId?: string;
@@ -789,26 +911,17 @@ export async function syncClientRecordToServerApi(payload: {
   error?: string;
 }> {
   try {
-    const clientToken = getClientSessionToken();
-    const res = await fetch(apiUrl('/api/portal/client-sync'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(clientToken ? { 'X-Udaan-Client-Token': clientToken } : {}),
-      },
-      body: JSON.stringify(payload),
-      keepalive: true,
-    });
-    const data = await res.json().catch(() => ({ ok: res.ok }));
+    const result = await postClientSyncPayload(payload);
+    if (!result.ok && !result.duplicateBlocked) {
+      enqueuePendingServerSync(payload);
+    }
+    return result;
+  } catch (err) {
+    enqueuePendingServerSync(payload);
     return {
-      ok: Boolean(res.ok && data?.ok !== false),
-      duplicateBlocked: Boolean(data?.duplicateBlocked),
-      existingAppId: typeof data?.existingAppId === 'string' ? data.existingAppId : undefined,
-      existingStatus: typeof data?.existingStatus === 'string' ? data.existingStatus : undefined,
-      error: typeof data?.error === 'string' ? data.error : undefined,
+      ok: false,
+      error: err instanceof Error ? err.message : 'Network unavailable — queued for automatic sync retry.',
     };
-  } catch {
-    return { ok: true };
   }
 }
 
@@ -873,11 +986,11 @@ export async function pushAdminPortalStateApi(payload: {
   grievances?: unknown[];
   securityLogs?: unknown[];
   duplicateAttempts?: unknown[];
-}): Promise<void> {
+}): Promise<boolean> {
   const token = getAdminSessionToken();
-  if (!token) return;
+  if (!token) return false;
   try {
-    await fetch(apiUrl('/api/portal/admin-sync'), {
+    const res = await fetch(apiUrl('/api/portal/admin-sync'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -885,8 +998,9 @@ export async function pushAdminPortalStateApi(payload: {
       },
       body: JSON.stringify(payload),
     });
+    return res.ok;
   } catch {
-    // non-blocking server sync
+    return false;
   }
 }
 

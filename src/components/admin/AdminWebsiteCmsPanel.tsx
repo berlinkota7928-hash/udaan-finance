@@ -6,7 +6,12 @@ import {
   LendingPartnerName,
   CustomerAdvantageItem,
 } from '../../types/loan';
-import { getWebsiteConfig, saveWebsiteConfig } from '../../utils/storage';
+import {
+  getWebsiteConfig,
+  saveWebsiteConfig,
+  getAppConfig,
+  saveAppConfig,
+} from '../../utils/storage';
 import { DEFAULT_WEBSITE_CONFIG } from '../../data/appConfig';
 import {
   Save,
@@ -52,11 +57,18 @@ export const AdminWebsiteCmsPanel: React.FC = () => {
   const handleSaveAll = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     saveWebsiteConfig(cms);
+    const appCfg = getAppConfig();
+    const wantPartners = cms.showLendingPartners === true;
+    if (appCfg.showLendingPartnersBar !== wantPartners) {
+      saveAppConfig({ ...appCfg, showLendingPartnersBar: wantPartners });
+    }
     showSaved('All Website, Trust Charter, KFS & RM changes are now LIVE on Customer Side!');
   };
 
   const handleResetDefaults = () => {
     saveWebsiteConfig(DEFAULT_WEBSITE_CONFIG);
+    const appCfg = getAppConfig();
+    saveAppConfig({ ...appCfg, showLendingPartnersBar: DEFAULT_WEBSITE_CONFIG.showLendingPartners === true });
     setCms(DEFAULT_WEBSITE_CONFIG);
     showSaved('Website CMS restored to default company settings.');
   };
@@ -458,6 +470,7 @@ export const AdminWebsiteCmsPanel: React.FC = () => {
         {/* Section Visibility Toggles */}
         <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-4">
           {[
+            { key: 'showLendingPartners', label: 'Show Lending Partners (ON/OFF)' },
             { key: 'showCustomerAdvantage', label: 'Show Why Apply Through Us Cards' },
             { key: 'showZeroFeeCharter', label: 'Show ₹0 Advance Fee Charter' },
             { key: 'showKfsSimulator', label: 'Show RBI KFS Cost Simulator' },

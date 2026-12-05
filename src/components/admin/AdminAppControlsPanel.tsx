@@ -9,6 +9,7 @@ import {
 import {
   getAppConfig,
   saveAppConfig,
+  setShowLendingPartnersMaster,
   updateLoanProductConfig,
   getRegisteredClients,
   getApplications,
@@ -192,7 +193,14 @@ export const AdminAppControlsPanel: React.FC = () => {
   };
 
   const handleQuickToggle = (field: keyof AppAdminConfig, label: string) => {
-    const next = { ...config, [field]: !config[field] };
+    const nextVal = !config[field];
+    if (field === 'showLendingPartnersBar') {
+      setShowLendingPartnersMaster(Boolean(nextVal));
+      setConfig((prev) => ({ ...prev, showLendingPartnersBar: Boolean(nextVal) }));
+      flashNotice(`All Website & App Lending Partners: ${nextVal ? 'ON (Visible)' : 'OFF (Hidden)'}.`);
+      return;
+    }
+    const next = { ...config, [field]: nextVal };
     setConfig(next);
     saveAppConfig(next);
     flashNotice(`${label}: ${next[field] ? 'Enabled' : 'Hidden'} for mobile clients.`);

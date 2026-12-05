@@ -12,6 +12,7 @@ import {
   setActiveCustomerId,
   getWebsiteConfig,
   getAppConfig,
+  getShowLendingPartners,
   addClientNotification,
   buildNotificationForApplication,
   buildPremiumBankingEmailHtml,
@@ -57,6 +58,7 @@ import {
 } from '../../utils/applyDraftStorage';
 import { LENDING_PARTNERS } from '../../data/partners';
 import { useLanguage } from '../../utils/i18n';
+import { speakGuideText, stopGuideSpeech } from '../../utils/audioGuide';
 import { PartnerLogo } from '../common/BankLogos';
 import {
   X,
@@ -86,6 +88,9 @@ import {
   PencilLine,
   ChevronDown,
   MapPin,
+  Languages,
+  Volume2,
+  Zap,
 } from 'lucide-react';
 
 interface ApplyLoanModalProps {
@@ -181,7 +186,8 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   defaultTenure = 48,
   prefillClient = null,
 }) => {
-  const { t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
+  const [applyMode, setApplyMode] = useState<'quick' | 'full'>('quick');
   const [step, setStep] = useState<number>(1);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -192,8 +198,15 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   const [purpose, setPurpose] = useState<string>('');
   const [isPurposePickerOpen, setIsPurposePickerOpen] = useState<boolean>(false);
   const [isCustomPurposeMode, setIsCustomPurposeMode] = useState<boolean>(false);
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
   const [preferredPartner, setPreferredPartner] =
     useState<LendingPartnerName | 'Best Match'>(defaultPartner);
+
+  useEffect(() => {
+    const syncPartnersFlag = () => setShowPartners(getShowLendingPartners());
+    window.addEventListener('vittriddhi_storage_update', syncPartnersFlag);
+    return () => window.removeEventListener('vittriddhi_storage_update', syncPartnersFlag);
+  }, []);
 
   // Step 2: Identity & Address KYC
   const [fullName, setFullName] = useState<string>('');
@@ -253,6 +266,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   const [docUploadNotice, setDocUploadNotice] = useState<string | null>(null);
+  const [uploadingDocKey, setUploadingDocKey] = useState<string | null>(null);
   const [docAttachments, setDocAttachments] = useState<Record<string, AttachedFileMeta>>({
     pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
     aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
@@ -297,7 +311,10 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     const draft = loadApplyModalDraft();
     if (draft && draft.isOpen) {
       draftLoadedRef.current = true;
-      setStep(Math.min(5, Math.max(1, draft.step || 1)));
+      const restoredMode: 'quick' | 'full' =
+        draft.applyMode === 'full' || (draft.step || 1) > 2 ? 'full' : 'quick';
+      setApplyMode(restoredMode);
+      setStep(Math.min(restoredMode === 'quick' ? 2 : 5, Math.max(1, draft.step || 1)));
       setValidationError(null);
       setLoanType(draft.loanType || defaultLoanType);
       setAmount(draft.amount || defaultAmount);
@@ -340,6 +357,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       return;
     }
 
+    setApplyMode('quick');
     setStep(1);
     setValidationError(null);
     setLoanType(defaultLoanType);
@@ -349,12 +367,13 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     setIsPurposePickerOpen(false);
     setIsCustomPurposeMode(false);
     setDocUploadNotice(null);
-    setDocAttachments({
+    setUploadingDocKey(null);
+    const defaultAttachments: Record<string, AttachedFileMeta> = {
       pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
       aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
       income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
       bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-    });
+    };
     setSelfiePreviewUrl(null);
     setSelfieFileName('');
     setSelfieSizeLabel('');
@@ -386,9 +405,76 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       setEmploymentType(prefillClient.employmentType);
       setMonthlyIncome(prefillClient.monthlySalary);
       if (prefillClient.panNumber) setPanNumber(prefillClient.panNumber);
+      if (prefillClient.kycSelfieDataUrl) {
+        setSelfiePreviewUrl(prefillClient.kycSelfieDataUrl);
+        setSelfieFileName(`KYC_Selfie_${prefillClient.id}.jpg`);
+        setSelfieSizeLabel('Saved in KYC ✓');
+        setSelfieVerifyRef(
+          prefillClient.selfieStatus === 'Verified' ? 'VERIFIED-KYC' : 'PRE-UPLOADED'
+        );
+      }
+      const preDocs = prefillClient.kycDocuments || [];
+      const panSaved = preDocs.find((d) => /\bpan\b/i.test(d.name) && d.status !== 'Not Uploaded');
+      if (panSaved) {
+        defaultAttachments.pan = {
+          fileName: panSaved.fileName,
+          fileSize: panSaved.fileSize || 'Saved ✓',
+          attached: true,
+          userUploaded: true,
+          ...(panSaved.fileDataUrl ? { fileDataUrl: panSaved.fileDataUrl } : {}),
+          ...(panSaved.mimeType ? { mimeType: panSaved.mimeType } : {}),
+        };
+      }
+      const aadhaarSaved = preDocs.find(
+        (d) => /aadhaar|uid/i.test(d.name) && d.status !== 'Not Uploaded'
+      );
+      if (aadhaarSaved) {
+        defaultAttachments.aadhaar = {
+          fileName: aadhaarSaved.fileName,
+          fileSize: aadhaarSaved.fileSize || 'Saved ✓',
+          attached: true,
+          userUploaded: true,
+          ...(aadhaarSaved.fileDataUrl ? { fileDataUrl: aadhaarSaved.fileDataUrl } : {}),
+          ...(aadhaarSaved.mimeType ? { mimeType: aadhaarSaved.mimeType } : {}),
+        };
+      }
+      const incomeSaved = preDocs.find(
+        (d) => /salary|itr|income|form 16|gst/i.test(d.name) && d.status !== 'Not Uploaded'
+      );
+      if (incomeSaved) {
+        defaultAttachments.income = {
+          fileName: incomeSaved.fileName,
+          fileSize: incomeSaved.fileSize || 'Saved ✓',
+          attached: true,
+          userUploaded: true,
+          ...(incomeSaved.fileDataUrl ? { fileDataUrl: incomeSaved.fileDataUrl } : {}),
+          ...(incomeSaved.mimeType ? { mimeType: incomeSaved.mimeType } : {}),
+        };
+      }
+      const bankSaved =
+        preDocs.find((d) => /bank statement/i.test(d.name) && d.status !== 'Not Uploaded') ||
+        (prefillClient.bankStatementUploadedAt || prefillClient.bankStatementFileDataUrl
+          ? {
+              fileName: prefillClient.bankStatementFileName || 'Bank_Statement.pdf',
+              fileSize: prefillClient.bankStatementFileSize || 'Saved ✓',
+              fileDataUrl: prefillClient.bankStatementFileDataUrl,
+              mimeType: prefillClient.bankStatementMimeType,
+            }
+          : undefined);
+      if (bankSaved) {
+        defaultAttachments.bankStmt = {
+          fileName: bankSaved.fileName,
+          fileSize: bankSaved.fileSize || 'Saved ✓',
+          attached: true,
+          userUploaded: true,
+          ...(bankSaved.fileDataUrl ? { fileDataUrl: bankSaved.fileDataUrl } : {}),
+          ...(bankSaved.mimeType ? { mimeType: bankSaved.mimeType } : {}),
+        };
+      }
     } else {
       setCity('');
     }
+    setDocAttachments(defaultAttachments);
   }, [isOpen, defaultLoanType, defaultAmount, defaultTenure, defaultPartner, prefillClient]);
 
   // Continuously persist lightweight draft while open so Android low-memory reloads resume right at the active step
@@ -396,6 +482,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     if (!isOpen || !wasOpenRef.current) return;
     saveApplyModalDraft({
       isOpen: true,
+      applyMode,
       step,
       loanType,
       amount,
@@ -436,6 +523,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     });
   }, [
     isOpen,
+    applyMode,
     step,
     loanType,
     amount,
@@ -729,33 +817,63 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     if (file.size > 15 * 1024 * 1024) {
       setValidationError(
         t(
-          `"${file.name}" exceeds 15 MB limit. Please choose a smaller PDF or image.`,
+          `"${file.name}" exceeds 15 MB limit. Please choose a smaller PDF or photo.`,
           `"${file.name}" 15 MB से बड़ी फाइल है। कृपया छोटी PDF या फोटो चुनें।`
         )
       );
       return;
     }
+
     setValidationError(null);
+    setUploadingDocKey(key);
     const cleanName = file.name.slice(0, 90);
     const sizeLabel = formatFileSize(file.size);
-    const previewRes = await prepareDocumentPreviewDataUrl(file);
-    setDocAttachments((prev) => ({
-      ...prev,
-      [key]: {
-        fileName: cleanName,
-        fileSize: sizeLabel,
-        attached: true,
-        userUploaded: true,
-        ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
-        ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
-      },
-    }));
-    setDocUploadNotice(
-      t(
-        `Uploaded "${cleanName}" (${sizeLabel}) ✓`,
-        `"${cleanName}" (${sizeLabel}) अपलोड हो गया ✓`
-      )
-    );
+    const isImageFile =
+      (file.type || '').toLowerCase().startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|heic|heif|bmp)$/i.test(file.name);
+
+    try {
+      const previewRes = await prepareDocumentPreviewDataUrl(file);
+      if (isImageFile && !previewRes.fileDataUrl) {
+        setValidationError(
+          previewRes.skippedReason ||
+            t(
+              'Phone memory limit hit while reading camera photo. Please select a saved photo or screenshot from Gallery.',
+              'फ़ोन मेमोरी कम होने से फोटो लोड नहीं हो सकी। कृपया Gallery से फोटो या Screenshot चुनें।'
+            )
+        );
+        return;
+      }
+
+      setDocAttachments((prev) => ({
+        ...prev,
+        [key]: {
+          fileName: cleanName,
+          fileSize: sizeLabel,
+          attached: true,
+          userUploaded: true,
+          ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
+          ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
+        },
+      }));
+      setDocUploadNotice(
+        previewRes.skippedReason
+          ? `${cleanName} (${sizeLabel}) attached ✓ · ${previewRes.skippedReason}`
+          : t(
+              `Uploaded "${cleanName}" (${sizeLabel}) ✓`,
+              `"${cleanName}" (${sizeLabel}) अपलोड हो गया ✓`
+            )
+      );
+    } catch {
+      setValidationError(
+        t(
+          'Unable to attach this file due to low device memory. Please close other apps or pick a smaller Gallery image.',
+          'कम मेमोरी के कारण फाइल अपलोड नहीं हो सकी। कृपया Gallery से छोटी फोटो या Screenshot चुनें।'
+        )
+      );
+    } finally {
+      setUploadingDocKey(null);
+    }
   };
 
   const handleNextStep = () => {
@@ -941,6 +1059,58 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       );
       return;
     }
+    if (applyMode === 'quick') {
+      const cleanPhone = mobile.replace(/\D/g, '');
+      if (!fullName.trim() || cleanPhone.length < 10) {
+        setValidationError(
+          t(
+            'Please enter your Full Name (as per PAN) and valid 10-digit Mobile Number.',
+            'कृपया अपना पूरा नाम (PAN के अनुसार) और सही 10 अंकों का मोबाइल नंबर लिखें।'
+          )
+        );
+        return;
+      }
+      if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(panNumber.trim())) {
+        setValidationError(
+          t(
+            'Please enter a valid 10-character PAN Card Number (e.g., ABCPS8912K).',
+            'कृपया सही 10-अक्षरों का PAN नंबर दर्ज करें (जैसे ABCPS8912K)।'
+          )
+        );
+        return;
+      }
+      if (!city.trim()) {
+        setValidationError(
+          t(
+            'Please enter your City name so we can match the right lender desk.',
+            'कृपया अपने शहर (City) का नाम लिखें।'
+          )
+        );
+        return;
+      }
+      if (pincode.trim() && pincode.replace(/\D/g, '').length !== 6) {
+        setValidationError(
+          t(
+            'If entering a PIN code, please enter all 6 digits (or leave blank).',
+            'यदि पिन कोड लिख रहे हैं तो पूरे 6 अंक लिखें (या खाली छोड़ दें)।'
+          )
+        );
+        return;
+      }
+      const quickGeoCheck = evaluateGeoFenceAccess({
+        city: city.trim(),
+        state: state.trim(),
+        config: appConfig,
+      });
+      if (!quickGeoCheck.allowed) {
+        setValidationError(
+          quickGeoCheck.reason ||
+            'Applications from your city or network are currently restricted by Admin Geo-Fencing.'
+        );
+        return;
+      }
+    }
+
     if (!noSpamConsent) {
       setValidationError('Please confirm single-lender consent so we keep your profile spam-free.');
       return;
@@ -1015,9 +1185,21 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
 
       const appId = generateUniqueApplicationId(getApplications().map((a) => a.id));
       const nowIso = new Date().toISOString();
+      const isQuickMode = applyMode === 'quick';
       const cleanAcct = bankAccountNumber.replace(/\D/g, '');
-      const acctLast4 = cleanAcct.slice(-4) || '0000';
-      const cleanIfsc = ifscCode.trim().toUpperCase();
+      const acctLast4 = isQuickMode ? cleanAcct.slice(-4) || '0000' : cleanAcct.slice(-4) || '0000';
+      const cleanIfsc = isQuickMode
+        ? ifscCode.trim().toUpperCase() || 'PENDING0000'
+        : ifscCode.trim().toUpperCase();
+      const cleanPhone10 = mobile.replace(/\D/g, '').slice(-10);
+      const resolvedEmail =
+        email.trim() && email.includes('@')
+          ? email.trim()
+          : `${cleanPhone10 || 'client'}@client.udaanloan.in`;
+      const resolvedPin =
+        pincode.replace(/\D/g, '').length === 6 ? pincode.replace(/\D/g, '') : '400001';
+      const resolvedCity = city.trim() || pincodeData?.city || 'Mumbai';
+      const resolvedState = state.trim() || pincodeData?.state || 'India';
 
       // Store local selfie preview safely in sessionStorage (never put raw base64 blobs inside Firestore)
       if (selfiePreviewUrl) {
@@ -1033,14 +1215,23 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           id: `doc-${Date.now()}-selfie`,
           name: 'Live Selfie / Liveness Photo KYC',
           category: 'Identity Proof',
-          fileName: selfieFileName || `live_selfie_${appId}.jpg`,
-          fileSize: selfieSizeLabel || '240 KB',
+          fileName:
+            selfiePreviewUrl
+              ? selfieFileName || `live_selfie_${appId}.jpg`
+              : 'Pending Live Selfie Upload',
+          fileSize: selfiePreviewUrl ? selfieSizeLabel || '240 KB' : 'Upload after submit',
           uploadedAt: nowIso,
-          status: selfieVerifyRef ? 'Verified' : 'Pending Review',
+          status: !selfiePreviewUrl
+            ? 'Not Uploaded'
+            : selfieVerifyRef
+            ? 'Verified'
+            : 'Pending Review',
           ...(selfiePreviewUrl
             ? { fileDataUrl: selfiePreviewUrl, mimeType: 'image/jpeg' }
             : {}),
-          reviewNote: selfieVerifyRef
+          reviewNote: !selfiePreviewUrl
+            ? 'Quick 2-Step intake — client can upload via Track link or Profile.'
+            : selfieVerifyRef
             ? `Face Liveness Token: ${selfieVerifyRef} · Captured at intake`
             : 'Live selfie photo captured during online application.',
         },
@@ -1108,26 +1299,26 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         updatedAt: nowIso,
         customer: {
           fullName: fullName.trim() || 'Borrower',
-          mobile: mobile.replace(/\D/g, '').slice(-10),
-          email: email.trim(),
-          city: city.trim() || pincodeData?.city || 'Mumbai',
-          state: state.trim() || pincodeData?.state || 'Maharashtra',
-          pincode: pincode.trim() || '400001',
+          mobile: cleanPhone10,
+          email: resolvedEmail,
+          city: resolvedCity,
+          state: resolvedState,
+          pincode: resolvedPin,
           panNumber: panNumber.trim().toUpperCase() || 'ABCDE1234F',
-          aadhaarLast4: aadhaarLast4.replace(/\D/g, '').slice(-4) || '1234',
+          aadhaarLast4: aadhaarLast4.replace(/\D/g, '').slice(-4) || '0000',
           dob: dob || '1992-01-01',
           gender,
           residenceType,
           currentAddress: area.trim()
-            ? `${area.trim()}, ${city.trim()}, ${state.trim()} - ${pincode.trim()}`
-            : `${city.trim() || 'Mumbai'}, ${state.trim() || 'Maharashtra'} - ${pincode.trim() || '400001'}`,
+            ? `${area.trim()}, ${resolvedCity}, ${resolvedState} - ${resolvedPin}`
+            : `${resolvedCity}, ${resolvedState} - ${resolvedPin}`,
         },
         financials: {
           employmentType,
-          employerOrBusinessName: employerName.trim() || 'Private Organization',
+          employerOrBusinessName: employerName.trim() || (isQuickMode ? 'Individual Applicant' : 'Private Organization'),
           designationOrNature: designation,
           monthlyInHandIncome: Number(monthlyIncome) || 50000,
-          salaryCreditBank: `${bankName} (${bankAccountType})`,
+          salaryCreditBank: isQuickMode && !bankAccountNumber ? 'To Be Linked' : `${bankName} (${bankAccountType})`,
           existingActiveEmis: Number(existingEmis) || 0,
           estimatedCibilScore: Number(cibilScore) || 720,
           experienceYears: 4,
@@ -1137,17 +1328,23 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           requestedAmount: Number(amount),
           requestedTenureMonths: Number(tenure),
           loanPurpose: purpose.trim() || 'Personal Requirement',
-          preferredPartner,
-          entrySource: prefillClient ? 'Client App · Apply Form' : 'Website Direct Apply',
+          preferredPartner: showPartners ? preferredPartner : 'Best Match',
+          entrySource: isQuickMode
+            ? prefillClient
+              ? 'Client App · Quick 2-Step'
+              : 'Website Direct · Quick 2-Step'
+            : prefillClient
+            ? 'Client App · Apply Form'
+            : 'Website Direct Apply',
         },
-        assignedPartner: preferredPartner === 'Best Match' ? 'Unassigned' : preferredPartner,
+        assignedPartner: !showPartners || preferredPartner === 'Best Match' ? 'Unassigned' : preferredPartner,
         status: 'submitted',
         disbursalChecklist: {
-          pennyDropVerified,
+          pennyDropVerified: isQuickMode ? false : pennyDropVerified,
           bankAccountLast4: acctLast4,
           ifscCode: cleanIfsc,
           accountHolderName: (fullName || 'APPLICANT').trim().toUpperCase(),
-          ...(pennyDropVerified ? { bankVerifiedAt: nowIso } : {}),
+          ...(pennyDropVerified && !isQuickMode ? { bankVerifiedAt: nowIso } : {}),
           eMandateStatus: 'Not Started',
         },
         documents: docs,
@@ -1155,8 +1352,12 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           {
             id: `tl-${Date.now()}`,
             timestamp: nowIso,
-            title: 'Application Submitted · Face Selfie & Disbursal Bank Linked',
-            description: `Applied for ${formatINR(Number(amount))} ${loanType} (Loan Account ID: ${deriveLoanAccountId({ id: appId })}). Live Face KYC (${selfieVerifyRef || 'Captured'}) & Disbursal Bank ${bankName} (**${acctLast4} · ${cleanIfsc}) attached.`,
+            title: isQuickMode
+              ? 'Quick 2-Step Application Submitted · Upload KYC Docs Next'
+              : 'Application Submitted · Face Selfie & Disbursal Bank Linked',
+            description: isQuickMode
+              ? `Applied in Quick 2-Step mode for ${formatINR(Number(amount))} ${loanType} (Loan Account ID: ${deriveLoanAccountId({ id: appId })}). Upload Aadhaar/PAN/Selfie anytime via your Track link.`
+              : `Applied for ${formatINR(Number(amount))} ${loanType} (Loan Account ID: ${deriveLoanAccountId({ id: appId })}). Live Face KYC (${selfieVerifyRef || 'Captured'}) & Disbursal Bank ${bankName} (**${acctLast4} · ${cleanIfsc}) attached.`,
             actor: 'Customer FinTech Intake',
             stage: 'submitted',
             isClientVisible: true,
@@ -1167,7 +1368,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
             id: `note-${Date.now()}`,
             timestamp: nowIso,
             author: 'FinTech Intake API',
-            text: `Disbursal A/C: ${bankName} **${acctLast4} (${cleanIfsc}) · PennyDrop: ${pennyDropVerified ? `Verified (${pennyDropRef})` : 'Pending'} · Selfie Ref: ${selfieVerifyRef || 'Attached'}. Route to ${preferredPartner}.`,
+            text: isQuickMode
+              ? `Quick 2-Step Lead from ${resolvedCity} (PIN ${resolvedPin}). Documents pending client upload via Track Link or Profile.`
+              : `Disbursal A/C: ${bankName} **${acctLast4} (${cleanIfsc}) · PennyDrop: ${pennyDropVerified ? `Verified (${pennyDropRef})` : 'Pending'} · Selfie Ref: ${selfieVerifyRef || 'Attached'}. Route to ${showPartners ? preferredPartner : 'Best Match'}.`,
           },
         ],
       };
@@ -1188,6 +1391,10 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         findClientByPhoneOrEmail(newApp.customer.email) ||
         findClientByPhoneOrEmail(newApp.customer.mobile);
       let resolvedClientId = prefillClient?.id || existingClientProfile?.id;
+
+      const uploadedKycDocsForClient = docs.filter(
+        (d) => d.status !== 'Not Uploaded' && !/selfie/i.test(d.name)
+      );
 
       if (!existingClientProfile) {
         const nameParts = newApp.customer.fullName.trim().split(/\s+/).filter(Boolean);
@@ -1229,6 +1436,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           referralCode: `UF-${codePrefix}${Math.floor(10 + Math.random() * 89)}`,
           referralEarnings: 0,
           verifiedReferralsCount: 0,
+          ...(uploadedKycDocsForClient.length > 0
+            ? { kycDocuments: uploadedKycDocsForClient }
+            : {}),
           ...(selfiePreviewUrl
             ? {
                 kycSelfieDataUrl: selfiePreviewUrl,
@@ -1271,6 +1481,21 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           enrichPatch.kycSelfieDataUrl = selfiePreviewUrl;
           enrichPatch.kycSelfieCapturedAt = nowIso;
           enrichPatch.selfieStatus = selfieVerifyRef ? 'Verified' : 'Pending Review';
+        }
+        if (uploadedKycDocsForClient.length > 0) {
+          const existingDocs = existingClientProfile.kycDocuments || [];
+          const mergedDocs = [...existingDocs];
+          uploadedKycDocsForClient.forEach((doc) => {
+            const idx = mergedDocs.findIndex(
+              (d) => d.name.toLowerCase() === doc.name.toLowerCase()
+            );
+            if (idx === -1) {
+              mergedDocs.push(doc);
+            } else if (mergedDocs[idx].status !== 'Verified') {
+              mergedDocs[idx] = doc;
+            }
+          });
+          enrichPatch.kycDocuments = mergedDocs;
         }
         if (
           docAttachments.bankStmt.userUploaded &&
@@ -1340,18 +1565,41 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   };
 
   const handleExplicitClose = () => {
+    stopGuideSpeech();
     stopCameraStream();
     clearApplyModalDraft();
     onClose();
   };
 
-  const stepLabels = [
-    { num: 1, label: t('Loan', 'लोन') },
-    { num: 2, label: t('KYC ID', 'पहचान') },
-    { num: 3, label: t('Face Selfie', 'सेल्फी KYC') },
-    { num: 4, label: t('Bank A/C', 'बैंक खाता') },
-    { num: 5, label: t('Docs & Submit', 'दस्तावेज़') },
-  ];
+  const stepLabels =
+    applyMode === 'quick'
+      ? [
+          { num: 1, label: t('1. Loan & Purpose', '1. लोन राशि') },
+          { num: 2, label: t('2. Basic KYC & Submit', '2. बेसिक जानकारी व सबमिट') },
+        ]
+      : [
+          { num: 1, label: t('Loan', 'लोन') },
+          { num: 2, label: t('KYC ID', 'पहचान') },
+          { num: 3, label: t('Face Selfie', 'सेल्फी KYC') },
+          { num: 4, label: t('Bank A/C', 'बैंक खाता') },
+          { num: 5, label: t('Docs & Submit', 'दस्तावेज़') },
+        ];
+
+  const handlePlayStepAudioGuide = () => {
+    const stepSpeechHi =
+      applyMode === 'quick'
+        ? step === 1
+          ? 'Namaste. Step 1 mein apna loan type, rashi aur loan ka uddeshya chunein aur Continue dabayein.'
+          : 'Step 2 mein apna poora naam, 10 anko ka mobile number, PAN card aur shahar likh kar Submit dabayein.'
+        : 'Apne details aur KYC documents bharein aur Continue button dabayein.';
+    const stepSpeechEn =
+      applyMode === 'quick'
+        ? step === 1
+          ? 'Step 1: Choose your loan product, loan amount, and purpose of loan, then tap Continue.'
+          : 'Step 2: Enter your full name, 10-digit mobile number, PAN card number, and city, then tap Submit.'
+        : 'Complete your KYC details and continue to the next verification step.';
+    speakGuideText(lang === 'hi' ? stepSpeechHi : stepSpeechEn, lang);
+  };
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -1360,26 +1608,89 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         <div className="w-10 h-1 bg-slate-600/30 dark:bg-slate-400/30 rounded-full mx-auto mt-2 sm:hidden shrink-0" />
 
         {/* FinTech Header Bar */}
-        <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FEF3C7] to-[#FDE68A] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white px-5 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 shrink-0 border-b border-amber-300 dark:border-amber-400/20">
+        <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FEF3C7] to-[#FDE68A] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white px-4 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-2 shrink-0 border-b border-amber-300 dark:border-amber-400/20">
           <div className="min-w-0">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-400 font-bold block">
-              Udaan Finance FinTech Onboarding · ₹0 Agent Commission
+            <span className="text-[10px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-400 font-bold block truncate">
+              Udaan Finance · ₹0 Agent Commission
             </span>
-            <h2 className="text-base font-extrabold tracking-tight text-slate-950 dark:text-white truncate">
-              {t('Digital Loan Application & Instant KYC', 'डिजिटल लोन आवेदन व तुरंत KYC')}
+            <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-950 dark:text-white truncate">
+              {applyMode === 'quick'
+                ? t('Quick Loan Application (30 Seconds)', '30 सेकंड में आसान लोन आवेदन')
+                : t('Digital Loan Application & Instant KYC', 'डिजिटल लोन आवेदन व तुरंत KYC')}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={handleExplicitClose}
-            aria-label="Close application modal"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-amber-200/60 dark:hover:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-800 border border-amber-400/60 text-slate-900 dark:text-amber-300 text-[11px] font-extrabold inline-flex items-center gap-1"
+            >
+              <Languages className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+              <span>{lang === 'en' ? 'हिंदी' : 'EN'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePlayStepAudioGuide}
+              title={t('Listen Step Instructions', 'आवाज़ में निर्देश सुनें')}
+              className="min-h-[34px] px-2 py-1 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('Guide', 'सुनें')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExplicitClose}
+              aria-label="Close application modal"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-amber-200/60 dark:hover:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* 5-Step FinTech Stepper Header */}
+        {/* Quick 2-Step vs Full 5-Step Switcher Bar */}
+        <div className="px-4 sm:px-6 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 text-[11px]">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setApplyMode('quick');
+                setValidationError(null);
+                if (step > 2) setStep(2);
+              }}
+              className={`px-3 py-1.5 rounded-lg font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+                applyMode === 'quick'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{t('Quick Apply (2 Steps · 30s)', 'आसान आवेदन (2 स्टेप)')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setApplyMode('full');
+                setValidationError(null);
+              }}
+              className={`px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1.5 transition-colors ${
+                applyMode === 'full'
+                  ? 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 shadow-2xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{t('Full KYC (5 Steps)', 'पूरा KYC (5 स्टेप)')}</span>
+            </button>
+          </div>
+          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+            {applyMode === 'quick'
+              ? t('Upload Aadhaar/PAN later via Track link', 'दस्तावेज़ बाद में लिंक से अपलोड करें')
+              : t('Fastest direct sanction with Selfie & Bank', 'सेल्फी और बैंक के साथ तेज़ मंजूरी')}
+          </span>
+        </div>
+
+        {/* Stepper Header */}
         <div className="bg-amber-50/60 dark:bg-slate-950/60 px-3 sm:px-6 py-2.5 border-b border-amber-200 dark:border-slate-800 flex items-center justify-between text-[11px] sm:text-xs shrink-0 overflow-x-auto no-scrollbar gap-1.5">
           {stepLabels.map((item, idx) => (
             <React.Fragment key={item.num}>
@@ -1820,8 +2131,156 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
               </div>
             )}
 
-            {/* STEP 2: IDENTITY & ADDRESS PROFILE */}
-            {step === 2 && (
+            {/* STEP 2: QUICK 2-STEP BASIC KYC OR FULL STEP 2 IDENTITY & ADDRESS */}
+            {step === 2 && applyMode === 'quick' && (
+              <div className="space-y-4 text-xs">
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <strong className="font-extrabold block text-xs">
+                      {t('⚡ Quick 30-Second Application', '⚡ 30 सेकंड आसान लोन आवेदन')}
+                    </strong>
+                    <span className="text-[11px] opacity-90">
+                      {t(
+                        'Just enter your basic 4 details below & submit. Our officer will review your file and you can upload Aadhaar/PAN anytime.',
+                        'बस नीचे अपनी 4 बेसिक जानकारी भरें और सबमिट करें — दस्तावेज़ आप बाद में WhatsApp या पोर्टल से अपलोड कर सकते हैं।'
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setApplyMode('full')}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-400 text-emerald-800 dark:text-emerald-300 font-bold text-[10px] shrink-0"
+                  >
+                    {t('Switch to 5-Step Full KYC →', 'पूरा 5-स्टेप KYC भरें →')}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('Full Legal Name (as per PAN) *', 'पूरा नाम (PAN कार्ड के अनुसार) *')}
+                    </label>
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="e.g. Rahul Sharma"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('Mobile Number (10 Digits) *', 'मोबाइल नंबर (10 अंक) *')}
+                    </label>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={mobile}
+                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="9876543210"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('PAN Card Number *', 'पैन कार्ड नंबर (PAN) *')}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={panNumber}
+                      onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                      placeholder="ABCPS8912K"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white uppercase"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('City / Town *', 'शहर / कस्बा (City) *')}
+                    </label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => {
+                        setCityTouchedManually(true);
+                        setCity(e.target.value);
+                      }}
+                      placeholder="e.g. Lucknow, Jaipur, Patna"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('PIN Code (Optional)', 'पिन कोड (वैकल्पिक)')}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pincode}
+                      onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="e.g. 226001"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('Monthly Income (₹)', 'मासिक आय (₹)')}
+                    </label>
+                    <input
+                      type="number"
+                      value={monthlyIncome}
+                      onChange={(e) => setMonthlyIncome(Number(e.target.value))}
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-base sm:text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
+                      {t('Email (Optional)', 'ईमेल (वैकल्पिक)')}
+                    </label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <label className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-start gap-2.5 cursor-pointer text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                  <input
+                    type="checkbox"
+                    checked={noSpamConsent}
+                    onChange={(e) => setNoSpamConsent(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 text-slate-900 rounded shrink-0"
+                  />
+                  <span>
+                    <strong className="text-slate-900 dark:text-white inline-flex items-center gap-1">
+                      <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                      {t('Zero-Agent-Fee Protection Consent:', '₹0 एजेंट शुल्क सुरक्षा सहमति:')}
+                    </strong>{' '}
+                    {t(
+                      'Submit my request to Udaan Finance Credit Desk. I understand there is zero upfront cash charge and I can upload Aadhaar/PAN via my tracking link.',
+                      'मेरा आवेदन Udaan Finance Credit Desk को भेजें। मैं समझता हूँ कि दस्तावेज़ बाद में लिंक से अपलोड हो सकते हैं।'
+                    )}
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {/* STEP 2: IDENTITY & ADDRESS PROFILE (FULL 5-STEP KYC) */}
+            {step === 2 && applyMode === 'full' && (
               <div className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -2422,80 +2881,82 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                 </div>
 
                 {/* Preferred Partner with Live Approval Match % */}
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                    <label className="text-slate-700 dark:text-slate-300 font-bold">
-                      Choose Lending Partner Desk
-                    </label>
-                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                      CIBIL-Aware Approval Match
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[188px] overflow-y-auto pr-1">
-                    {[
-                      { id: 'Best Match', name: 'Agency Best Match (Recommended)' },
-                      { id: 'Aditya Birla Capital', name: 'Aditya Birla Capital' },
-                      { id: 'Axis Bank', name: 'Axis Bank' },
-                      { id: 'Bajaj Finserv', name: 'Bajaj Finserv' },
-                      { id: 'Piramal Finance', name: 'Piramal Finance' },
-                      { id: 'Muthoot Finance', name: 'Muthoot Finance (500+ CIBIL)' },
-                      { id: 'Si Creva Capital', name: 'Si Creva Capital NBFC' },
-                      { id: 'Home Credit', name: 'Home Credit (500+ CIBIL)' },
-                      { id: 'TVS Credit', name: 'TVS Credit' },
-                    ].map((p) => {
-                      const info = LENDING_PARTNERS.find((lp) => lp.name === p.id);
-                      let matchPct = 94;
-                      if (info) {
-                        const cibilGap = cibilScore - info.minCibil;
-                        const foirRatio = monthlyIncome > 0 ? existingEmis / monthlyIncome : 0.4;
-                        const productOk = info.keyProducts.includes(loanType);
-                        let score = 74;
-                        if (cibilGap >= 40) score += 16;
-                        else if (cibilGap >= 0) score += 10;
-                        else if (cibilGap >= -40) score -= 12;
-                        else score -= 24;
-                        if (productOk) score += 4;
-                        if (foirRatio <= 0.35) score += 3;
-                        else if (foirRatio > 0.55) score -= 8;
-                        matchPct = Math.max(48, Math.min(96, score));
-                      }
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setPreferredPartner(p.id as any)}
-                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 ${
-                            preferredPartner === p.id
-                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-slate-900 dark:text-amber-200 font-bold'
-                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <span className="truncate block">{p.name}</span>
-                            <span
-                              className={`text-[10px] font-mono font-bold block ${
-                                matchPct >= 82
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : matchPct >= 68
-                                  ? 'text-amber-700 dark:text-amber-300'
-                                  : 'text-slate-500 dark:text-slate-400'
-                              }`}
-                            >
-                              {p.id === 'Best Match'
-                                ? '95% Optimal CIBIL Routing'
-                                : `${matchPct}% Match · Min ${info?.minCibil || 500}+`}
-                            </span>
-                          </div>
-                          {p.id !== 'Best Match' && (
-                            <div className="shrink-0 scale-75 origin-right dark:bg-white dark:p-0.5 dark:rounded">
-                              <PartnerLogo partner={p.id} size="sm" variant="icon" />
+                {showPartners && (
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <label className="text-slate-700 dark:text-slate-300 font-bold">
+                        Choose Lending Partner Desk
+                      </label>
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        CIBIL-Aware Approval Match
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[188px] overflow-y-auto pr-1">
+                      {[
+                        { id: 'Best Match', name: 'Agency Best Match (Recommended)' },
+                        { id: 'Aditya Birla Capital', name: 'Aditya Birla Capital' },
+                        { id: 'Axis Bank', name: 'Axis Bank' },
+                        { id: 'Bajaj Finserv', name: 'Bajaj Finserv' },
+                        { id: 'Piramal Finance', name: 'Piramal Finance' },
+                        { id: 'Muthoot Finance', name: 'Muthoot Finance (500+ CIBIL)' },
+                        { id: 'Si Creva Capital', name: 'Si Creva Capital NBFC' },
+                        { id: 'Home Credit', name: 'Home Credit (500+ CIBIL)' },
+                        { id: 'TVS Credit', name: 'TVS Credit' },
+                      ].map((p) => {
+                        const info = LENDING_PARTNERS.find((lp) => lp.name === p.id);
+                        let matchPct = 94;
+                        if (info) {
+                          const cibilGap = cibilScore - info.minCibil;
+                          const foirRatio = monthlyIncome > 0 ? existingEmis / monthlyIncome : 0.4;
+                          const productOk = info.keyProducts.includes(loanType);
+                          let score = 74;
+                          if (cibilGap >= 40) score += 16;
+                          else if (cibilGap >= 0) score += 10;
+                          else if (cibilGap >= -40) score -= 12;
+                          else score -= 24;
+                          if (productOk) score += 4;
+                          if (foirRatio <= 0.35) score += 3;
+                          else if (foirRatio > 0.55) score -= 8;
+                          matchPct = Math.max(48, Math.min(96, score));
+                        }
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setPreferredPartner(p.id as any)}
+                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 ${
+                              preferredPartner === p.id
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-slate-900 dark:text-amber-200 font-bold'
+                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="truncate block">{p.name}</span>
+                              <span
+                                className={`text-[10px] font-mono font-bold block ${
+                                  matchPct >= 82
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : matchPct >= 68
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {p.id === 'Best Match'
+                                  ? '95% Optimal CIBIL Routing'
+                                  : `${matchPct}% Match · Min ${info?.minCibil || 500}+`}
+                              </span>
                             </div>
-                          )}
-                        </button>
-                      );
-                    })}
+                            {p.id !== 'Best Match' && (
+                              <div className="shrink-0 scale-75 origin-right dark:bg-white dark:p-0.5 dark:rounded">
+                                <PartnerLogo partner={p.id} size="sm" variant="icon" />
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Summary Badges: Selfie + Bank A/C Ready */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2537,8 +2998,8 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-700 dark:text-slate-300 block">
                       {t(
-                        'Attach KYC & Financial PDFs (or upload later in Profile Wizard)',
-                        'KYC व बैंक PDF अपलोड करें (या बाद में प्रोफाइल से जोड़ें)'
+                        'Attach KYC & Financial PDFs / Photos (or upload later in Profile)',
+                        'KYC व बैंक दस्तावेज़ अपलोड करें (या बाद में प्रोफाइल से जोड़ें)'
                       )}
                     </span>
                     <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
@@ -2546,10 +3007,17 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     </span>
                   </div>
 
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {t(
+                      'Phone tip: Select a photo from Gallery or PDF under 15 MB — auto-compressed so upload never crashes.',
+                      'फोन टिप: Gallery से साफ फोटो या PDF चुनें — फोटो अपने आप compress होकर तुरंत अपलोड होगी।'
+                    )}
+                  </p>
+
                   {docUploadNotice && (
                     <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-[11px] font-bold flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span className="truncate">{docUploadNotice}</span>
+                      <span className="break-words">{docUploadNotice}</span>
                     </div>
                   )}
 
@@ -2561,6 +3029,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                   ].map((item) => {
                     const meta = docAttachments[item.key];
                     const isDone = Boolean(meta.userUploaded);
+                    const isBusy = uploadingDocKey === item.key;
                     return (
                       <div
                         key={item.key}
@@ -2587,23 +3056,38 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                                   : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {isDone
+                              {isBusy
+                                ? 'Compressing & saving...'
+                                : isDone
                                 ? `Uploaded ✓ · ${meta.fileName} (${meta.fileSize})`
                                 : `${meta.fileName} · ${meta.fileSize}`}
                             </span>
                           </div>
                         </div>
                         <label
-                          className={`relative overflow-hidden min-h-[38px] px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 border transition-colors ${
-                            isDone
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
-                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-amber-400 text-slate-800 dark:text-slate-100'
+                          className={`relative overflow-hidden min-h-[38px] px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 border transition-colors ${
+                            isBusy
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 cursor-wait'
+                              : isDone
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 cursor-pointer'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-amber-400 text-slate-800 dark:text-slate-100 cursor-pointer'
                           }`}
                         >
-                          <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                          <span>{isDone ? t('Change', 'बदलें') : t('Choose File', 'फाइल चुनें')}</span>
+                          {isBusy ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {isBusy
+                              ? t('Wait...', 'रुकें...')
+                              : isDone
+                              ? t('Change', 'बदलें')
+                              : t('Choose File', 'फाइल चुनें')}
+                          </span>
                           <input
                             type="file"
+                            disabled={isBusy}
                             accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
                             onChange={(e) => handleAttachDocFile(item.key, e)}
                             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
@@ -2628,8 +3112,8 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     </strong>{' '}
                     Submit my dossier exclusively to{' '}
                     <strong>
-                      {preferredPartner === 'Best Match'
-                        ? 'my 1 Admin-matched RBI partner'
+                      {!showPartners || preferredPartner === 'Best Match'
+                        ? 'Udaan Finance Underwriting Desk'
                         : preferredPartner}
                     </strong>{' '}
                     and authorize disbursal into A/C **{bankAccountNumber.slice(-4)} ({ifscCode}). Zero unofficial agent fee.
@@ -2669,13 +3153,13 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
               </button>
             )}
 
-            {step < 5 ? (
+            {step < (applyMode === 'quick' ? 2 : 5) ? (
               <button
                 type="button"
                 onClick={handleNextStep}
                 className="min-h-[46px] px-5 py-2.5 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 text-slate-950 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors border border-amber-400 shadow-xs"
               >
-                <span>Continue</span>
+                <span>{t('Continue', 'आगे बढ़ें')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
@@ -2686,7 +3170,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
               >
                 <span>
                   {submitting
-                    ? 'Submitting...'
+                    ? t('Submitting...', 'सबमिट हो रहा है...')
+                    : applyMode === 'quick'
+                    ? t('Submit Quick Loan Request ✓', 'त्वरित लोन आवेदन सबमिट करें ✓')
                     : t('Submit Loan Application', 'लोन आवेदन सबमिट करें')}
                 </span>
                 <Check className="w-4 h-4" />

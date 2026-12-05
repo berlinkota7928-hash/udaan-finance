@@ -63,6 +63,7 @@ import {
   Eye,
   Bell,
   CalendarClock,
+  CheckCheck,
 } from 'lucide-react';
 import {
   AdminDocumentLightbox,
@@ -657,6 +658,55 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
       status === 'Verified'
         ? `Bank Statement PDF Verified & Locked 🔒 for ${c.firstName} ${c.lastName}!`
         : `Enabled Bank Statement PDF re-upload for ${c.firstName} ${c.lastName}.`
+    );
+  };
+
+  const handleVerifyAllDocsAndKyc = (intel: ClientIntelligence) => {
+    const c = intel.client;
+    const lockNote = 'Batch verified & locked by Admin';
+
+    intel.apps.forEach((app) => {
+      const nextDocs = (app.documents || []).map((doc) =>
+        doc.status !== 'Not Uploaded'
+          ? {
+              ...doc,
+              status: 'Verified' as const,
+              reviewNote: doc.reviewNote || lockNote,
+            }
+          : doc
+      );
+      updateApplication(app.id, { documents: nextDocs });
+    });
+
+    const nextClientDocs = (c.kycDocuments || []).map((doc) =>
+      doc.status !== 'Not Uploaded'
+        ? {
+            ...doc,
+            status: 'Verified' as const,
+            reviewNote: doc.reviewNote || lockNote,
+          }
+        : doc
+    );
+
+    updateRegisteredClient(c.id, {
+      kycStatus: 'Verified',
+      ...(nextClientDocs.length > 0 ? { kycDocuments: nextClientDocs } : {}),
+      ...(c.kycSelfieDataUrl || c.kycSelfieCapturedAt ? { selfieStatus: 'Verified' } : {}),
+      ...(c.bankStatementFileDataUrl || c.bankStatementUploadedAt
+        ? { bankStatementStatus: 'Verified' }
+        : {}),
+      ...(c.gpsVerifiedCity || c.gpsStatus === 'Re-verify Requested'
+        ? { gpsStatus: 'Verified' }
+        : {}),
+      adminNote: 'All uploaded KYC docs, selfie, bank PDF & profile verified & locked in 1 click.',
+    });
+
+    if (selectedClientId === c.id) {
+      setEditKyc('Verified');
+    }
+    loadAll();
+    flash(
+      `✓ All uploaded docs, Selfie, Bank Stmt & KYC Verified & Locked 🔒 for ${c.firstName} ${c.lastName}!`
     );
   };
 
@@ -2384,11 +2434,21 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                       Any item marked Verified is automatically locked for the client until you click &quot;Enable Re-upload / Re-verify&quot;.
                     </p>
                   </div>
-                  {selectedIntel.client.onboardingConsentAcceptedAt && (
-                    <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
-                      Consent Signed: {formatDate(selectedIntel.client.onboardingConsentAcceptedAt)}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {selectedIntel.client.onboardingConsentAcceptedAt && (
+                      <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                        Consent Signed: {formatDate(selectedIntel.client.onboardingConsentAcceptedAt)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyAllDocsAndKyc(selectedIntel)}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>Verify All Docs &amp; KYC ✓</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -2693,6 +2753,92 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                     )}
                   </div>
                 </div>
+
+                {selectedIntel.client.kycDocuments &&
+                  selectedIntel.client.kycDocuments.length > 0 && (
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                      <span className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-300 block">
+                        Client Profile KYC Documents ({selectedIntel.client.kycDocuments.length}) — Aadhaar / PAN / Income Uploaded Directly in Profile
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {selectedIntel.client.kycDocuments.map((doc) => {
+                          const isImg =
+                            Boolean(doc.fileDataUrl) &&
+                            (doc.mimeType?.startsWith('image/') ||
+                              doc.fileDataUrl?.startsWith('data:image/'));
+                          return (
+                            <div
+                              key={doc.id}
+                              className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-[10px]"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {isImg && doc.fileDataUrl ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectDocModal({ doc })}
+                                    className="w-10 h-10 rounded-lg overflow-hidden border-2 border-amber-400 shrink-0"
+                                  >
+                                    <img
+                                      src={doc.fileDataUrl}
+                                      alt={doc.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectDocModal({ doc })}
+                                    className="w-10 h-10 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0"
+                                  >
+                                    <FileText className="w-4 h-4" />
+                                  </button>
+                                )}
+                                <div className="min-w-0">
+                                  <strong className="text-slate-900 dark:text-white block truncate">
+                                    {doc.name}
+                                  </strong>
+                                  <span className="font-mono text-slate-500 dark:text-slate-400 block truncate">
+                                    {doc.fileName} · {doc.status}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectDocModal({ doc })}
+                                  className="px-2 py-1 rounded bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold inline-flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>View</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateRegisteredClient(selectedIntel.client.id, {
+                                      kycDocuments: (selectedIntel.client.kycDocuments || []).map((d) =>
+                                        d.id === doc.id
+                                          ? { ...d, status: 'Verified', reviewNote: 'Verified & Locked by Admin' }
+                                          : d
+                                      ),
+                                    });
+                                    loadAll();
+                                    flash(`Verified & Locked ${doc.name} ✓`);
+                                  }}
+                                  className={`px-2 py-1 rounded font-bold ${
+                                    doc.status === 'Verified'
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {doc.status === 'Verified' ? 'Locked ✓' : 'Verify'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
               </div>
 
               {/* Linked Loan Applications + Applied Source */}
@@ -3371,20 +3517,37 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                 handleReviewSelfie(selectedIntel, 'Verified');
               } else if (inspectDocModal.gateType === 'bank') {
                 handleReviewBankStatement(selectedIntel, 'Verified');
-              } else if (appForDoc) {
-                updateApplication(appForDoc.id, {
-                  documents: appForDoc.documents.map((d) =>
-                    d.id === inspectDocModal.doc.id
-                      ? {
-                          ...d,
-                          status: 'Verified',
-                          reviewNote: note || 'Verified & Locked by Admin',
-                        }
-                      : d
-                  ),
-                });
+              } else {
+                if (appForDoc) {
+                  updateApplication(appForDoc.id, {
+                    documents: appForDoc.documents.map((d) =>
+                      d.id === inspectDocModal.doc.id ||
+                      d.name.toLowerCase() === inspectDocModal.doc.name.toLowerCase()
+                        ? {
+                            ...d,
+                            status: 'Verified',
+                            reviewNote: note || 'Verified & Locked by Admin',
+                          }
+                        : d
+                    ),
+                  });
+                }
+                if (c.kycDocuments && c.kycDocuments.length > 0) {
+                  updateRegisteredClient(c.id, {
+                    kycDocuments: c.kycDocuments.map((d) =>
+                      d.id === inspectDocModal.doc.id ||
+                      d.name.toLowerCase() === inspectDocModal.doc.name.toLowerCase()
+                        ? {
+                            ...d,
+                            status: 'Verified',
+                            reviewNote: note || 'Verified & Locked by Admin',
+                          }
+                        : d
+                    ),
+                  });
+                }
                 loadAll();
-                flash(`Verified & Locked ${inspectDocModal.doc.name} on ${appForDoc.id} ✓`);
+                flash(`Verified & Locked ${inspectDocModal.doc.name} ✓`);
               }
               setInspectDocModal(null);
             }}
@@ -3393,20 +3556,37 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                 handleReviewSelfie(selectedIntel, 'Re-upload Requested');
               } else if (inspectDocModal.gateType === 'bank') {
                 handleReviewBankStatement(selectedIntel, 'Re-upload Requested');
-              } else if (appForDoc) {
-                updateApplication(appForDoc.id, {
-                  documents: appForDoc.documents.map((d) =>
-                    d.id === inspectDocModal.doc.id
-                      ? {
-                          ...d,
-                          status: 'Re-upload Requested',
-                          reviewNote: note || 'Re-upload enabled by Admin',
-                        }
-                      : d
-                  ),
-                });
+              } else {
+                if (appForDoc) {
+                  updateApplication(appForDoc.id, {
+                    documents: appForDoc.documents.map((d) =>
+                      d.id === inspectDocModal.doc.id ||
+                      d.name.toLowerCase() === inspectDocModal.doc.name.toLowerCase()
+                        ? {
+                            ...d,
+                            status: 'Re-upload Requested',
+                            reviewNote: note || 'Re-upload enabled by Admin',
+                          }
+                        : d
+                    ),
+                  });
+                }
+                if (c.kycDocuments && c.kycDocuments.length > 0) {
+                  updateRegisteredClient(c.id, {
+                    kycDocuments: c.kycDocuments.map((d) =>
+                      d.id === inspectDocModal.doc.id ||
+                      d.name.toLowerCase() === inspectDocModal.doc.name.toLowerCase()
+                        ? {
+                            ...d,
+                            status: 'Re-upload Requested',
+                            reviewNote: note || 'Re-upload enabled by Admin',
+                          }
+                        : d
+                    ),
+                  });
+                }
                 loadAll();
-                flash(`Re-upload enabled for ${inspectDocModal.doc.name} on ${appForDoc.id}.`);
+                flash(`Re-upload enabled for ${inspectDocModal.doc.name}.`);
               }
               setInspectDocModal(null);
             }}

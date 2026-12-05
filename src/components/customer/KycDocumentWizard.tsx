@@ -12,6 +12,7 @@ import { verifySelfieKycApi } from '../../utils/webhookClient';
 import { formatDate, formatINR } from '../../utils/formatters';
 import { prepareDocumentPreviewDataUrl } from '../../utils/imageCompress';
 import { useLanguage } from '../../utils/i18n';
+import { speakGuideText } from '../../utils/audioGuide';
 import {
   UploadCloud,
   CheckCircle2,
@@ -26,6 +27,8 @@ import {
   RefreshCw,
   Lock,
   Landmark,
+  Languages,
+  Volume2,
 } from 'lucide-react';
 
 interface KycDocumentWizardProps {
@@ -188,9 +191,12 @@ export function buildRequiredKycChecklist(
     });
   }
 
-  const existingDocs = app?.documents || [];
+  const existingAppDocs = app?.documents || [];
+  const existingClientDocs = client.kycDocuments || [];
+  const combinedDocs = [...existingAppDocs, ...existingClientDocs];
+
   return blueprints.map((bp) => {
-    const matched = existingDocs.find((d) => {
+    const matched = combinedDocs.find((d) => {
       const hay = `${d.name} ${d.fileName} ${d.category}`.toLowerCase();
       return bp.matchKeywords.some((kw) => hay.includes(kw));
     });
@@ -203,11 +209,58 @@ export function buildRequiredKycChecklist(
       };
     }
 
-    // Even before a formal LoanApplication is created, if client already linked PAN in profile
-    if (bp.key === 'pan' && !app && client.panNumber && client.panNumber.length >= 10) {
+    if (bp.isSelfieStep && (client.kycSelfieDataUrl || client.kycSelfieCapturedAt)) {
       return {
         ...bp,
-        status: 'Pending Review',
+        existingDoc: {
+          id: `client-selfie-${client.id}`,
+          name: bp.name,
+          category: 'Identity Proof',
+          fileName: `Selfie_${client.id}.jpg`,
+          fileSize: 'Compressed Photo',
+          fileDataUrl: client.kycSelfieDataUrl,
+          mimeType: 'image/jpeg',
+          uploadedAt: client.kycSelfieCapturedAt || client.createdAt,
+          status:
+            client.selfieStatus === 'Verified'
+              ? 'Verified'
+              : client.selfieStatus === 'Re-upload Requested'
+              ? 'Re-upload Requested'
+              : 'Pending Review',
+        },
+        status:
+          client.selfieStatus === 'Verified'
+            ? 'Verified'
+            : client.selfieStatus === 'Re-upload Requested'
+            ? 'Re-upload Requested'
+            : 'Pending Review',
+      };
+    }
+
+    if (
+      ['bank_stmt', 'biz_bank', 'pro_bank'].includes(bp.key) &&
+      (client.bankStatementUploadedAt || client.bankStatementFileName)
+    ) {
+      const st =
+        client.bankStatementStatus === 'Verified'
+          ? 'Verified'
+          : client.bankStatementStatus === 'Re-upload Requested'
+          ? 'Re-upload Requested'
+          : 'Pending Review';
+      return {
+        ...bp,
+        existingDoc: {
+          id: `client-bank-${client.id}`,
+          name: bp.name,
+          category: 'Banking',
+          fileName: client.bankStatementFileName || 'Bank_Statement.pdf',
+          fileSize: client.bankStatementFileSize || 'PDF / Image',
+          fileDataUrl: client.bankStatementFileDataUrl,
+          mimeType: client.bankStatementMimeType,
+          uploadedAt: client.bankStatementUploadedAt || client.createdAt,
+          status: st,
+        },
+        status: st,
       };
     }
 
@@ -231,7 +284,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
   onApplyFirstLoan,
   onViewLoanStatus,
 }) => {
-  const { t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const [selectedAppId, setSelectedAppId] = useState<string>(clientApps[0]?.id || '');
   const activeApp = useMemo(
     () => clientApps.find((a) => a.id === selectedAppId) || clientApps[0],
@@ -266,7 +319,8 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
   const [aaLast4, setAaLast4] = useState<string>('');
   const [aaOtpSent, setAaOtpSent] = useState<boolean>(false);
   const [aaOtp, setAaOtp] = useState<string>('');
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const verifiedCount = steps.filter((s) => s.status === 'Verified').length;
   const submittedOrVerifiedCount = steps.filter(
@@ -277,26 +331,10 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
   ).length;
   const completionPct = steps.length > 0 ? Math.round((submittedOrVerifiedCount / steps.length) * 100) : 0;
 
-  const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setUploadErrorMsg(null);
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    if (f.size > 20 * 1024 * 1024) {
-      setUploadErrorMsg('File exceeds 20 MB limit. Please compress PDF or choose a smaller scan.');
-      return;
-    }
-    setSelectedFile(f);
-  };
-
-  const handleSubmitStepUpload = async () => {
+  const processAndUploadFile = async (fileToUpload: File) => {
     setUploadErrorMsg(null);
     setUploadSuccessMsg(null);
 
-    if (!activeApp) {
-      setUploadErrorMsg('Please create a loan application first so documents link directly to your dossier.');
-      return;
-    }
     if (currentStep?.status === 'Verified') {
       setUploadErrorMsg(
         t(
@@ -306,81 +344,111 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       );
       return;
     }
-    if (!selectedFile) {
-      setUploadErrorMsg('Please choose a PDF or photo file from your device before uploading.');
-      return;
-    }
     if (currentStep.askPanInput && panInput.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(panInput.trim())) {
-      setUploadErrorMsg('Please enter a valid 10-character PAN (e.g. ABCDE1234F).');
+      setUploadErrorMsg(
+        t(
+          'Please enter a valid 10-character PAN (e.g. ABCDE1234F) before uploading PAN card.',
+          'कृपया सही 10-अंकों का PAN नंबर डालें (जैसे ABCDE1234F)।'
+        )
+      );
       return;
     }
 
+    setSelectedFile(fileToUpload);
     setUploading(true);
     try {
       const nowIso = new Date().toISOString();
       let selfieRefNote = '';
       if (currentStep.isSelfieStep) {
-        const res = await verifySelfieKycApi({
-          applicationId: activeApp.id,
-          applicantName: `${client.firstName} ${client.lastName}`,
-          fileName: selectedFile.name,
-          captureMode: 'camera_file',
-          byteLength: selectedFile.size,
-        });
-        selfieRefNote = `Liveness Ref: ${res.selfieVerificationRef} · `;
+        try {
+          const res = await verifySelfieKycApi({
+            applicationId: activeApp?.id || client.id,
+            applicantName: `${client.firstName} ${client.lastName}`,
+            fileName: fileToUpload.name,
+            captureMode: 'camera_file',
+            byteLength: fileToUpload.size,
+          });
+          selfieRefNote = `Liveness Ref: ${res.selfieVerificationRef} · `;
+        } catch {
+          selfieRefNote = 'Selfie Photo KYC · ';
+        }
       }
-      const previewRes = await prepareDocumentPreviewDataUrl(selectedFile);
+
+      const previewRes = await prepareDocumentPreviewDataUrl(fileToUpload);
       const newDocPayload: DocumentItem = {
         id: currentStep.existingDoc?.id || `doc-kyc-${Date.now()}`,
         name: currentStep.name,
         category: currentStep.category,
-        fileName: selectedFile.name.slice(0, 120),
-        fileSize: formatBytes(selectedFile.size),
+        fileName: fileToUpload.name.slice(0, 120),
+        fileSize: formatBytes(fileToUpload.size),
         uploadedAt: nowIso,
         status: 'Pending Review',
         ...(previewRes.fileDataUrl ? { fileDataUrl: previewRes.fileDataUrl } : {}),
         ...(previewRes.mimeType ? { mimeType: previewRes.mimeType } : {}),
         reviewNote: docNote.trim()
           ? `${selfieRefNote}Borrower note: ${docNote.trim().slice(0, 120)}`
+          : previewRes.skippedReason
+          ? `${selfieRefNote}${previewRes.skippedReason}`
           : `${selfieRefNote}Uploaded via Profile KYC Document Wizard — queued for underwriter review.`,
       };
 
-      const existingDocs = [...activeApp.documents];
-      const matchIdx = currentStep.existingDoc
-        ? existingDocs.findIndex((d) => d.id === currentStep.existingDoc?.id)
-        : -1;
+      if (activeApp) {
+        const existingDocs = [...activeApp.documents];
+        const matchIdx = currentStep.existingDoc
+          ? existingDocs.findIndex(
+              (d) =>
+                d.id === currentStep.existingDoc?.id ||
+                d.name.trim().toLowerCase() === currentStep.name.trim().toLowerCase()
+            )
+          : -1;
 
-      if (matchIdx !== -1) {
-        existingDocs[matchIdx] = newDocPayload;
-      } else if (existingDocs.length < 40) {
-        existingDocs.push(newDocPayload);
+        if (matchIdx !== -1) {
+          existingDocs[matchIdx] = newDocPayload;
+        } else if (existingDocs.length < 40) {
+          existingDocs.push(newDocPayload);
+        }
+
+        const nextTimeline = [
+          {
+            id: `tl-doc-${Date.now()}`,
+            timestamp: nowIso,
+            title: `Borrower Uploaded ${currentStep.name}`,
+            description: `File "${newDocPayload.fileName}" (${newDocPayload.fileSize}) attached for ${activeApp.loanRequest.loanType} review.`,
+            actor: `${client.firstName} ${client.lastName}`,
+            stage: activeApp.status,
+            isClientVisible: true,
+          },
+          ...activeApp.timeline,
+        ].slice(0, 95);
+
+        const updatedCustomer =
+          currentStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified'
+            ? { ...activeApp.customer, panNumber: panInput.trim().toUpperCase() }
+            : activeApp.customer;
+
+        updateApplication(activeApp.id, {
+          customer: updatedCustomer,
+          documents: existingDocs,
+          timeline: nextTimeline,
+        });
       }
 
-      const nextTimeline = [
-        {
-          id: `tl-doc-${Date.now()}`,
-          timestamp: nowIso,
-          title: `Borrower Uploaded ${currentStep.name}`,
-          description: `File "${newDocPayload.fileName}" (${newDocPayload.fileSize}) attached for ${activeApp.loanRequest.loanType} review.`,
-          actor: `${client.firstName} ${client.lastName}`,
-          stage: activeApp.status,
-          isClientVisible: true,
-        },
-        ...activeApp.timeline,
-      ].slice(0, 95);
+      // Always mirror document onto RegisteredClient so pre-loan uploads appear in Admin Desk immediately
+      const existingClientKyc = [...(client.kycDocuments || [])];
+      const clientMatchIdx = existingClientKyc.findIndex(
+        (d) =>
+          d.id === newDocPayload.id ||
+          d.name.trim().toLowerCase() === currentStep.name.trim().toLowerCase()
+      );
+      if (clientMatchIdx !== -1) {
+        existingClientKyc[clientMatchIdx] = newDocPayload;
+      } else if (existingClientKyc.length < 20) {
+        existingClientKyc.push(newDocPayload);
+      }
 
-      const updatedCustomer =
-        currentStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified'
-          ? { ...activeApp.customer, panNumber: panInput.trim().toUpperCase() }
-          : activeApp.customer;
-
-      updateApplication(activeApp.id, {
-        customer: updatedCustomer,
-        documents: existingDocs,
-        timeline: nextTimeline,
-      });
-
-      const clientPatch: Partial<RegisteredClient> = {};
+      const clientPatch: Partial<RegisteredClient> = {
+        kycDocuments: existingClientKyc,
+      };
       if (currentStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified') {
         clientPatch.panNumber = panInput.trim().toUpperCase();
       }
@@ -404,35 +472,81 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         clientPatch.bankStatementUploadedAt = nowIso;
         clientPatch.bankStatementStatus = 'Pending Review';
       }
-      if (Object.keys(clientPatch).length > 0) {
-        const updatedClient = updateRegisteredClient(client.id, clientPatch);
-        if (updatedClient) onClientUpdated(updatedClient);
-      }
+
+      const updatedClient = updateRegisteredClient(client.id, clientPatch);
+      if (updatedClient) onClientUpdated(updatedClient);
 
       setUploadSuccessMsg(
-        t(
-          `"${currentStep.name}" uploaded and synced to your ${activeApp.id} dossier!`,
-          `"${currentStep.name}" सफलतापूर्वक अपलोड हो गया!`
-        )
+        previewRes.skippedReason
+          ? t(
+              `"${currentStep.name}" uploaded ✓ (${previewRes.skippedReason})`,
+              `"${currentStep.name}" अपलोड हो गया ✓ (${previewRes.skippedReason})`
+            )
+          : activeApp
+          ? t(
+              `"${currentStep.name}" uploaded & synced to ${activeApp.id} and Admin Desk!`,
+              `"${currentStep.name}" सफलतापूर्वक अपलोड हो गया और Admin डेस्क पर भेज दिया गया है!`
+            )
+          : t(
+              `"${currentStep.name}" saved & synced to Admin Desk! It will auto-attach when you apply for a loan.`,
+              `"${currentStep.name}" सेव हो गया! लोन अप्लाई करने पर यह अपने-आप फाइल में जुड़ जाएगा।`
+            )
       );
       setSelectedFile(null);
       setDocNote('');
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (galleryInputRef.current) galleryInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
 
-      // Advance cleanly to next pending document if one exists
+      // Advance smoothly to next pending document if one exists
       const nextPending = steps.findIndex(
         (s, idx) =>
           idx !== safeIdx &&
           (s.status === 'Not Uploaded' || s.status === 'Re-upload Requested')
       );
       if (nextPending !== -1) {
-        setTimeout(() => {
+        window.setTimeout(() => {
           setStepIdx(nextPending);
-        }, 500);
+        }, 700);
       }
+    } catch (err) {
+      setUploadErrorMsg(
+        err instanceof Error
+          ? `${err.message} — कृपया Gallery से छोटा photo या screenshot चुनें।`
+          : 'Document upload failed on device memory. कृपया Gallery से photo चुनें।'
+      );
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadErrorMsg(null);
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    if (f.size > 20 * 1024 * 1024) {
+      setUploadErrorMsg(
+        t(
+          'File exceeds 20 MB limit. Please choose a smaller photo or compressed PDF.',
+          'फाइल 20 MB से बड़ी है। कृपया छोटी फोटो या PDF चुनें।'
+        )
+      );
+      return;
+    }
+    void processAndUploadFile(f);
+  };
+
+  const handleSubmitStepUpload = async () => {
+    if (!selectedFile) {
+      setUploadErrorMsg(
+        t(
+          'Tap "Gallery / PDF" or "Camera" above — choosing a file uploads it automatically.',
+          'ऊपर "Gallery / PDF" या "Camera" दबाएं — फाइल चुनते ही अपने-आप अपलोड हो जाएगी।'
+        )
+      );
+      return;
+    }
+    await processAndUploadFile(selectedFile);
   };
 
   const handleWizardAaInstantFetch = () => {
@@ -516,9 +630,35 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       <div className="p-5 sm:p-6 bg-gradient-to-br from-[#FFFDF7] via-[#FFF6DC] to-[#FDE68A] dark:from-slate-900 dark:to-slate-950 text-slate-950 dark:text-white border-b border-amber-200 dark:border-slate-800 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-400">
-              Step-by-Step KYC Upload Wizard
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-400">
+                {t('Step-by-Step KYC Upload Wizard', 'आसान KYC डॉक्यूमेंट अपलोड')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+                className="px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-800 border border-amber-300 dark:border-amber-600/50 text-[11px] font-extrabold text-amber-950 dark:text-amber-300 inline-flex items-center gap-1"
+              >
+                <Languages className="w-3 h-3" />
+                <span>{lang === 'en' ? 'हिंदी में देखें' : 'English'}</span>
+              </button>
+              {currentStep && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const msg =
+                      lang === 'hi'
+                        ? `स्टेप ${safeIdx + 1}: यहाँ अपनी ${currentStep.name} की साफ़ फोटो या पीडीएफ गैलरी से चुनें। चुनते ही अपलोड अपने आप पूरा हो जाएगा।`
+                        : `Step ${safeIdx + 1}: Please select a clear photo or PDF of your ${currentStep.name} from Gallery. It will upload automatically.`;
+                    speakGuideText(msg, lang);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1"
+                >
+                  <Volume2 className="w-3 h-3" />
+                  <span>{t('Listen Guide (सुनें)', 'आवाज़ से सुनें')}</span>
+                </button>
+              )}
+            </div>
             <h3 className="text-lg sm:text-xl font-black tracking-tight text-slate-950 dark:text-white">
               {pendingUploadCount > 0
                 ? t(
@@ -593,15 +733,21 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         )}
       </div>
 
-      {/* No Loan File Empty Prompt (still lets user preview required checklist) */}
+      {/* No Loan File Friendly Strip (Uploads still work immediately!) */}
       {!activeApp && (
         <div className="mx-5 mt-5 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div>
             <strong className="text-slate-900 dark:text-white block font-extrabold">
-              No Active Loan Application Linked Yet
+              {t(
+                'Upload KYC Docs Now — Auto-Links When You Apply',
+                'अभी KYC डॉक्यूमेंट अपलोड करें — लोन अप्लाई करते समय अपने-आप जुड़ जाएंगे'
+              )}
             </strong>
             <span className="text-slate-600 dark:text-slate-300">
-              Start a loan application first so uploaded KYC documents attach directly to your underwriting file.
+              {t(
+                'You can upload PAN, Aadhaar, Selfie & Bank Statement right now without waiting, and start your loan application anytime.',
+                'आप बिना इंतज़ार किए अभी PAN, आधार, सेल्फी व बैंक स्टेटमेंट अपलोड कर सकते हैं, और बाद में लोन अप्लाई कर सकते हैं।'
+              )}
             </span>
           </div>
           {onApplyFirstLoan && (
@@ -610,7 +756,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
               onClick={onApplyFirstLoan}
               className="min-h-[42px] px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black rounded-xl shrink-0 whitespace-nowrap"
             >
-              Start Loan Application →
+              {t('Apply for Loan →', 'लोन अप्लाई करें →')}
             </button>
           )}
         </div>
@@ -717,6 +863,12 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                 {currentStep.name}
               </h4>
               <p className="text-slate-600 dark:text-slate-300">{currentStep.reason}</p>
+              <p className="text-[11px] font-bold text-amber-900 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/40 px-2.5 py-1.5 rounded-lg border border-amber-200/80 dark:border-amber-800/50 inline-block">
+                💡 {t(
+                  `Hindi Madad: Yahan apni "${currentStep.name.split('(')[0].trim()}" ki saaf photo Gallery se chunein — file select karte hi turant upload ho jayegi.`,
+                  `आसान मदद: यहाँ अपनी "${currentStep.name.split('(')[0].trim()}" की साफ़ फोटो गैलरी से चुनें — चुनते ही अपने-आप अपलोड हो जाएगी।`
+                )}
+              </p>
             </div>
 
             {currentStep.status === 'Verified' && (
@@ -958,73 +1110,105 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                 </div>
               )}
 
-              {/* Mobile Camera + File Dropzone Picker (hidden when AA Fetch mode active on banking step) */}
+              {/* 1-Step Instant Upload Dropzone (Auto-Uploads Immediately On Pick!) */}
               {(!['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) || bankStepMode === 'pdf') && (
                 <div className="p-4 sm:p-5 rounded-2xl border-2 border-dashed border-amber-300 dark:border-amber-700/70 bg-amber-50/40 dark:bg-amber-950/20 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
-                        <UploadCloud className="w-5 h-5" />
+                        {uploading ? (
+                          <RefreshCw className="w-5 h-5 animate-spin" />
+                        ) : (
+                          <UploadCloud className="w-5 h-5" />
+                        )}
                       </div>
                       <div>
                         <strong className="text-sm font-extrabold text-slate-900 dark:text-white block">
-                          {currentStep.status === 'Pending Review'
+                          {uploading
+                            ? t('Compressing & Uploading... Please Wait', 'अपलोड हो रहा है... कृपया 2 सेकंड रुकें')
+                            : currentStep.status === 'Pending Review'
                             ? `Replace / Update ${currentStep.name}`
                             : currentStep.status === 'Re-upload Requested'
                             ? `Re-upload ${currentStep.name} (Enabled by Admin)`
-                            : `Upload ${currentStep.name}`}
+                            : `1-Tap Upload: ${currentStep.name}`}
                         </strong>
                         <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
-                          {currentStep.complianceTip}
+                          {currentStep.complianceTip} ·{' '}
+                          <strong className="text-amber-900 dark:text-amber-300">
+                            {t(
+                              'Auto-uploads right when you select the file.',
+                              'फाइल चुनते ही अपने-आप अपलोड और सेव हो जाएगी।'
+                            )}
+                          </strong>
                         </span>
                       </div>
                     </div>
 
-                    <label className="relative overflow-hidden min-h-[44px] px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-amber-500 text-slate-900 dark:text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
-                      <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                      <span>
-                        {selectedFile
-                          ? 'Change Photo/File'
-                          : currentStep.isSelfieStep
-                          ? 'Choose / Capture Selfie'
-                          : 'Select PDF / Photo'}
-                      </span>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept={
-                          currentStep.isSelfieStep
-                            ? 'image/*'
-                            : 'application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp'
-                        }
-                        onChange={handleSelectFile}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                      />
-                    </label>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <label className={`relative overflow-hidden min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black flex items-center justify-center gap-1.5 shrink-0 ${uploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
+                        <UploadCloud className="w-4 h-4" />
+                        <span>
+                          {uploading
+                            ? t('Uploading...', 'अपलोड जारी...')
+                            : currentStep.isSelfieStep
+                            ? t('Gallery Photo', 'गैलरी से फोटो')
+                            : t('Gallery / PDF', 'फोटो / PDF चुनें')}
+                        </span>
+                        <input
+                          ref={galleryInputRef}
+                          type="file"
+                          disabled={uploading}
+                          accept={
+                            currentStep.isSelfieStep
+                              ? 'image/*'
+                              : 'image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp'
+                          }
+                          onChange={handleSelectFile}
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                        />
+                      </label>
+
+                      <label className={`relative overflow-hidden min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-amber-500 text-slate-900 dark:text-white font-bold flex items-center justify-center gap-1.5 shrink-0 ${uploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
+                        <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>{t('Camera', 'कैमरा')}</span>
+                        <input
+                          ref={cameraInputRef}
+                          type="file"
+                          disabled={uploading}
+                          accept="image/*"
+                          capture={currentStep.isSelfieStep ? 'user' : 'environment'}
+                          onChange={handleSelectFile}
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                        />
+                      </label>
+                    </div>
                   </div>
 
-                  {selectedFile && (
-                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t(
+                      'Low phone memory tip: Prefer choosing a saved Gallery photo or Screenshot instead of taking a heavy high-MP photo directly.',
+                      'टिप: अगर मोबाइल में "Low memory" दिखे, तो पहले से खींची Photo (Gallery) या Screenshot अपलोड करें।'
+                    )}
+                  </p>
+
+                  {selectedFile && uploading && (
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <strong className="text-emerald-900 dark:text-emerald-300 font-mono block truncate">
+                        <strong className="text-slate-900 dark:text-white font-mono block truncate">
                           {selectedFile.name}
                         </strong>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Ready to upload · {formatBytes(selectedFile.size)}
+                        <span className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold">
+                          Optimizing &amp; uploading ({formatBytes(selectedFile.size)})...
                         </span>
                       </div>
                       <button
                         type="button"
-                        disabled={uploading || !activeApp}
+                        disabled={uploading}
                         onClick={() => void handleSubmitStepUpload()}
-                        className="min-h-[44px] px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 disabled:opacity-50 text-slate-950 font-black rounded-xl flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                        className="min-h-[40px] px-3 py-1.5 bg-amber-400 text-slate-950 font-black rounded-xl flex items-center gap-1.5 shrink-0"
                       >
-                        {uploading ? (
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <ShieldCheck className="w-4 h-4" />
-                        )}
-                        <span>{uploading ? 'Uploading...' : 'Upload & Continue'}</span>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Uploading...</span>
                       </button>
                     </div>
                   )}

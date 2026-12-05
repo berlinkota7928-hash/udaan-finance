@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowRight, CheckCircle2, ShieldCheck, Search, UserPlus, SlidersHorizontal, QrCode } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ShieldCheck, Search, UserPlus, SlidersHorizontal, QrCode, Languages } from 'lucide-react';
 import { getPartnersConfig, getWebsiteConfig } from '../../utils/storage';
 import { formatINR } from '../../utils/formatters';
 import { PartnerLogo } from '../common/BankLogos';
@@ -23,7 +23,7 @@ export const Hero: React.FC<HeroProps> = ({
   onGoToTrack,
   onSelectPartner,
 }) => {
-  const { t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const [partners, setPartners] = useState(() =>
     getPartnersConfig().filter((p) => p.isActive !== false)
   );
@@ -88,11 +88,23 @@ export const Hero: React.FC<HeroProps> = ({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400">
-            <span>{partners.length} RBI Partners</span>
-            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+            {cms.showLendingPartners === true && (
+              <>
+                <span>{partners.length} RBI Partners</span>
+                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+              </>
+            )}
             <span className="text-emerald-800 dark:text-emerald-400 font-semibold">{cms.statMinCibil} Accepted</span>
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
             <span>{cms.statAdvanceFee} Upfront</span>
+            <button
+              type="button"
+              onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+              className="ml-1 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-300 font-bold text-[11px] inline-flex items-center gap-1"
+            >
+              <Languages className="w-3 h-3" />
+              <span>{lang === 'en' ? 'हिंदी में देखें' : 'View in English'}</span>
+            </button>
           </div>
         </div>
 
@@ -120,7 +132,9 @@ export const Hero: React.FC<HeroProps> = ({
               </h1>
 
               <p className="text-sm sm:text-base lg:text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-                {cms.heroSubtitle}
+                {cms.showLendingPartners === true
+                  ? cms.heroSubtitle
+                  : 'Udaan Finance Private Limited structures your credit dossier through RBI-compliant digital underwriting — delivering fast paperless approvals starting at 500+ CIBIL.'}
               </p>
             </div>
 
@@ -163,35 +177,37 @@ export const Hero: React.FC<HeroProps> = ({
             </div>
 
             {/* All 8 Official Lending Partner Vector Logos (Slide on Mobile, Grid on Desktop) */}
-            <div className="pt-4 sm:pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 sm:space-y-3">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  Authorized Lending Partners ({partners.length} Desks)
-                </span>
-                <span className="text-[11px]">{t('Tap any bank to apply', 'अप्लाई करने के लिए टैप करें')}</span>
+            {cms.showLendingPartners === true && (
+              <div className="pt-4 sm:pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 sm:space-y-3">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    Authorized Lending Partners ({partners.length} Desks)
+                  </span>
+                  <span className="text-[11px]">{t('Tap any bank to apply', 'अप्लाई करने के लिए टैप करें')}</span>
+                </div>
+                <MobileSlideTrack
+                  itemCount={partners.length}
+                  breakpoint="sm"
+                  desktopClassName="sm:grid sm:grid-cols-4 sm:gap-2.5"
+                  mobileGapClass="gap-2.5"
+                  label={t('Slide 8 Partners', '8 पार्टनर्स स्लाइड करें')}
+                  compactHeader
+                >
+                  {partners.map((partner) => (
+                    <button
+                      key={partner.id}
+                      type="button"
+                      onClick={() => onSelectPartner(partner.name)}
+                      className="w-[58vw] max-w-[215px] snap-start shrink-0 sm:w-auto sm:max-w-none min-h-[52px] sm:min-h-[54px] p-2.5 bg-slate-50/90 dark:bg-white hover:bg-amber-50 dark:hover:bg-amber-50 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-amber-400 transition-all text-left flex items-center justify-between gap-2 group overflow-hidden"
+                    >
+                      <div className="min-w-0 w-full scale-95 origin-left">
+                        <PartnerLogo partner={partner.name} size="sm" variant="full" />
+                      </div>
+                    </button>
+                  ))}
+                </MobileSlideTrack>
               </div>
-              <MobileSlideTrack
-                itemCount={partners.length}
-                breakpoint="sm"
-                desktopClassName="sm:grid sm:grid-cols-4 sm:gap-2.5"
-                mobileGapClass="gap-2.5"
-                label={t('Slide 8 Partners', '8 पार्टनर्स स्लाइड करें')}
-                compactHeader
-              >
-                {partners.map((partner) => (
-                  <button
-                    key={partner.id}
-                    type="button"
-                    onClick={() => onSelectPartner(partner.name)}
-                    className="w-[58vw] max-w-[215px] snap-start shrink-0 sm:w-auto sm:max-w-none min-h-[52px] sm:min-h-[54px] p-2.5 bg-slate-50/90 dark:bg-white hover:bg-amber-50 dark:hover:bg-amber-50 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-amber-400 transition-all text-left flex items-center justify-between gap-2 group overflow-hidden"
-                  >
-                    <div className="min-w-0 w-full scale-95 origin-left">
-                      <PartnerLogo partner={partner.name} size="sm" variant="full" />
-                    </div>
-                  </button>
-                ))}
-              </MobileSlideTrack>
-            </div>
+            )}
           </div>
 
           {/* Right Column (5 cols): Executive Image + Live 2-Second Eligibility Estimator */}
@@ -296,9 +312,17 @@ export const Hero: React.FC<HeroProps> = ({
                 </div>
 
                 <div className="pt-2.5 border-t border-amber-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
-                  <div className="bg-white rounded-lg px-2.5 py-1.5 border border-amber-100 dark:border-transparent shrink-0">
-                    <PartnerLogo partner={recommendedPartner} size="sm" variant="full" />
-                  </div>
+                  {cms.showLendingPartners === true ? (
+                    <div className="bg-white rounded-lg px-2.5 py-1.5 border border-amber-100 dark:border-transparent shrink-0">
+                      <PartnerLogo partner={recommendedPartner} size="sm" variant="full" />
+                    </div>
+                  ) : (
+                    <div className="bg-amber-50 dark:bg-slate-800 rounded-lg px-2.5 py-1.5 border border-amber-200 dark:border-slate-700 shrink-0">
+                      <span className="text-[11px] font-extrabold text-amber-950 dark:text-amber-300">
+                        Direct Sanction Desk
+                      </span>
+                    </div>
+                  )}
                   <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug text-right">
                     {recommendedReason}
                   </p>
@@ -308,10 +332,16 @@ export const Hero: React.FC<HeroProps> = ({
               {/* Direct Claim Action */}
               <button
                 type="button"
-                onClick={() => onSelectPartner(recommendedPartner)}
+                onClick={() =>
+                  onSelectPartner(cms.showLendingPartners === true ? recommendedPartner : 'Best Match')
+                }
                 className="w-full min-h-[48px] px-5 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
               >
-                <span>Apply for {formatINR(estimatedLimit)} via {recommendedPartner}</span>
+                <span>
+                  {cms.showLendingPartners === true
+                    ? `Apply for ${formatINR(estimatedLimit)} via ${recommendedPartner}`
+                    : `Apply for ${formatINR(estimatedLimit)} Now`}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

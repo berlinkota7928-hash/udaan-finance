@@ -16,6 +16,7 @@ import {
   mergeCloudGrievances,
   getLastClientHint,
   isStandaloneAppContext,
+  ensureClientSyncedToServer,
 } from '../../utils/storage';
 import { deriveUniqueQrToken, generateUniqueClientId } from '../../utils/hdDocumentGenerator';
 import { recordClientSecurityEvent } from '../../utils/fraudTelemetry';
@@ -675,14 +676,15 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     void sendRegistrationOtp();
   };
 
-  const finalizeVerifiedRegistration = (verificationResult: VerifyAuthOtpResponse) => {
+  const finalizeVerifiedRegistration = async (verificationResult: VerifyAuthOtpResponse) => {
     const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
     const cleanEmail = email.trim().toLowerCase();
     const salaryNum = Number(monthlySalary);
 
     const computedLimit = Math.min(1000000, Math.max(100000, Math.round((salaryNum * 12) / 50000) * 50000));
     const codePrefix = firstName.trim().slice(0, 3).toUpperCase() || 'CLI';
-    const uniqueClientId = generateUniqueClientId(clients.map((c) => c.id));
+    const latestClients = getRegisteredClients();
+    const uniqueClientId = generateUniqueClientId(latestClients.map((c) => c.id));
     const uniqueQrPass = deriveUniqueQrToken(`${uniqueClientId}-${cleanPhone}`);
     const otpMethodLabel =
       verificationResult.channel === 'whatsapp' ? 'WhatsApp OTP Verified' : 'Email OTP Verified';
@@ -708,6 +710,12 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     };
 
     const saved = registerClient(newClient);
+    // Ensure server receives registration before modal closes (bounded at 2.5s so mobile UX stays fast)
+    await Promise.race([
+      ensureClientSyncedToServer(saved),
+      new Promise((resolve) => window.setTimeout(resolve, 2500)),
+    ]);
+
     const welcomeNotif = buildWelcomeNotificationForClient(saved);
     addClientNotification(welcomeNotif);
     void sendTransactionalEmailApi({
@@ -756,13 +764,13 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
         mobile: cleanPhone,
         otp: cleanOtp,
       });
-      setRegOtpBusy(false);
-      finalizeVerifiedRegistration(verificationResult);
+      await finalizeVerifiedRegistration(verificationResult);
     } catch (err) {
-      setRegOtpBusy(false);
       setErrorMsg(
         err instanceof Error ? err.message : 'Invalid or expired OTP code.'
       );
+    } finally {
+      setRegOtpBusy(false);
     }
   };
 

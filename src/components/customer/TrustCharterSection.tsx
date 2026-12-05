@@ -91,6 +91,8 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
 
+  const showPartners = cms.showLendingPartners === true;
+
   // RBI KFS Live Calculator State
   const [kfsAmount, setKfsAmount] = useState<number>(300000);
   const [kfsTenure, setKfsTenure] = useState<number>(36);
@@ -496,9 +498,15 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                     <span className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-400 block">
                       Before ({card.startScore})
                     </span>
-                    <div className="inline-block dark:bg-white dark:p-1 dark:rounded-lg">
-                      <PartnerLogo partner={card.step1Partner} size="sm" variant="icon" />
-                    </div>
+                    {showPartners ? (
+                      <div className="inline-block dark:bg-white dark:p-1 dark:rounded-lg">
+                        <PartnerLogo partner={card.step1Partner} size="sm" variant="icon" />
+                      </div>
+                    ) : (
+                      <span className="inline-block px-2 py-0.5 rounded bg-amber-100/80 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 text-[10px] font-bold">
+                        Credit Builder Tier
+                      </span>
+                    )}
                     <strong className="font-mono text-slate-900 dark:text-white block">{card.step1Amount}</strong>
                   </div>
 
@@ -508,16 +516,26 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                     <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">
                       After ({card.endScore})
                     </span>
-                    <div className="flex justify-end">
-                      <div className="inline-block dark:bg-white dark:p-1 dark:rounded-lg">
-                        <PartnerLogo partner={card.step2Partner} size="sm" variant="icon" />
+                    {showPartners ? (
+                      <div className="flex justify-end">
+                        <div className="inline-block dark:bg-white dark:p-1 dark:rounded-lg">
+                          <PartnerLogo partner={card.step2Partner} size="sm" variant="icon" />
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <span className="inline-block px-2 py-0.5 rounded bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
+                        Prime Sanction Tier
+                      </span>
+                    )}
                     <strong className="font-mono text-emerald-700 dark:text-emerald-400 block">{card.step2Amount}</strong>
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{card.takeaway}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {showPartners
+                    ? card.takeaway
+                    : `Started with ${card.step1Amount} (${card.startScore}) and paid ${card.duration} cleanly to unlock ${card.step2Amount} at ${card.endScore}.`}
+                </p>
               </div>
             ))}
           </MobileSlideTrack>

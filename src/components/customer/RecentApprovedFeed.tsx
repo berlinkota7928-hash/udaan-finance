@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ShieldCheck, ArrowRight, BadgeCheck, MapPin } from 'lucide-react';
 import { LendingPartnerName, LoanType } from '../../types/loan';
-import { getApplications } from '../../utils/storage';
+import { getApplications, getShowLendingPartners } from '../../utils/storage';
 import { fetchPublicPortalConfigApi, PublicRecentApprovalItem } from '../../utils/webhookClient';
 import { formatINR } from '../../utils/formatters';
 import { PartnerLogo } from '../common/BankLogos';
@@ -110,6 +110,7 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
   const { t } = useLanguage();
   const [serverFeed, setServerFeed] = useState<PublicRecentApprovalItem[]>([]);
   const [localVersion, setLocalVersion] = useState(0);
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
 
   useEffect(() => {
     let active = true;
@@ -123,6 +124,7 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
 
     const onStorageUpdate = () => {
       setLocalVersion((v) => v + 1);
+      setShowPartners(getShowLendingPartners());
       void loadServerFeed();
     };
     window.addEventListener('vittriddhi_storage_update', onStorageUpdate);
@@ -226,20 +228,22 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
                     {formatINR(item.sanctionedAmount)}
                   </strong>
                 </div>
-                <div className="bg-white rounded-lg px-2 py-1 border border-slate-200 dark:border-transparent shrink-0">
-                  <PartnerLogo
-                    partner={item.assignedPartner as LendingPartnerName}
-                    size="sm"
-                    variant="icon"
-                  />
-                </div>
+                {showPartners && (
+                  <div className="bg-white rounded-lg px-2 py-1 border border-slate-200 dark:border-transparent shrink-0">
+                    <PartnerLogo
+                      partner={item.assignedPartner as LendingPartnerName}
+                      size="sm"
+                      variant="icon"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-100 dark:border-slate-800 text-[11px]">
               <div className="min-w-0">
                 <strong className="text-slate-800 dark:text-slate-200 font-bold block truncate">
-                  {item.assignedPartner}
+                  {showPartners ? item.assignedPartner : t('Udaan Credit Desk', 'Udaan क्रेडिट डेस्क')}
                 </strong>
                 <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums block truncate">
                   {item.loanType} · {item.approvedRoi.toFixed(2)}% · {item.approvedTenureMonths}m
@@ -253,7 +257,7 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
                     onApplySimilar(
                       item.loanType as LoanType,
                       Math.min(item.sanctionedAmount, 1500000),
-                      item.assignedPartner as LendingPartnerName
+                      showPartners ? (item.assignedPartner as LendingPartnerName) : 'Best Match'
                     )
                   }
                   className="px-2.5 py-1.5 rounded-lg bg-[#07142B] dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-300 dark:text-slate-950 font-black text-[10.5px] inline-flex items-center gap-1 shrink-0 transition-colors"

@@ -1,11 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { LendingPartnerInfo } from '../../types/loan';
-import { getPartnersConfig, savePartnersConfig } from '../../utils/storage';
+import {
+  getPartnersConfig,
+  savePartnersConfig,
+  getShowLendingPartners,
+  setShowLendingPartnersMaster,
+} from '../../utils/storage';
 import { PartnerLogo } from '../common/BankLogos';
-import { Mail, Check, Award, Edit3, Save, X } from 'lucide-react';
+import { Mail, Check, Award, Edit3, Save, X, Eye, EyeOff } from 'lucide-react';
 
 export const PartnersManager: React.FC = () => {
   const [partners, setPartners] = useState<LendingPartnerInfo[]>(getPartnersConfig());
+  const [showWebsitePartners, setShowWebsitePartners] = useState<boolean>(() =>
+    getShowLendingPartners()
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editInterest, setEditInterest] = useState<string>('');
   const [editTat, setEditTat] = useState<string>('');
@@ -14,10 +22,25 @@ export const PartnersManager: React.FC = () => {
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const onSync = () => setPartners(getPartnersConfig());
+    const onSync = () => {
+      setPartners(getPartnersConfig());
+      setShowWebsitePartners(getShowLendingPartners());
+    };
     window.addEventListener('vittriddhi_storage_update', onSync);
     return () => window.removeEventListener('vittriddhi_storage_update', onSync);
   }, []);
+
+  const handleToggleMasterVisibility = () => {
+    const next = !showWebsitePartners;
+    setShowLendingPartnersMaster(next);
+    setShowWebsitePartners(next);
+    setSavedNotice(
+      next
+        ? '✅ Website & App Lending Partners turned ON — all active partners are visible live.'
+        : '🙈 Website & App Lending Partners turned OFF — all lending partners are now hidden from visitors & clients.'
+    );
+    setTimeout(() => setSavedNotice(null), 4000);
+  };
 
   const handleStartEdit = (p: LendingPartnerInfo) => {
     setEditingId(p.id);
@@ -66,8 +89,27 @@ export const PartnersManager: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-amber-950 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 px-3 py-1 rounded-md border border-amber-300 dark:border-amber-800 font-bold flex items-center gap-1.5 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleMasterVisibility}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 border transition-colors shadow-2xs ${
+              showWebsitePartners
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
+                : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-slate-700'
+            }`}
+          >
+            {showWebsitePartners ? (
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              Website Visibility: {showWebsitePartners ? 'ON (All Shown)' : 'OFF (All Hidden)'}
+            </span>
+          </button>
+
+          <span className="text-xs text-amber-950 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 px-3 py-1.5 rounded-md border border-amber-300 dark:border-amber-800 font-bold flex items-center gap-1.5 shadow-2xs">
             <Award className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
             <span>{partners.filter((p) => p.isActive !== false).length} Active Lending Desks</span>
           </span>

@@ -16,6 +16,7 @@ import {
   getAppConfig,
   getGrievanceTickets,
   getPartnersConfig,
+  getShowLendingPartners,
   getWebsiteConfig,
   refreshAppAdminConfigFromCloudSafe,
   updateApplication,
@@ -1541,6 +1542,12 @@ export const CreditFoirReadinessCard: React.FC<CreditFoirReadinessProps> = ({
   onApplyWithPartner,
 }) => {
   const { t } = useLanguage();
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
+  useEffect(() => {
+    const sync = () => setShowPartners(getShowLendingPartners());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
   const partners = getPartnersConfig().filter((p) => p.isActive !== false);
   const safeIncome = Math.max(15000, income);
   const foirPct = Math.min(95, Math.round((existingEmis / safeIncome) * 100));
@@ -1558,7 +1565,9 @@ export const CreditFoirReadinessCard: React.FC<CreditFoirReadinessProps> = ({
             {t('Verified Eligibility & Cashflow Posture', 'सत्यापित पात्रता और बैंक बैलेंस स्कोर')}
           </span>
           <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
-            {t('Eligibility Readiness, FOIR & 8-Partner Pre-Match Matrix', 'पात्रता, FOIR और 8 बैंक प्री-मैच मैट्रिक्स')}
+            {showPartners
+              ? t('Eligibility Readiness, FOIR & 8-Partner Pre-Match Matrix', 'पात्रता, FOIR और 8 बैंक प्री-मैच मैट्रिक्स')
+              : t('Eligibility Readiness & FOIR Posture', 'पात्रता और FOIR विश्लेषण')}
           </h3>
         </div>
 
@@ -1615,41 +1624,43 @@ export const CreditFoirReadinessCard: React.FC<CreditFoirReadinessProps> = ({
       </div>
 
       {/* 8-Partner Eligibility Grid (Horizontal Slide on Mobile, Grid on Desktop) */}
-      <MobileSlideTrack
-        itemCount={partners.length}
-        breakpoint="sm"
-        desktopClassName="sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-2.5"
-        mobileGapClass="gap-2.5"
-        label={t('Slide 8 Pre-Matched Partners', 'प्री-मैच बैंक स्लाइड करें')}
-        compactHeader
-      >
-        {partners.map((p) => {
-          const matched = !showCibil || cibilScore >= p.minCibil;
-          return (
-            <div
-              key={p.id}
-              onClick={() => matched && onApplyWithPartner?.(p.name)}
-              className={`w-[74vw] max-w-[260px] snap-start shrink-0 sm:w-auto sm:max-w-none p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-2 text-xs ${
-                matched
-                  ? 'bg-white dark:bg-slate-800/80 border-emerald-200 dark:border-emerald-800/70 hover:border-amber-400 dark:hover:border-amber-500 cursor-pointer'
-                  : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 opacity-75'
-              }`}
-            >
-              <PartnerLogo partner={p.name} size="sm" variant="full" />
-              <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-100 dark:border-slate-700">
-                <span className="font-mono text-slate-600 dark:text-slate-300">{p.interestRange.split('-')[0].trim()}+</span>
-                <span
-                  className={`font-bold ${
-                    matched ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {matched ? t('Pre-Matched ✓', 'प्री-मैच ✓') : `Min ${p.minCibil}`}
-                </span>
+      {showPartners && (
+        <MobileSlideTrack
+          itemCount={partners.length}
+          breakpoint="sm"
+          desktopClassName="sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-2.5"
+          mobileGapClass="gap-2.5"
+          label={t('Slide 8 Pre-Matched Partners', 'प्री-मैच बैंक स्लाइड करें')}
+          compactHeader
+        >
+          {partners.map((p) => {
+            const matched = !showCibil || cibilScore >= p.minCibil;
+            return (
+              <div
+                key={p.id}
+                onClick={() => matched && onApplyWithPartner?.(p.name)}
+                className={`w-[74vw] max-w-[260px] snap-start shrink-0 sm:w-auto sm:max-w-none p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-2 text-xs ${
+                  matched
+                    ? 'bg-white dark:bg-slate-800/80 border-emerald-200 dark:border-emerald-800/70 hover:border-amber-400 dark:hover:border-amber-500 cursor-pointer'
+                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 opacity-75'
+                }`}
+              >
+                <PartnerLogo partner={p.name} size="sm" variant="full" />
+                <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-100 dark:border-slate-700">
+                  <span className="font-mono text-slate-600 dark:text-slate-300">{p.interestRange.split('-')[0].trim()}+</span>
+                  <span
+                    className={`font-bold ${
+                      matched ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {matched ? t('Pre-Matched ✓', 'प्री-मैच ✓') : `Min ${p.minCibil}`}
+                  </span>
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </MobileSlideTrack>
+            );
+          })}
+        </MobileSlideTrack>
+      )}
     </div>
   );
 };

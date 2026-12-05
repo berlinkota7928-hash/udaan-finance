@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { PartnerLogo } from '../common/BankLogos';
 import { MobileSlideTrack } from '../common/MobileSlideTrack';
 import { formatINR } from '../../utils/formatters';
-import { getWebsiteConfig } from '../../utils/storage';
+import { getWebsiteConfig, getShowLendingPartners } from '../../utils/storage';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -111,9 +111,13 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('low_cibil');
   const [committee, setCommittee] = useState<CommitteeMemberItem[]>(() => getWebsiteConfig().creditCommittee);
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
 
   useEffect(() => {
-    const sync = () => setCommittee(getWebsiteConfig().creditCommittee);
+    const sync = () => {
+      setCommittee(getWebsiteConfig().creditCommittee);
+      setShowPartners(getShowLendingPartners());
+    };
     window.addEventListener('vittriddhi_storage_update', sync);
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
@@ -159,7 +163,11 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
             <div className="space-y-4">
               <div className="text-xs font-bold text-amber-900 dark:text-amber-400 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>500+ CIBIL Credit Inclusion + 8-Partner Banking Rail</span>
+                <span>
+                  {showPartners
+                    ? '500+ CIBIL Credit Inclusion + 8-Partner Banking Rail'
+                    : '500+ CIBIL Credit Inclusion + Direct Digital Underwriting'}
+                </span>
               </div>
 
               <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 dark:text-white tracking-tight leading-tight text-balance">
@@ -169,8 +177,13 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
                 Automated portals reject good borrowers for minor CIBIL dips (500–650) or mismatched FOIR ratios. At{' '}
                 <strong className="text-slate-900 dark:text-white">Udaan Finance Private Limited</strong>, senior ex-bankers prepare a formal{' '}
-                <strong className="text-slate-900 dark:text-white">Credit Appraisal Memo (CAM)</strong> tailored to your exact cashflow and match your dossier with the highest-approval desk across our{' '}
-                <strong className="text-slate-900 dark:text-white">8 RBI-regulated banking &amp; NBFC partners</strong>.
+                <strong className="text-slate-900 dark:text-white">Credit Appraisal Memo (CAM)</strong> tailored to your exact cashflow and match your dossier with the highest-approval desk across{' '}
+                <strong className="text-slate-900 dark:text-white">
+                  {showPartners
+                    ? 'our 8 RBI-regulated banking & NBFC partners'
+                    : 'regulated institutional lending policies'}
+                </strong>
+                .
               </p>
             </div>
 
@@ -316,19 +329,21 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
             </div>
 
             <div className="lg:col-span-5 space-y-4 bg-gradient-to-b from-[#FFFDF8] to-[#FEF3C7]/60 dark:from-slate-950 dark:to-slate-950 p-4 sm:p-5 rounded-2xl border border-amber-300/80 dark:border-slate-800">
-              <div className="space-y-2">
-                <span className="text-[11px] font-semibold text-amber-900/75 dark:text-slate-400 block">
-                  Matched Direct Partners for This Profile
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-white rounded-xl p-2 border border-amber-100 dark:border-transparent flex items-center justify-center overflow-hidden">
-                    <PartnerLogo partner={activePlaybook.primaryPartner} size="sm" variant="full" />
-                  </div>
-                  <div className="bg-white rounded-xl p-2 border border-amber-100 dark:border-transparent flex items-center justify-center overflow-hidden">
-                    <PartnerLogo partner={activePlaybook.secondaryPartner} size="sm" variant="full" />
+              {showPartners && (
+                <div className="space-y-2">
+                  <span className="text-[11px] font-semibold text-amber-900/75 dark:text-slate-400 block">
+                    Matched Direct Partners for This Profile
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-white rounded-xl p-2 border border-amber-100 dark:border-transparent flex items-center justify-center overflow-hidden">
+                      <PartnerLogo partner={activePlaybook.primaryPartner} size="sm" variant="full" />
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-amber-100 dark:border-transparent flex items-center justify-center overflow-hidden">
+                      <PartnerLogo partner={activePlaybook.secondaryPartner} size="sm" variant="full" />
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-amber-200 dark:border-slate-800 text-xs">
                 <div>

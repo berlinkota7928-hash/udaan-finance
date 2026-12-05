@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { RegisteredClient } from '../types/loan';
-import { getWebsiteConfig } from '../utils/storage';
+import { getWebsiteConfig, getShowLendingPartners } from '../utils/storage';
 import { useLanguage } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 import { PWAInstallButton } from './common/PWAInstallButton';
@@ -44,9 +44,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { lang, setLang, t } = useLanguage();
   const { isDark, toggleTheme } = useTheme();
   const [companyName, setCompanyName] = useState<string>(() => getWebsiteConfig().companyLegalName);
+  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
 
   useEffect(() => {
-    const sync = () => setCompanyName(getWebsiteConfig().companyLegalName);
+    const sync = () => {
+      setCompanyName(getWebsiteConfig().companyLegalName);
+      setShowPartners(getShowLendingPartners());
+    };
     window.addEventListener('vittriddhi_storage_update', sync);
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
@@ -88,16 +92,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 {t('Overview', 'मुख्य पेज')}
               </button>
-              <button
-                onClick={() => setActiveCustomerTab('partners')}
-                className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
-                  activeCustomerTab === 'partners'
-                    ? 'text-amber-900 dark:text-amber-400 font-bold border-b-2 border-amber-500'
-                    : ''
-                }`}
-              >
-                {t('Lending Partners', 'पार्टनर बैंक')}
-              </button>
+              {showPartners && (
+                <button
+                  onClick={() => setActiveCustomerTab('partners')}
+                  className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
+                    activeCustomerTab === 'partners'
+                      ? 'text-amber-900 dark:text-amber-400 font-bold border-b-2 border-amber-500'
+                      : ''
+                  }`}
+                >
+                  {t('Lending Partners', 'पार्टनर बैंक')}
+                </button>
+              )}
               <button
                 onClick={() => setActiveCustomerTab('calculator')}
                 className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
@@ -159,12 +165,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
-                  title="Switch English / हिंदी"
-                  className="min-h-[40px] px-2 sm:px-2.5 py-1.5 text-[11px] font-extrabold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 flex items-center gap-1 whitespace-nowrap shrink-0"
+                  title="Switch English / हिंदी में देखें"
+                  className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-[11px] font-extrabold rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-slate-900 hover:bg-amber-100 dark:hover:bg-slate-800 text-amber-950 dark:text-amber-300 flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  <Languages className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span className="sm:hidden">{lang === 'en' ? 'हिं' : 'EN'}</span>
-                  <span className="hidden sm:inline">{lang === 'en' ? 'EN | हिं' : 'हिंदी | EN'}</span>
+                  <Languages className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span className="sm:hidden">{lang === 'en' ? 'हिंदी' : 'EN'}</span>
+                  <span className="hidden sm:inline">{lang === 'en' ? 'हिंदी में देखें' : 'English'}</span>
                 </button>
 
                 {loggedInClient ? (

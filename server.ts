@@ -445,13 +445,19 @@ function sanitizeClientDocumentsList(
     .map((d) => {
       const prev = existingById.get(String(d.id || ''));
       const rawStatus = String(d.status || '');
-      const safeStatus = rawStatus === 'Not Uploaded' ? 'Not Uploaded' : 'Pending Review';
-      const safeDataUrl =
+      const hasNewUploadData =
         typeof d.fileDataUrl === 'string' &&
         d.fileDataUrl.startsWith('data:') &&
-        d.fileDataUrl.length <= 750_000
-          ? d.fileDataUrl
-          : prev?.fileDataUrl;
+        d.fileDataUrl.length <= 750_000;
+      const safeStatus =
+        rawStatus === 'Not Uploaded'
+          ? 'Not Uploaded'
+          : rawStatus === 'Re-upload Requested' &&
+            !hasNewUploadData &&
+            String(prev?.status || '') === 'Re-upload Requested'
+          ? 'Re-upload Requested'
+          : 'Pending Review';
+      const safeDataUrl = hasNewUploadData ? (d.fileDataUrl as string) : prev?.fileDataUrl;
       const safeMime =
         typeof d.mimeType === 'string' && d.mimeType.trim()
           ? d.mimeType.trim().slice(0, 100)
@@ -498,6 +504,9 @@ function sanitizeClientProfileUpdate(
         incoming.smsPermissionStatus === 'Revoked by Admin'
           ? 'Not Asked'
           : incoming.smsPermissionStatus || 'Not Asked',
+      ...(Array.isArray(incoming.kycDocuments)
+        ? { kycDocuments: sanitizeClientDocumentsList([], incoming.kycDocuments) }
+        : {}),
       ...(incoming.smsPermissionStatus !== 'Approved'
         ? { syncedSmsRecords: undefined, smsLastSyncedAt: undefined, smsMetadataSummary: undefined }
         : {
@@ -563,6 +572,10 @@ function sanitizeClientProfileUpdate(
     if (incoming.bankStatementStatus !== undefined && incoming.bankStatementStatus !== 'Verified') {
       next.bankStatementStatus = incoming.bankStatementStatus;
     }
+  }
+
+  if (Array.isArray(incoming.kycDocuments)) {
+    next.kycDocuments = sanitizeClientDocumentsList(existing.kycDocuments, incoming.kycDocuments);
   }
 
   const smsLockedByAdmin =
@@ -2690,14 +2703,43 @@ async function startServer(): Promise<void> {
       );
     }
     if (body.client && typeof body.client === 'object') {
-      const incomingClient = body.client as Record<string, unknown>;
+      const incomingClient = { ...(body.client as Record<string, unknown>) };
       const incomingEmail = String(incomingClient.email || '').trim().toLowerCase();
-      const existingIdx = portalStore.clients.findIndex(
-        (c) =>
-          String(c.id || '') === String(incomingClient.id || '') ||
-          (incomingClient.phone && String(c.phone || '') === String(incomingClient.phone)) ||
-          (incomingEmail && String(c.email || '').trim().toLowerCase() === incomingEmail)
-      );
+      const incomingPhone10 = String(incomingClient.phone || '').replace(/\D/g, '').slice(-10);
+      const incomingId = String(incomingClient.id || '').trim();
+
+      let existingIdx = portalStore.clients.findIndex((c) => {
+        const ce = String(c.email || '').trim().toLowerCase();
+        const cp = String(c.phone || '').replace(/\D/g, '').slice(-10);
+        return (
+          (incomingPhone10.length === 10 && cp === incomingPhone10) ||
+          (Boolean(incomingEmail) && ce === incomingEmail)
+        );
+      });
+
+      if (existingIdx === -1 && incomingId) {
+        const idIdx = portalStore.clients.findIndex((c) => String(c.id || '').trim() === incomingId);
+        if (idIdx !== -1) {
+          const idMatch = portalStore.clients[idIdx];
+          const me = String(idMatch.email || '').trim().toLowerCase();
+          const mp = String(idMatch.phone || '').replace(/\D/g, '').slice(-10);
+          const sameIdentity =
+            (!incomingPhone10 || !mp || incomingPhone10 === mp) &&
+            (!incomingEmail || !me || incomingEmail === me);
+          if (sameIdentity) {
+            existingIdx = idIdx;
+          } else {
+            // Different mobile/email collided on locally generated CL-2026-* ID -> mint unique ID
+            const usedIds = new Set(portalStore.clients.map((c) => String(c.id || '').toUpperCase()));
+            let freshId = `CL-2026-${Date.now().toString().slice(-4)}${Math.floor(100 + Math.random() * 899)}`;
+            while (usedIds.has(freshId.toUpperCase())) {
+              freshId = `CL-2026-${Date.now().toString().slice(-4)}${Math.floor(100 + Math.random() * 899)}`;
+            }
+            incomingClient.id = freshId;
+          }
+        }
+      }
+
       if (existingIdx !== -1) {
         portalStore.clients[existingIdx] = sanitizeClientProfileUpdate(
           portalStore.clients[existingIdx],
@@ -2707,7 +2749,7 @@ async function startServer(): Promise<void> {
         upsertById(
           portalStore.clients,
           sanitizeClientProfileUpdate(undefined, incomingClient),
-          500
+          2000
         );
       }
     }
@@ -2752,7 +2794,7 @@ async function startServer(): Promise<void> {
         }
       }
       const sanitized = sanitizeClientApplicationUpdate(existing, incomingApp);
-      upsertById(portalStore.applications, sanitized, 500);
+      upsertById(portalStore.applications, sanitized, 1000);
     }
     if (body.notification && typeof body.notification === 'object') {
       const incomingNotif = body.notification as Record<string, unknown>;

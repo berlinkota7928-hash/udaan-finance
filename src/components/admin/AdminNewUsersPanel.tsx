@@ -23,7 +23,11 @@ import {
   AdminWhatsAppTemplateId,
   buildAdminWhatsAppTemplateHref,
 } from '../../utils/adminWhatsappTemplates';
-import { updateApplication, updateRegisteredClient } from '../../utils/storage';
+import {
+  syncWithServerPortalState,
+  updateApplication,
+  updateRegisteredClient,
+} from '../../utils/storage';
 import {
   AdminDocumentLightbox,
   LightboxBorrowerContext,
@@ -32,8 +36,11 @@ import {
 import {
   Calendar,
   CalendarDays,
+  CheckCheck,
   CheckCircle2,
   Clock,
+  Copy,
+  Download,
   Eye,
   FileCheck2,
   FilePlus2,
@@ -43,6 +50,7 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -94,6 +102,7 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [followUpDraft, setFollowUpDraft] = useState<string>('');
   const [priorityDraft, setPriorityDraft] = useState<RegisteredClient['adminPriorityTag']>('hot');
+  const [refreshingServer, setRefreshingServer] = useState<boolean>(false);
 
   const [lightboxState, setLightboxState] = useState<{
     doc: LightboxDocumentInput;
@@ -101,7 +110,7 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
     sourceApp?: LoanApplication;
     sourceDocId?: string;
     sourceClient?: RegisteredClient;
-    clientGate?: 'selfie' | 'bank';
+    clientGate?: 'selfie' | 'bank' | 'kyc_doc';
   } | null>(null);
 
   useEffect(() => {
@@ -152,22 +161,46 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
           (Boolean(cEmail) && (l.email || '').trim().toLowerCase() === cEmail)
       );
 
-      // Find Aadhaar, PAN, Selfie, Bank docs across linked apps + client record
-      const allAppDocs = linkedApps.flatMap((app) =>
-        (app.documents || []).map((doc) => ({ doc, app }))
-      );
-      const aadhaarEntry = allAppDocs.find(
-        (d) => /aadhaar|uid/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
-      ) || allAppDocs.find((d) => /aadhaar|uid/i.test(d.doc.name));
-      const panEntry = allAppDocs.find(
-        (d) => /\bpan\b/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
-      ) || allAppDocs.find((d) => /\bpan\b/i.test(d.doc.name));
+      // Find Aadhaar, PAN, Selfie, Bank docs across linked apps AND pre-loan client.kycDocuments
+      const allAppDocs: Array<{ doc: import('../../types/loan').DocumentItem; app?: LoanApplication; fromClient?: boolean }> = [
+        ...linkedApps.flatMap((app) =>
+          (app.documents || []).map((doc) => ({ doc, app, fromClient: false }))
+        ),
+        ...(client.kycDocuments || []).map((doc) => ({
+          doc,
+          app: latestApp,
+          fromClient: true,
+        })),
+      ];
+      const aadhaarEntry =
+        allAppDocs.find(
+          (d) => /aadhaar|uid/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded' && Boolean(d.doc.fileDataUrl)
+        ) ||
+        allAppDocs.find(
+          (d) => /aadhaar|uid/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
+        ) ||
+        allAppDocs.find((d) => /aadhaar|uid/i.test(d.doc.name));
+      const panEntry =
+        allAppDocs.find(
+          (d) => /\bpan\b/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded' && Boolean(d.doc.fileDataUrl)
+        ) ||
+        allAppDocs.find(
+          (d) => /\bpan\b/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
+        ) ||
+        allAppDocs.find((d) => /\bpan\b/i.test(d.doc.name));
       const selfieEntry = allAppDocs.find(
         (d) => /selfie|liveness|face/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
       );
-      const bankEntry = allAppDocs.find(
-        (d) => (d.doc.category === 'Banking' || /bank statement/i.test(d.doc.name)) && d.doc.status !== 'Not Uploaded'
-      );
+      const bankEntry =
+        allAppDocs.find(
+          (d) =>
+            (d.doc.category === 'Banking' || /bank statement/i.test(d.doc.name)) &&
+            d.doc.status !== 'Not Uploaded' &&
+            Boolean(d.doc.fileDataUrl)
+        ) ||
+        allAppDocs.find(
+          (d) => (d.doc.category === 'Banking' || /bank statement/i.test(d.doc.name)) && d.doc.status !== 'Not Uploaded'
+        );
 
       const hasAadhaarDoc = Boolean(aadhaarEntry && aadhaarEntry.doc.status !== 'Not Uploaded');
       const hasPanDoc = Boolean(panEntry && panEntry.doc.status !== 'Not Uploaded');
@@ -250,9 +283,14 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
       };
     });
 
+    const todayDocs = todayUsers.filter((u) => u.docsUploadedCount > 0).length;
+    const todayLoans = todayUsers.filter((u) => u.linkedApps.length > 0).length;
+
     return {
       todayCount: todayUsers.length,
-      todayLoans: todayUsers.filter((u) => u.linkedApps.length > 0).length,
+      todayLoans,
+      todayProfileOnly: Math.max(0, todayUsers.length - todayLoans),
+      todayDocs,
       yesterdayCount: yesterdayUsers.length,
       yesterdayLoans: yesterdayUsers.filter((u) => u.linkedApps.length > 0).length,
       last7Count: last7Users.length,
@@ -338,6 +376,8 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
         borrower,
         sourceApp: entry.app,
         sourceDocId: entry.doc.id,
+        sourceClient: u.client,
+        clientGate: entry.fromClient ? 'kyc_doc' : undefined,
       });
       return;
     }
@@ -361,6 +401,8 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
         borrower,
         sourceApp: entry.app,
         sourceDocId: entry.doc.id,
+        sourceClient: u.client,
+        clientGate: entry.fromClient ? 'kyc_doc' : undefined,
       });
       return;
     }
@@ -420,6 +462,149 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
     );
   };
 
+  const handleVerifyAllUserDocsAndKyc = (u: (typeof enrichedUsers)[number]) => {
+    const { client, linkedApps } = u;
+    const nowLabel = 'Batch verified & locked by Admin';
+
+    linkedApps.forEach((app) => {
+      const nextDocs = (app.documents || []).map((doc) =>
+        doc.status !== 'Not Uploaded'
+          ? {
+              ...doc,
+              status: 'Verified' as const,
+              reviewNote: doc.reviewNote || nowLabel,
+            }
+          : doc
+      );
+      updateApplication(app.id, { documents: nextDocs });
+    });
+
+    const nextClientDocs = (client.kycDocuments || []).map((doc) =>
+      doc.status !== 'Not Uploaded'
+        ? {
+            ...doc,
+            status: 'Verified' as const,
+            reviewNote: doc.reviewNote || nowLabel,
+          }
+        : doc
+    );
+
+    updateRegisteredClient(client.id, {
+      kycStatus: 'Verified',
+      ...(nextClientDocs.length > 0 ? { kycDocuments: nextClientDocs } : {}),
+      ...(client.kycSelfieDataUrl || client.kycSelfieCapturedAt ? { selfieStatus: 'Verified' } : {}),
+      ...(client.bankStatementFileDataUrl || client.bankStatementUploadedAt
+        ? { bankStatementStatus: 'Verified' }
+        : {}),
+      ...(client.gpsVerifiedCity ? { gpsStatus: 'Verified' } : {}),
+      adminNote: 'All uploaded KYC documents & profile batch-verified in 1 tap by Admin.',
+    });
+
+    onRefresh();
+    showToast(
+      `✓ Verified & Locked all uploaded docs + KYC for ${client.firstName} ${client.lastName}!`
+    );
+  };
+
+  const escapeCsvCell = (raw: string | number | boolean | undefined): string => {
+    const str = String(raw ?? '').replace(/\r?\n/g, ' ').trim();
+    const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      'Client ID',
+      'IST Date',
+      'Full Name',
+      'Mobile',
+      'Email',
+      'City',
+      'PAN',
+      'Employment',
+      'Monthly Salary',
+      'KYC Status',
+      'Docs Uploaded (/4)',
+      'Latest Loan ID',
+      'Loan Type',
+      'Requested Amount',
+      'Loan Status',
+      'Duplicate Flag',
+    ];
+    const rows = filteredUsers.map((u) => [
+      u.client.id,
+      u.istDateKey,
+      `${u.client.firstName} ${u.client.lastName}`.trim(),
+      cleanPhone10(u.client.phone) || u.client.phone,
+      u.client.email,
+      u.client.city,
+      u.client.panNumber || u.latestApp?.customer.panNumber || '',
+      u.client.employmentType,
+      u.client.monthlySalary,
+      u.client.kycStatus,
+      u.docsUploadedCount,
+      u.latestApp?.id || 'Profile Only',
+      u.latestApp?.loanRequest.loanType || '',
+      u.latestApp?.loanRequest.requestedAmount || 0,
+      u.latestApp ? getStatusMeta(u.latestApp.status).label : 'No Loan Yet',
+      u.hasDuplicateFlag ? 'YES' : 'NO',
+    ]);
+
+    const csvString =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((row) => row.map((cell) => escapeCsvCell(cell)).join(','))
+        .join('\n');
+
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `udaan_users_${dateMode}_${todayKey}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${filteredUsers.length} users to CSV (Excel-ready)!`);
+  };
+
+  const handleCopyWhatsappDailySummary = () => {
+    const cohortLabel =
+      dateMode === 'today'
+        ? `Aaj (${formatIstCalendarLabel(todayKey)})`
+        : dateMode === 'yesterday'
+        ? `Kal (${formatIstCalendarLabel(yesterdayKey)})`
+        : dateMode === 'custom'
+        ? formatIstCalendarLabel(customDateKey)
+        : dateMode === 'last7'
+        ? 'Last 7 Days (IST)'
+        : 'All Registered Users';
+
+    const lines = [
+      `*📊 Udaan Finance · Daily New Users Summary*`,
+      `Cohort: *${cohortLabel}* | Filtered: *${filteredUsers.length} Users*`,
+      `• Aaj Total: *${kpiStats.todayCount}* (${kpiStats.todayLoans} Loan · ${kpiStats.todayDocs} Docs)`,
+      `• Kal Total: *${kpiStats.yesterdayCount}* (${kpiStats.yesterdayLoans} Loan)`,
+      ``,
+      ...filteredUsers.slice(0, 15).map((u, idx) => {
+        const name = `${u.client.firstName} ${u.client.lastName}`.trim();
+        const phone = cleanPhone10(u.client.phone) || u.client.phone;
+        const loanTxt = u.latestApp
+          ? `${u.latestApp.id} (${formatINRShort(u.latestApp.loanRequest.requestedAmount)} · ${getStatusMeta(u.latestApp.status).label})`
+          : 'No Loan Yet';
+        return `${idx + 1}. *${name}* (+91 ${phone}) · ${u.client.city} · Docs ${u.docsUploadedCount}/4 · ${loanTxt}`;
+      }),
+    ];
+    if (filteredUsers.length > 15) {
+      lines.push(`...and ${filteredUsers.length - 15} more in Admin Panel.`);
+    }
+
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(lines.join('\n'));
+      showToast(`Copied WhatsApp Daily Summary (${filteredUsers.length} users) to clipboard!`);
+    }
+  };
+
   const handleSaveQuickNote = (client: RegisteredClient) => {
     updateRegisteredClient(client.id, {
       adminFollowUpNote: noteDraft.trim() || undefined,
@@ -464,7 +649,45 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={refreshingServer}
+              onClick={async () => {
+                setRefreshingServer(true);
+                try {
+                  await syncWithServerPortalState({ isAdmin: true });
+                  onRefresh();
+                  showToast('Fetched latest registered users & KYC documents from server.');
+                } finally {
+                  setRefreshingServer(false);
+                }
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingServer ? 'animate-spin' : ''}`} />
+              <span>{refreshingServer ? 'Refreshing...' : 'Refresh Server Users'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={filteredUsers.length === 0}
+              onClick={handleExportCsv}
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV (Excel)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyWhatsappDailySummary}
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Copy className="w-3.5 h-3.5 text-amber-400" />
+              <span>Copy WA Summary</span>
+            </button>
+
             <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100">
               <Calendar className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="whitespace-nowrap">Pick Date:</span>
@@ -497,18 +720,18 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
             }`}
           >
             <span className="text-[11px] font-bold text-amber-900 dark:text-amber-300 block">
-              New Today (Aaj)
+              New Today (Aaj Aaye)
             </span>
             <div className="flex items-baseline justify-between mt-1">
               <strong className="text-2xl font-black font-mono text-slate-950 dark:text-white tabular-nums">
                 {kpiStats.todayCount}
               </strong>
               <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                {kpiStats.todayLoans} Applied Loan
+                {kpiStats.todayLoans} Loan · {kpiStats.todayProfileOnly} Reg Only
               </span>
             </div>
             <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 block mt-0.5">
-              {formatIstCalendarLabel(todayKey)}
+              {formatIstCalendarLabel(todayKey)} · {kpiStats.todayDocs} Docs Uploaded
             </span>
           </button>
 
@@ -916,11 +1139,24 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                     </button>
                   </div>
 
-                  {client.adminFollowUpNote && (
-                    <span className="text-[11px] text-amber-900 dark:text-amber-300 font-semibold">
-                      Note: {client.adminFollowUpNote}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(u.docsUploadedCount > 0 || client.kycStatus !== 'Verified') && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyAllUserDocsAndKyc(u)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black inline-flex items-center gap-1.5 shadow-2xs"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Verify All Docs &amp; KYC ✓</span>
+                      </button>
+                    )}
+
+                    {client.adminFollowUpNote && (
+                      <span className="text-[11px] text-amber-900 dark:text-amber-300 font-semibold">
+                        Note: {client.adminFollowUpNote}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Row 3: All CRM Actions (360° Desk, Verify KYC, Call, 5 WhatsApp Templates, Note, Create/Open Loan) */}
@@ -1110,7 +1346,8 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
           onVerifyAndLock={(note) => {
             if (lightboxState.sourceApp && lightboxState.sourceDocId) {
               const nextDocs = lightboxState.sourceApp.documents.map((d) =>
-                d.id === lightboxState.sourceDocId
+                d.id === lightboxState.sourceDocId ||
+                d.name.toLowerCase() === lightboxState.doc.name.toLowerCase()
                   ? {
                       ...d,
                       status: 'Verified' as const,
@@ -1119,6 +1356,21 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                   : d
               );
               updateApplication(lightboxState.sourceApp.id, { documents: nextDocs });
+            }
+            if (lightboxState.sourceClient && (lightboxState.clientGate === 'kyc_doc' || lightboxState.sourceClient.kycDocuments?.length)) {
+              const updatedClientDocs = (lightboxState.sourceClient.kycDocuments || []).map((d) =>
+                d.id === lightboxState.sourceDocId ||
+                d.name.toLowerCase() === lightboxState.doc.name.toLowerCase()
+                  ? {
+                      ...d,
+                      status: 'Verified' as const,
+                      reviewNote: note || d.reviewNote || 'Verified & locked by Admin',
+                    }
+                  : d
+              );
+              updateRegisteredClient(lightboxState.sourceClient.id, {
+                kycDocuments: updatedClientDocs,
+              });
             }
             if (lightboxState.sourceClient && lightboxState.clientGate === 'selfie') {
               updateRegisteredClient(lightboxState.sourceClient.id, { selfieStatus: 'Verified' });
@@ -1134,7 +1386,8 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
           onEnableReupload={(note) => {
             if (lightboxState.sourceApp && lightboxState.sourceDocId) {
               const nextDocs = lightboxState.sourceApp.documents.map((d) =>
-                d.id === lightboxState.sourceDocId
+                d.id === lightboxState.sourceDocId ||
+                d.name.toLowerCase() === lightboxState.doc.name.toLowerCase()
                   ? {
                       ...d,
                       status: 'Re-upload Requested' as const,
@@ -1143,6 +1396,21 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                   : d
               );
               updateApplication(lightboxState.sourceApp.id, { documents: nextDocs });
+            }
+            if (lightboxState.sourceClient && (lightboxState.clientGate === 'kyc_doc' || lightboxState.sourceClient.kycDocuments?.length)) {
+              const updatedClientDocs = (lightboxState.sourceClient.kycDocuments || []).map((d) =>
+                d.id === lightboxState.sourceDocId ||
+                d.name.toLowerCase() === lightboxState.doc.name.toLowerCase()
+                  ? {
+                      ...d,
+                      status: 'Re-upload Requested' as const,
+                      reviewNote: note || 'Please re-upload a clearer document photo/PDF',
+                    }
+                  : d
+              );
+              updateRegisteredClient(lightboxState.sourceClient.id, {
+                kycDocuments: updatedClientDocs,
+              });
             }
             if (lightboxState.sourceClient && lightboxState.clientGate === 'selfie') {
               updateRegisteredClient(lightboxState.sourceClient.id, {

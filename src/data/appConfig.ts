@@ -22,7 +22,7 @@ export const DEFAULT_APP_CONFIG: AppAdminConfig = {
   showRmCallbackCard: true,
   showRewardPoints: true,
   defaultRewardPoints: 250,
-  showLendingPartnersBar: true,
+  showLendingPartnersBar: false,
   showCommPreferences: true,
   showPolicyReader: true,
   showInstallAppBanner: true,
@@ -223,6 +223,7 @@ export const DEFAULT_WEBSITE_CONFIG: WebsiteCmsConfig = {
   kfsGstPct: 18,
   feePolicyVersion: 3,
   contactPolicyVersion: 2,
+  partnersVisibilityPolicyVersion: 1,
 
   whatsappLink: 'https://wa.me/message/574JER75TNRRF1',
   whatsappQrImage: '/assets/aistudio/WhatsApp_Image_2026-12-02_at_9.18.33_AM_e62c3880.jpeg',
@@ -231,6 +232,7 @@ export const DEFAULT_WEBSITE_CONFIG: WebsiteCmsConfig = {
   instagramHandle: 'udaan.finserv',
   instagramUrl: 'https://www.instagram.com/udaan.finserv/',
 
+  showLendingPartners: false,
   showZeroFeeCharter: true,
   showKfsSimulator: true,
   showCibilJourneys: true,

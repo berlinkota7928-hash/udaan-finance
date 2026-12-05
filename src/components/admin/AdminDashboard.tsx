@@ -10,10 +10,13 @@ import {
   getWebsiteConfig,
   getAppConfig,
   getPartnersConfig,
+  getShowLendingPartners,
+  setShowLendingPartnersMaster,
   getClientNotifications,
   resetDemoData,
   clearSampleDemoDataKeepConfig,
   seedAllLocalToCloudAsAdmin,
+  syncWithServerPortalState,
 } from '../../utils/storage';
 import { pushAdminPortalStateApi } from '../../utils/webhookClient';
 import { getDuplicateColumnMeta } from '../../utils/duplicateLoanGuard';
@@ -70,11 +73,13 @@ import {
   Trash2,
   Inbox,
   Eye,
+  EyeOff,
   X,
   Phone,
   UserPlus,
   Zap,
   CopyCheck,
+  RefreshCw,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -98,6 +103,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [cloudAuth, setCloudAuth] = useState<CloudAuthState>(() => getCloudAuthState());
   const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
   const [liveSyncing, setLiveSyncing] = useState<boolean>(false);
+  const [showLendingPartners, setShowLendingPartners] = useState<boolean>(() =>
+    getShowLendingPartners()
+  );
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [globalSearch, setGlobalSearch] = useState<string>('');
@@ -152,6 +160,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const highRisks = secLogs.filter((l) => l.riskLevel === 'High Risk').length;
     const anomalies = scanCrossAccountAnomalies(clientsList, appsList, secLogs).length;
     setFraudAlertCount(highRisks + anomalies);
+    setShowLendingPartners(getShowLendingPartners());
   };
 
   useEffect(() => {
@@ -254,11 +263,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                const next = !showLendingPartners;
+                setShowLendingPartnersMaster(next);
+                setShowLendingPartners(next);
+                setCloudSyncNotice(
+                  next
+                    ? '✅ Lending Partners ON: All 8 lending partners are now visible on Website & Client App (<1s live sync).'
+                    : '🙈 Lending Partners OFF: All lending partners are now hidden across Website & Client App (<1s live sync).'
+                );
+                setTimeout(() => setCloudSyncNotice(null), 5000);
+              }}
+              title="Single master switch to show or hide all lending partners across the website and client app"
+              className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
+                showLendingPartners
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
+                  : 'bg-slate-950 hover:bg-slate-900 text-amber-300 border-slate-800'
+              }`}
+            >
+              {showLendingPartners ? (
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                Lending Partners: {showLendingPartners ? 'ON (Visible)' : 'OFF (Hidden)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               disabled={liveSyncing}
               onClick={async () => {
                 setLiveSyncing(true);
                 setCloudSyncNotice(null);
                 try {
+                  await syncWithServerPortalState({ isAdmin: true });
                   await pushAdminPortalStateApi({
                     websiteCms: getWebsiteConfig(),
                     appConfig: getAppConfig(),
@@ -274,8 +314,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   if (cloudAuth.isAdmin) {
                     await seedAllLocalToCloudAsAdmin();
                   }
+                  loadData();
                   setCloudSyncNotice(
-                    '⚡ Instant Live Sync completed! Connected clients receive updates in <1 second.'
+                    '⚡ Two-Way Live Sync completed! Latest registered users & docs pulled, and your updates pushed (<1s).'
                   );
                   setTimeout(() => setCloudSyncNotice(null), 4500);
                 } catch (err) {
@@ -288,8 +329,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               }}
               className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs"
             >
-              <Zap className="w-3.5 h-3.5" />
-              <span>{liveSyncing ? 'Pushing Live...' : 'Sync Live (<1s)'}</span>
+              <Zap className={`w-3.5 h-3.5 ${liveSyncing ? 'animate-pulse' : ''}`} />
+              <span>{liveSyncing ? 'Syncing Live...' : 'Sync Live (<1s)'}</span>
             </button>
 
             <button
@@ -427,6 +468,85 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
+        {/* Daily New Registrations Clear Highlight Card ("Aaj Kitne User Aaye") */}
+        {(() => {
+          const todayClients = registeredClients.filter(
+            (c) => getIstDateKey(c.createdAt) === todayIstKey
+          );
+          const todayWithLoan = todayClients.filter((c) => {
+            const p10 = c.phone.replace(/\D/g, '').slice(-10);
+            const em = c.email.trim().toLowerCase();
+            return applications.some(
+              (a) =>
+                (p10.length === 10 && a.customer.mobile.replace(/\D/g, '').slice(-10) === p10) ||
+                (em && a.customer.email.trim().toLowerCase() === em)
+            );
+          }).length;
+          const todayProfileOnly = Math.max(0, todayClients.length - todayWithLoan);
+          const todayDocsCount = todayClients.filter(
+            (c) =>
+              Boolean(c.kycSelfieDataUrl) ||
+              Boolean(c.bankStatementUploadedAt) ||
+              Boolean(c.kycDocuments && c.kycDocuments.some((d) => d.status !== 'Not Uploaded'))
+          ).length;
+
+          return (
+            <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50 dark:from-emerald-950/30 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border-2 border-emerald-400/80 dark:border-emerald-600/50 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-black uppercase text-[10px] tracking-wider">
+                    Aaj Kitne User Aaye · {todayIstKey} (IST)
+                  </span>
+                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Yesterday (Kal): <strong className="font-mono">{newYesterdayCount}</strong> · Total Users:{' '}
+                    <strong className="font-mono">{registeredClientsCount}</strong>
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                  <span className="text-lg sm:text-xl font-black text-slate-950 dark:text-white">
+                    Today (Aaj): <span className="text-emerald-700 dark:text-emerald-400 font-mono">{newTodayCount}</span> New Registered Users
+                  </span>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Loan Applied: <strong className="text-emerald-700 dark:text-emerald-300">{todayWithLoan}</strong> · Sirf Register (No Loan Yet):{' '}
+                    <strong className="text-amber-700 dark:text-amber-300">{todayProfileOnly}</strong> · Docs Uploaded:{' '}
+                    <strong className="text-indigo-700 dark:text-indigo-300">{todayDocsCount}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={liveSyncing}
+                  onClick={async () => {
+                    setLiveSyncing(true);
+                    try {
+                      await syncWithServerPortalState({ isAdmin: true });
+                      loadData();
+                      setCloudSyncNotice('✅ Refreshed latest registered users & documents from server.');
+                      setTimeout(() => setCloudSyncNotice(null), 4000);
+                    } finally {
+                      setLiveSyncing(false);
+                    }
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${liveSyncing ? 'animate-spin' : ''}`} />
+                  <span>{liveSyncing ? 'Fetching...' : 'Fetch New Users'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('new_users')}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>View Aaj Ke Users ({newTodayCount}) →</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* 4 Metric Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-amber-200/80 dark:border-slate-800 shadow-xs space-y-1">
@@ -445,7 +565,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
                 {registeredClientsCount} Users
               </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">CRM Active</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Aaj: {newTodayCount}</span>
             </div>
           </div>
 

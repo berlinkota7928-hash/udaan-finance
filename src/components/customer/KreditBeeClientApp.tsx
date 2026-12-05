@@ -982,6 +982,8 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
   );
   const hasMyLoan = myLoanApps.length > 0;
   const canShowCibil = client.cibilEnabledByAdmin === true;
+  const showPartners =
+    websiteCfg.showLendingPartners === true && appConfig.showLendingPartnersBar !== false;
   const effectiveSubTab =
     subTab === 'my_loan' && !hasMyLoan
       ? 'home'
@@ -1169,23 +1171,29 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       )
       .slice(0, 4);
 
-    const matchedPartners = partners
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.tagline.toLowerCase().includes(q) ||
-          (q.includes('500') && p.minCibil <= 550) ||
-          (q.includes('low') && p.minCibil <= 575)
-      )
-      .slice(0, 4);
+    const matchedPartners = showPartners
+      ? partners
+          .filter(
+            (p) =>
+              p.name.toLowerCase().includes(q) ||
+              p.tagline.toLowerCase().includes(q) ||
+              (q.includes('500') && p.minCibil <= 550) ||
+              (q.includes('low') && p.minCibil <= 575)
+          )
+          .slice(0, 4)
+      : [];
 
     const quickTools = [
       {
         id: 'tool-eligibility',
         title: canShowCibil
           ? t('Check Loan Eligibility (3-Step Match)', 'लोन पात्रता जांच (3 स्टेप)')
-          : t('Check Loan Eligibility & Bank Match', 'लोन पात्रता व बैंक मैच जांच'),
-        subtitle: t('Check Eligibility, KYC & Profile readiness across 8 banks', 'पात्रता, KYC और 8 बैंकों का मैच तुरंत देखें'),
+          : showPartners
+          ? t('Check Loan Eligibility & Bank Match', 'लोन पात्रता व बैंक मैच जांच')
+          : t('Check Loan Eligibility & KYC Readiness', 'लोन पात्रता व KYC जांच'),
+        subtitle: showPartners
+          ? t('Check Eligibility, KYC & Profile readiness across 8 banks', 'पात्रता, KYC और 8 बैंकों का मैच तुरंत देखें')
+          : t('Check Eligibility, KYC & Profile readiness', 'पात्रता, KYC और प्रोफाइल तुरंत जांचें'),
         keywords: 'eligibility check pre approved pan income kyc profile',
         action: () => openEligibilityFlow(),
       },
@@ -1255,7 +1263,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     );
 
     return { matchedApps, matchedProducts, matchedPartners, quickTools };
-  }, [searchQuery, clientApps, appConfig.loanProducts, appConfig.showCibilChecker, appConfig.showEmiCalculator, appConfig.showRepaymentPlanner, appConfig.showKycDocumentWizard, partners, canShowCibil]);
+  }, [searchQuery, clientApps, appConfig.loanProducts, appConfig.showCibilChecker, appConfig.showEmiCalculator, appConfig.showRepaymentPlanner, appConfig.showKycDocumentWizard, partners, canShowCibil, showPartners]);
 
   const renderProductIcon = (type: LoanProductConfig['iconType']) => {
     switch (type) {
@@ -1674,13 +1682,23 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       }}
                       placeholder={
                         canShowCibil
+                          ? showPartners
+                            ? t(
+                                'Search loan, bank (Axis / Muthoot), File ID or CIBIL',
+                                'लोन, बैंक (Axis / Muthoot), फाइल नंबर या CIBIL खोजें'
+                              )
+                            : t(
+                                'Search loan, product, File ID or CIBIL',
+                                'लोन, प्रोडक्ट, फाइल नंबर या CIBIL खोजें'
+                              )
+                          : showPartners
                           ? t(
-                              'Search loan, bank (Axis / Muthoot), File ID or CIBIL',
-                              'लोन, बैंक (Axis / Muthoot), फाइल नंबर या CIBIL खोजें'
-                            )
-                          : t(
                               'Search loan, bank (Axis / Muthoot) or File ID',
                               'लोन, बैंक (Axis / Muthoot) या फाइल नंबर खोजें'
+                            )
+                          : t(
+                              'Search loan, product or File ID',
+                              'लोन, प्रोडक्ट या फाइल नंबर खोजें'
                             )
                       }
                       className="w-full min-h-[42px] sm:min-h-[44px] px-2.5 py-1.5 bg-transparent text-base sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
@@ -1785,8 +1803,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         {[
                           'Instant Cash',
                           'Personal Loan',
-                          'Axis Bank',
-                          'Muthoot',
+                          ...(showPartners ? ['Axis Bank', 'Muthoot'] : []),
                           ...(canShowCibil ? ['CIBIL'] : []),
                           'Business Loan',
                         ].map((chip) => (
@@ -1828,7 +1845,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       searchResults.matchedPartners.length === 0 &&
                       searchResults.quickTools.length === 0 ? (
                         <p className="text-slate-500 dark:text-slate-400 py-2">
-                          No exact match found. Try "Personal", "Instant Cash", "Muthoot", or "CIBIL".
+                          {showPartners
+                            ? 'No exact match found. Try "Personal", "Instant Cash", "Muthoot", or "CIBIL".'
+                            : 'No exact match found. Try "Personal", "Instant Cash", or "Business Loan".'}
                         </p>
                       ) : (
                         <div className="space-y-2 max-h-[300px] overflow-y-auto">
@@ -1847,7 +1866,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                                   {app.id} · {app.loanRequest.loanType}
                                 </strong>
                                 <span className="text-[11px] text-slate-600 dark:text-slate-300 block truncate">
-                                  {app.customer.fullName} · {app.assignedPartner} · {app.status.replace('_', ' ')}
+                                  {app.customer.fullName} · {showPartners ? `${app.assignedPartner} · ` : ''}{app.status.replace('_', ' ')}
                                 </span>
                               </div>
                               <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px] shrink-0">
@@ -1862,14 +1881,14 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                               type="button"
                               onClick={() => {
                                 setIsSearchFocused(false);
-                                onApplyProduct(prod.loanType, Math.min(prod.maxAmountNumeric, client.preApprovedLimit || 500000), prod.defaultPartner);
+                                onApplyProduct(prod.loanType, Math.min(prod.maxAmountNumeric, client.preApprovedLimit || 500000), showPartners ? prod.defaultPartner : 'Best Match');
                               }}
                               className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-left"
                             >
                               <div>
                                 <strong className="text-slate-900 dark:text-slate-100 block">{prod.title}</strong>
                                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  Up to {prod.maxAmountDisplay} · {prod.defaultPartner}
+                                  Up to {prod.maxAmountDisplay}{showPartners ? ` · ${prod.defaultPartner}` : ''}
                                 </span>
                               </div>
                               <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px] shrink-0">
@@ -1950,17 +1969,29 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
           const heroSlides = [
             {
               image: heroMilestoneHorizon,
-              rbiTag: t('RBI Regulated NBFC / Bank Partners', 'RBI पंजीकृत बैंक व NBFC पार्टनर्स'),
+              rbiTag: showPartners
+                ? t('RBI Regulated NBFC / Bank Partners', 'RBI पंजीकृत बैंक व NBFC पार्टनर्स')
+                : t('RBI Regulated Lending Network', 'RBI पंजीकृत डिजिटल लेंडिंग नेटवर्क'),
               lead: t('Financial Support', 'हर सपने के लिए'),
               accent: t('for Every Milestone', 'भरोसेमंद वित्तीय साथ'),
-              sub: t(
-                `Pre-Approved up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
-                `प्री-अप्रूव्ड सीमा ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} बैंक`
-              ),
-              caption: t(
-                'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every RBI lending partner.',
-                'हर RBI पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
-              ),
+              sub: showPartners
+                ? t(
+                    `Pre-Approved up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
+                    `प्री-अप्रूव्ड सीमा ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} बैंक`
+                  )
+                : t(
+                    `Pre-Approved Limit up to ${formatINR(displayedPreApprovedCap)} · Direct Desk`,
+                    `प्री-अप्रूव्ड सीमा ${formatINR(displayedPreApprovedCap)} तक · डायरेक्ट डेस्क`
+                  ),
+              caption: showPartners
+                ? t(
+                    'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every RBI lending partner.',
+                    'हर RBI पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
+                  )
+                : t(
+                    'Zero advance fee guarantee with formal Key Fact Statement (KFS) and direct bank credit.',
+                    'पारदर्शी KFS व बिना किसी एडवांस फीस के सीधे बैंक खाते में लोन मंजूरी।'
+                  ),
             },
             {
               image: heroInstantSanctionSunrise,
@@ -1981,11 +2012,18 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               rbiTag: t('RBI Compliant KFS · Direct Bank Credit', 'RBI मानक KFS · सुरक्षित बैंक क्रेडिट'),
               lead: t(`Rates From ${websiteCfg.kfsStandardRoi}% p.a.`, `${websiteCfg.kfsStandardRoi}% ब्याज से`),
               accent: t('Trusted Bank Security', 'भरोसेमंद बैंकिंग सुरक्षा'),
-              sub: t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख RBI बैंक व NBFC · पूरी तरह पारदर्शी'),
-              caption: t(
-                'Compare Axis Bank, Aditya Birla Capital, Bajaj Finserv, Piramal & Muthoot offers cleanly.',
-                'Axis Bank, Aditya Birla, Bajaj Finserv व Muthoot के ऑफर्स की सीधी तुलना करें।'
-              ),
+              sub: showPartners
+                ? t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख RBI बैंक व NBFC · पूरी तरह पारदर्शी')
+                : t('Transparent Processing · Direct NEFT Credit', 'पूरी तरह पारदर्शी · सीधा बैंक ट्रांसफर'),
+              caption: showPartners
+                ? t(
+                    'Compare Axis Bank, Aditya Birla Capital, Bajaj Finserv, Piramal & Muthoot offers cleanly.',
+                    'Axis Bank, Aditya Birla, Bajaj Finserv व Muthoot के ऑफर्स की सीधी तुलना करें।'
+                  )
+                : t(
+                    'Paperless digital sanction with transparent Key Fact Statement and direct account disbursal.',
+                    'पारदर्शी Key Fact Statement और पेपरलेस डिजिटल प्रक्रिया के साथ सीधा बैंक क्रेडिट।'
+                  ),
             },
           ];
           const activeHeroSlide = heroSlides[heroSlideIdx] || heroSlides[0];
@@ -2019,6 +2057,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             )}
 
             {/* 1. CONTINUOUS VIDEO-LIKE HORIZONTAL MARQUEE OF ALL RBI LENDING PARTNERS (DIRECTLY BELOW SEARCH BAR) */}
+            {showPartners && (
             <div className="rounded-2xl bg-gradient-to-r from-[#07142B] via-[#0B2042] to-[#07142B] text-white border border-amber-400/35 shadow-sm py-2.5 overflow-hidden">
               <div className="px-3.5 pb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -2071,6 +2110,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 </div>
               </div>
             </div>
+            )}
 
             {/* 2. SLIM YELLOW-GOLDEN CHECK ELIGIBILITY STRIP WITH RBI TAG (EXPANDS FULL DETAILS + 3 PHOTOS ON VIEW ALL) */}
             {!showEligibilityPhotoBanner ? (
@@ -2093,10 +2133,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] sm:text-[11px] font-bold text-amber-950/85 dark:text-amber-200/85 block truncate mt-0.5">
-                      {t(
-                        `Up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
-                        `${formatINR(displayedPreApprovedCap)} तक · ${matchedBanksCount}/${partners.length} बैंक`
-                      )}
+                      {showPartners
+                        ? t(
+                            `Up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
+                            `${formatINR(displayedPreApprovedCap)} तक · ${matchedBanksCount}/${partners.length} बैंक`
+                          )
+                        : t(
+                            `Up to ${formatINR(displayedPreApprovedCap)} · Pre-Approved Limit`,
+                            `${formatINR(displayedPreApprovedCap)} तक · प्री-अप्रूव्ड लिमिट`
+                          )}
                     </span>
                   </div>
                 </button>
@@ -2425,25 +2470,27 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       />
                     </div>
 
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        {t('Preferred RBI Partner', 'पसंदीदा बैंक')}
-                      </label>
-                      <select
-                        value={quickPartner}
-                        onChange={(e) =>
-                          setQuickPartner(e.target.value as LendingPartnerName | 'Best Match')
-                        }
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500"
-                      >
-                        <option value="Best Match">Best Match (Auto-Route Top Approval)</option>
-                        {partners.map((p) => (
-                          <option key={p.id} value={p.name}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    {showPartners && (
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          {t('Preferred RBI Partner', 'पसंदीदा बैंक')}
+                        </label>
+                        <select
+                          value={quickPartner}
+                          onChange={(e) =>
+                            setQuickPartner(e.target.value as LendingPartnerName | 'Best Match')
+                          }
+                          className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500"
+                        >
+                          <option value="Best Match">Best Match (Auto-Route Top Approval)</option>
+                          {partners.map((p) => (
+                            <option key={p.id} value={p.name}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -2454,7 +2501,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     >
                       {canShowCibil
                         ? t('View Full 3-Step KYC & CIBIL Breakdown →', 'विस्तृत KYC व CIBIL रिपोर्ट देखें →')
-                        : t('View Full KYC & Bank Eligibility Breakdown →', 'विस्तृत KYC व बैंक पात्रता देखें →')}
+                        : showPartners
+                        ? t('View Full KYC & Bank Eligibility Breakdown →', 'विस्तृत KYC व बैंक पात्रता देखें →')
+                        : t('View Full KYC & Eligibility Breakdown →', 'विस्तृत KYC व पात्रता देखें →')}
                     </button>
                     <button
                       type="submit"
@@ -2499,10 +2548,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       {t('Instant Loan Offers For You', 'आपके लिए आसान लोन ऑफर्स')}
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {t(
-                        `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · ${partners.length} RBI Partners`,
-                        `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · ${partners.length} पार्टनर बैंक`
-                      )}
+                      {showPartners
+                        ? t(
+                            `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · ${partners.length} RBI Partners`,
+                            `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · ${partners.length} पार्टनर बैंक`
+                          )
+                        : t(
+                            `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · Direct Digital Sanction`,
+                            `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · डायरेक्ट डिजिटल सैंक्शन`
+                          )}
                     </p>
                   </div>
                   <button
@@ -2599,7 +2653,8 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                                 {prod.maxAmountDisplay}
                               </strong>
                               <span className="text-[11px] text-slate-600 dark:text-slate-400 block truncate mt-0.5">
-                                {prod.tenureOrRateSubtext} · {prod.defaultPartner}
+                                {prod.tenureOrRateSubtext}
+                                {showPartners ? ` · ${prod.defaultPartner}` : ''}
                               </span>
                               <div className="mt-1.5 flex items-center gap-1.5 min-w-0 text-[10.5px]">
                                 <span
@@ -2824,7 +2879,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         </div>
                       </div>
 
-                      {bestMatch && (
+                      {showPartners && bestMatch && (
                         <div className="pt-2.5 border-t border-amber-200/90 dark:border-slate-700 flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
@@ -2860,17 +2915,22 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                           onApplyProduct(
                             targetLoanType,
                             clampedAmount,
-                            bestMatch ? bestMatch.partner.name : 'Best Match'
+                            showPartners && bestMatch ? bestMatch.partner.name : 'Best Match'
                           )
                         }
                         className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#F59E0B] hover:from-[#FBBF24] hover:to-[#D97706] text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 border border-amber-500/50 shadow-xs transition-all active:scale-[0.99]"
                       >
                         <Zap className="w-3.5 h-3.5 shrink-0" />
                         <span>
-                          {t(
-                            `Apply ${formatINR(clampedAmount)} with ${bestMatch?.partner.name || 'Best Match'} →`,
-                            `${bestMatch?.partner.name || 'बेस्ट बैंक'} से ${formatINR(clampedAmount)} अप्लाई करें →`
-                          )}
+                          {showPartners
+                            ? t(
+                                `Apply ${formatINR(clampedAmount)} with ${bestMatch?.partner.name || 'Best Match'} →`,
+                                `${bestMatch?.partner.name || 'बेस्ट बैंक'} से ${formatINR(clampedAmount)} अप्लाई करें →`
+                              )
+                            : t(
+                                `Apply for ${formatINR(clampedAmount)} Now →`,
+                                `${formatINR(clampedAmount)} के लिए अभी अप्लाई करें →`
+                              )}
                         </span>
                       </button>
                     </div>
@@ -2898,8 +2958,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       </strong>
                       <span className="text-slate-500 dark:text-slate-400 block truncate">
                         {canShowCibil
-                          ? t('₹0 Advance Fee · Low CIBIL Bank Match', '₹0 एडवांस फीस · कम CIBIL सहायता')
-                          : t('₹0 Advance Fee · 8 RBI Partner Support', '₹0 एडवांस फीस · 8 RBI बैंक सहायता')}
+                          ? t('₹0 Advance Fee · Low CIBIL Support', '₹0 एडवांस फीस · कम CIBIL सहायता')
+                          : showPartners
+                          ? t('₹0 Advance Fee · 8 RBI Partner Support', '₹0 एडवांस फीस · 8 RBI बैंक सहायता')
+                          : t('₹0 Advance Fee · Priority Credit Desk', '₹0 एडवांस फीस · प्रायोरिटी क्रेडिट डेस्क')}
                       </span>
                     </div>
                     {callbackBookedId ? (
@@ -3011,12 +3073,16 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             {
               id: 'bank_selection',
               stepNum: canShowCibil ? '3' : '2',
-              label: t('Bank Selection', 'बैंक चयन'),
-              subtext: primaryApp
-                ? `${primaryApp.assignedPartner} · ${primaryApp.status.replace('_', ' ')}`
-                : client.preferredPartner !== 'Best Match'
-                ? client.preferredPartner
-                : backendEligibilityStatus.latestPartner || t('Choose Partner', 'बैंक चुनें'),
+              label: showPartners ? t('Bank Selection', 'बैंक चयन') : t('Credit Desk', 'क्रेडिट डेस्क'),
+              subtext: showPartners
+                ? primaryApp
+                  ? `${primaryApp.assignedPartner} · ${primaryApp.status.replace('_', ' ')}`
+                  : client.preferredPartner !== 'Best Match'
+                  ? client.preferredPartner
+                  : backendEligibilityStatus.latestPartner || t('Choose Partner', 'बैंक चुनें')
+                : primaryApp
+                ? primaryApp.status.replace('_', ' ')
+                : t('Ready to Apply', 'आवेदन के लिए तैयार'),
               done: bankDone,
             },
           ];
@@ -3042,7 +3108,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       {t('Loan Eligibility & Readiness Tracker', 'लोन पात्रता और लाइव ट्रैकर')}
                     </h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {matchedBanksCount} / {partners.length} {t('RBI Partners Ready', 'RBI बैंक उपलब्ध')} ·{' '}
+                      {showPartners
+                        ? `${matchedBanksCount} / ${partners.length} ${t('RBI Partners Ready', 'RBI बैंक उपलब्ध')} · `
+                        : `${t('Pre-Approved Limit', 'प्री-अप्रूव्ड लिमिट')} · `}
                       <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold">
                         {formatINR(softEstimatedEligibility)}
                       </span>{' '}
@@ -3269,7 +3337,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         <LiveSyncStatusIndicator
                           compact
                           darkSurface
-                          partnerName={activeStatusApp.assignedPartner}
+                          partnerName={showPartners ? activeStatusApp.assignedPartner : 'Udaan Credit Desk'}
                           updatedAt={activeStatusApp.updatedAt}
                           syncedAt={backendEligibilityStatus.syncedAt || undefined}
                           onManualSync={() => {
@@ -3352,7 +3420,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
                             <span className="font-semibold text-white">
-                              {activeStatusApp.assignedPartner === 'Unassigned'
+                              {!showPartners || activeStatusApp.assignedPartner === 'Unassigned'
                                 ? t('Udaan Underwriting Desk', 'उड़ान अंडरराइटिंग डेस्क')
                                 : activeStatusApp.assignedPartner}
                             </span>
@@ -3601,7 +3669,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                               {app.id} · <span className="text-amber-900 dark:text-amber-300">{deriveLoanAccountId(app)}</span>
                             </strong>
                             <span className="text-slate-600 dark:text-slate-300 text-[11px] block truncate">
-                              {app.loanRequest.loanType} · {app.assignedPartner}
+                              {app.loanRequest.loanType} · {showPartners ? app.assignedPartner : 'Udaan Credit Desk'}
                             </span>
                           </div>
                           {canDownloadPdf ? (
@@ -3821,7 +3889,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             )}
 
             {/* 3. MOBILE-FRIENDLY 2-BANK SIDE-BY-SIDE COMPARE */}
-            {appConfig.showBankCompare !== false && bankAData && bankBData && (
+            {showPartners && appConfig.showBankCompare !== false && bankAData && bankBData && (
               <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <div>
@@ -4194,7 +4262,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               <div className="flex items-center gap-2">
                 <Landmark className="w-4 h-4 text-emerald-400 shrink-0" />
                 <strong className="text-sm font-black text-white">
-                  {t('Udaan Finance · RBI Partner Highlights', 'Udaan Finance · RBI पार्टनर हाइलाइट्स')}
+                  {showPartners
+                    ? t('Udaan Finance · RBI Partner Highlights', 'Udaan Finance · RBI पार्टनर हाइलाइट्स')
+                    : t('Udaan Finance · Credit Highlights', 'Udaan Finance · लोन हाइलाइट्स')}
                 </strong>
               </div>
               <button
@@ -4212,9 +4282,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 {
                   idx: 0,
                   img: heroMilestoneHorizon,
-                  tag: 'RBI Regulated NBFC / Bank Network',
+                  tag: showPartners ? 'RBI Regulated NBFC / Bank Network' : 'RBI Regulated Digital Lending Desk',
                   title: 'Financial Support for Every Milestone',
-                  desc: `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} across ${partners.length} RBI-licensed partners.`,
+                  desc: showPartners
+                    ? `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} across ${partners.length} RBI-licensed partners.`
+                    : `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} with fast digital KYC & direct credit.`,
                 },
                 {
                   idx: 1,
@@ -4314,7 +4386,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
         const queryTopics = [
           'Instant ₹10,000 – ₹1,00,000 Loan Inquiry',
-          'Check Eligibility & 8 RBI Bank Match',
+          showPartners ? 'Check Eligibility & 8 RBI Bank Match' : 'Check Loan Eligibility & Limit',
           'Document Upload / Selfie KYC Help',
           'Sanction Letter & Approval Status',
           'Post-Approval Disbursal & Bank Credit',
@@ -4680,7 +4752,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       )}
                     </h2>
                     <p className="text-xs text-slate-300">
-                      {celebratedApprovedApp.assignedPartner} · App{' '}
+                      {showPartners ? celebratedApprovedApp.assignedPartner : 'Udaan Finance Credit Desk'} · App{' '}
                       <span className="font-mono text-amber-200">{celebratedApprovedApp.id}</span>
                     </p>
                   </div>

@@ -50,6 +50,7 @@ import {
   fetchAdminPortalStateApi,
   fetchClientPortalStateApi,
   fetchPublicPortalConfigApi,
+  flushPendingServerSyncQueue,
   getAdminSessionToken,
   pushAdminPortalStateApi,
   syncClientRecordToServerApi,
@@ -577,9 +578,60 @@ export function getRegisteredClients(): RegisteredClient[] {
   }
 }
 
+function stripHeavyMediaFromClientRecord(
+  c: RegisteredClient,
+  options?: { keepSelfie?: boolean }
+): RegisteredClient {
+  return {
+    ...c,
+    ...(!options?.keepSelfie ? { kycSelfieDataUrl: undefined } : {}),
+    bankStatementFileDataUrl: undefined,
+    ...(Array.isArray(c.kycDocuments)
+      ? {
+          kycDocuments: c.kycDocuments.map((d) =>
+            d.fileDataUrl ? { ...d, fileDataUrl: undefined } : d
+          ),
+        }
+      : {}),
+  };
+}
+
 export function saveRegisteredClients(clients: RegisteredClient[]): void {
-  localStorage.setItem(REGISTERED_CLIENTS_KEY, JSON.stringify(clients));
-  emitUpdate();
+  try {
+    localStorage.setItem(REGISTERED_CLIENTS_KEY, JSON.stringify(clients));
+    emitUpdate();
+    return;
+  } catch (e) {
+    try {
+      const tier1 = clients.map((c, idx) =>
+        idx < 10 ? c : stripHeavyMediaFromClientRecord(c)
+      );
+      localStorage.setItem(REGISTERED_CLIENTS_KEY, JSON.stringify(tier1));
+      emitUpdate();
+      return;
+    } catch {
+      try {
+        const tier2 = clients.map((c, idx) =>
+          idx < 2
+            ? stripHeavyMediaFromClientRecord(c, { keepSelfie: true })
+            : stripHeavyMediaFromClientRecord(c)
+        );
+        localStorage.setItem(REGISTERED_CLIENTS_KEY, JSON.stringify(tier2));
+        emitUpdate();
+        return;
+      } catch {
+        console.error('Error saving registered clients to localStorage', e);
+        emitUpdate();
+      }
+    }
+  }
+}
+
+export async function ensureClientSyncedToServer(
+  client: RegisteredClient
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await syncClientRecordToServerApi({ client });
+  return { ok: res.ok, error: res.error };
 }
 
 export function registerClient(
@@ -717,12 +769,32 @@ export function updateRegisteredClient(
     if (existing.bankStatementStatus === 'Verified') {
       delete cleaned.bankStatementFileName;
       delete cleaned.bankStatementFileSize;
+      delete cleaned.bankStatementFileDataUrl;
+      delete cleaned.bankStatementMimeType;
       delete cleaned.bankStatementBankName;
       delete cleaned.bankStatementPeriod;
       delete cleaned.bankStatementUploadedAt;
       delete cleaned.bankStatementStatus;
     } else if (cleaned.bankStatementStatus === 'Verified') {
       delete cleaned.bankStatementStatus;
+    }
+
+    if (Array.isArray(cleaned.kycDocuments)) {
+      const existingKycDocs = existing.kycDocuments || [];
+      const verifiedDocs = existingKycDocs.filter((d) => d.status === 'Verified');
+      const verifiedIds = new Set(verifiedDocs.map((d) => d.id));
+      const verifiedNames = new Set(verifiedDocs.map((d) => d.name.trim().toLowerCase()));
+      const incomingSafe = cleaned.kycDocuments
+        .filter(
+          (d) =>
+            !verifiedIds.has(d.id) &&
+            !verifiedNames.has(d.name.trim().toLowerCase())
+        )
+        .map((d) => ({
+          ...d,
+          status: (d.status === 'Not Uploaded' ? 'Not Uploaded' : 'Pending Review') as DocumentItem['status'],
+        }));
+      cleaned.kycDocuments = [...verifiedDocs, ...incomingSafe];
     }
 
     if (existing.smsAdminVerified || existing.smsPermissionStatus === 'Revoked by Admin') {
@@ -1201,6 +1273,13 @@ function normalizeCmsPolicy(cfg: WebsiteCmsConfig): WebsiteCmsConfig {
       contactPolicyVersion: 2,
     };
   }
+  if (next.partnersVisibilityPolicyVersion !== 1) {
+    next = {
+      ...next,
+      showLendingPartners: false,
+      partnersVisibilityPolicyVersion: 1,
+    };
+  }
   return next;
 }
 
@@ -1225,7 +1304,11 @@ export function getWebsiteConfig(): WebsiteCmsConfig {
         : DEFAULT_WEBSITE_CONFIG.customerAdvantages,
     };
     const normalized = normalizeCmsPolicy(merged);
-    if (merged.feePolicyVersion !== 3 || merged.contactPolicyVersion !== 2) {
+    if (
+      merged.feePolicyVersion !== 3 ||
+      merged.contactPolicyVersion !== 2 ||
+      merged.partnersVisibilityPolicyVersion !== 1
+    ) {
       localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(normalized));
     }
     return normalized;
@@ -1235,13 +1318,40 @@ export function getWebsiteConfig(): WebsiteCmsConfig {
 }
 
 export function saveWebsiteConfig(config: WebsiteCmsConfig): void {
-  const payload: WebsiteCmsConfig = { ...config, feePolicyVersion: 3, contactPolicyVersion: 2 };
+  const payload: WebsiteCmsConfig = {
+    ...config,
+    feePolicyVersion: 3,
+    contactPolicyVersion: 2,
+    partnersVisibilityPolicyVersion: 1,
+  };
   localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(payload));
   emitUpdate();
   void pushPublicConfigToCloud('website_cms', payload).catch((e) => console.error('Cloud website CMS sync failed:', e));
   if (getAdminSessionToken()) {
     void pushAdminPortalStateApi({ websiteCms: payload });
   }
+}
+
+export function getShowLendingPartners(): boolean {
+  return getWebsiteConfig().showLendingPartners === true;
+}
+
+export function setShowLendingPartnersMaster(visible: boolean): WebsiteCmsConfig {
+  const currentCms = getWebsiteConfig();
+  const nextCms: WebsiteCmsConfig = {
+    ...currentCms,
+    showLendingPartners: visible,
+    partnersVisibilityPolicyVersion: 1,
+  };
+  saveWebsiteConfig(nextCms);
+
+  const currentApp = getAppConfig();
+  const nextApp: AppAdminConfig = {
+    ...currentApp,
+    showLendingPartnersBar: visible,
+  };
+  saveAppConfig(nextApp);
+  return nextCms;
 }
 
 /* ==================== CLIENT NOTIFICATIONS & OFFICIAL MAIL LOG ==================== */
@@ -2316,8 +2426,7 @@ export function mergeCloudApplications(cloudApps: LoanApplication[]): void {
       documents: mergedDocs.length > 0 ? mergedDocs : prevDocs,
     });
   });
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(map.values())));
-  emitUpdate();
+  saveApplications(Array.from(map.values()));
 
   const activeClient = getActiveClientSession();
   const activeCustomerId = getActiveCustomerId();
@@ -2349,6 +2458,25 @@ export function mergeCloudClients(cloudClients: RegisteredClient[]): void {
       map.set(incoming.id, incoming);
       return;
     }
+    const prevKycDocs = prev.kycDocuments || [];
+    const mergedKycDocs = Array.isArray(incoming.kycDocuments)
+      ? incoming.kycDocuments.map((incDoc) => {
+          if (incDoc.fileDataUrl) return incDoc;
+          const matchPrev = prevKycDocs.find(
+            (pd) =>
+              pd.id === incDoc.id ||
+              pd.name.trim().toLowerCase() === incDoc.name.trim().toLowerCase()
+          );
+          if (matchPrev?.fileDataUrl && matchPrev.fileName === incDoc.fileName) {
+            return {
+              ...incDoc,
+              fileDataUrl: matchPrev.fileDataUrl,
+              mimeType: incDoc.mimeType || matchPrev.mimeType,
+            };
+          }
+          return incDoc;
+        })
+      : prevKycDocs;
     map.set(incoming.id, {
       ...incoming,
       kycSelfieDataUrl: incoming.kycSelfieDataUrl || prev.kycSelfieDataUrl,
@@ -2356,10 +2484,10 @@ export function mergeCloudClients(cloudClients: RegisteredClient[]): void {
         incoming.bankStatementFileDataUrl || prev.bankStatementFileDataUrl,
       bankStatementMimeType:
         incoming.bankStatementMimeType || prev.bankStatementMimeType,
+      ...(mergedKycDocs.length > 0 ? { kycDocuments: mergedKycDocs } : {}),
     });
   });
-  localStorage.setItem(REGISTERED_CLIENTS_KEY, JSON.stringify(Array.from(map.values())));
-  emitUpdate();
+  saveRegisteredClients(Array.from(map.values()));
 }
 
 export function mergeCloudNotifications(cloudNotifs: ClientNotification[]): void {
@@ -2630,6 +2758,7 @@ export async function syncWithServerPortalState(options: {
   client?: RegisteredClient | null;
   trackAppId?: string;
 }): Promise<void> {
+  await flushPendingServerSyncQueue();
   if (options.isAdmin) {
     const adminData = await fetchAdminPortalStateApi();
     if (adminData) {
