@@ -288,6 +288,7 @@ interface PortalStoreData {
   grievances: Record<string, unknown>[];
   securityLogs: Record<string, unknown>[];
   duplicateAttempts: Record<string, unknown>[];
+  blockedEntities: Record<string, unknown>[];
   updatedAt: string;
 }
 
@@ -308,6 +309,7 @@ function loadPortalStore(): PortalStoreData {
         grievances: Array.isArray(parsed.grievances) ? parsed.grievances : [],
         securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : [],
         duplicateAttempts: Array.isArray(parsed.duplicateAttempts) ? parsed.duplicateAttempts : [],
+        blockedEntities: Array.isArray(parsed.blockedEntities) ? parsed.blockedEntities : [],
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       };
     } catch (err) {
@@ -325,6 +327,7 @@ function loadPortalStore(): PortalStoreData {
     grievances: [],
     securityLogs: [],
     duplicateAttempts: [],
+    blockedEntities: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -992,6 +995,180 @@ function findPortalClientRecord(params: { email?: string; phone?: string }): {
     accountStatus,
     firstName,
   };
+}
+
+function resolveCallerIp(req: express.Request): string {
+  const xff = String(req.header('x-forwarded-for') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const realIp = String(req.header('x-real-ip') || '').trim();
+  const remote = String(req.socket?.remoteAddress || req.ip || '').trim();
+  return (xff[0] || realIp || remote || 'Client Network').replace(/^::ffff:/, '');
+}
+
+function extractRequestDeviceId(req: express.Request): string {
+  const hdr = String(req.header('x-udaan-device-id') || '').trim();
+  if (hdr) return hdr.slice(0, 80);
+  const bodyObj = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const fromBody = String(bodyObj.deviceId || '').trim();
+  if (fromBody) return fromBody.slice(0, 80);
+  const fromQuery = String(req.query?.deviceId || '').trim();
+  return fromQuery.slice(0, 80);
+}
+
+function splitRuleList(raw: unknown): string[] {
+  return String(raw || '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isGenericNonUniqueIp(ip: string): boolean {
+  const low = ip.trim().toLowerCase();
+  return !low || low === 'client network' || low === 'unknown';
+}
+
+function evaluateIncomingAccessBlock(params: {
+  ip?: string;
+  deviceId?: string;
+  phone?: string;
+  email?: string;
+  panNumber?: string;
+  clientId?: string;
+}): {
+  blocked: boolean;
+  blockWebsite: boolean;
+  blockLogin: boolean;
+  blockLoanApply: boolean;
+  reason: string;
+  matchedOn: string[];
+} {
+  const ip = String(params.ip || '').trim();
+  const deviceId = String(params.deviceId || '').trim().toLowerCase();
+  const phone10 = String(params.phone || '').replace(/\D/g, '').slice(-10);
+  const email = String(params.email || '').trim().toLowerCase();
+  const pan = String(params.panNumber || '').trim().toUpperCase();
+  const clientId = String(params.clientId || '').trim().toLowerCase();
+
+  let blockWebsite = false;
+  let blockLogin = false;
+  let blockLoanApply = false;
+  const matchedOnSet = new Set<string>();
+  const reasons: string[] = [];
+
+  for (const rule of portalStore.blockedEntities) {
+    if (rule.isActive === false) continue;
+
+    const ruleIps = splitRuleList(rule.ipAddress).map((v) => v.toLowerCase());
+    const ruleDevices = splitRuleList(rule.deviceId).map((v) => v.toLowerCase());
+    const rulePhones = splitRuleList(rule.phone)
+      .map((v) => v.replace(/\D/g, '').slice(-10))
+      .filter((v) => v.length === 10);
+    const ruleEmails = splitRuleList(rule.email).map((v) => v.toLowerCase());
+    const rulePan = String(rule.panNumber || '').trim().toUpperCase();
+    const ruleClientId = String(rule.clientId || '').trim().toLowerCase();
+
+    const matchedThisRule: string[] = [];
+    if (ip && !isGenericNonUniqueIp(ip) && ruleIps.includes(ip.toLowerCase())) {
+      matchedThisRule.push('IP Address');
+    }
+    if (deviceId.length >= 4 && ruleDevices.includes(deviceId)) {
+      matchedThisRule.push('Device');
+    }
+    if (phone10.length === 10 && rulePhones.includes(phone10)) {
+      matchedThisRule.push('Mobile');
+    }
+    if (email && email.includes('@') && ruleEmails.includes(email)) {
+      matchedThisRule.push('Email');
+    }
+    if (pan.length >= 8 && rulePan && rulePan === pan) {
+      matchedThisRule.push('PAN');
+    }
+    if (clientId && ruleClientId && ruleClientId === clientId) {
+      matchedThisRule.push('Account');
+    }
+
+    if (matchedThisRule.length > 0) {
+      matchedThisRule.forEach((m) => matchedOnSet.add(m));
+      if (rule.blockWebsite !== false) blockWebsite = true;
+      if (rule.blockLogin !== false) blockLogin = true;
+      if (rule.blockLoanApply !== false) blockLoanApply = true;
+      const rReason = String(rule.reason || '').trim();
+      if (rReason) reasons.push(rReason);
+    }
+  }
+
+  // Also enforce existing RegisteredClient 'Suspended' status across phone, email, PAN, or clientId
+  if (phone10.length === 10 || (email && email.includes('@')) || pan.length >= 8 || clientId) {
+    const suspendedClient = portalStore.clients.find((c) => {
+      if (String(c.accountStatus || '') !== 'Suspended') return false;
+      const cp = String(c.phone || '').replace(/\D/g, '').slice(-10);
+      const ce = String(c.email || '').trim().toLowerCase();
+      const cpan = String(c.panNumber || '').trim().toUpperCase();
+      const cid = String(c.id || '').trim().toLowerCase();
+      return (
+        (phone10.length === 10 && cp === phone10) ||
+        (Boolean(email) && email.includes('@') && ce === email) ||
+        (pan.length >= 8 && cpan === pan) ||
+        (Boolean(clientId) && cid === clientId)
+      );
+    });
+    if (suspendedClient) {
+      matchedOnSet.add('Suspended Account');
+      blockWebsite = true;
+      blockLogin = true;
+      blockLoanApply = true;
+      const note = String(suspendedClient.adminNote || '').trim();
+      if (note) reasons.push(note);
+    }
+  }
+
+  const blocked = blockWebsite || blockLogin || blockLoanApply;
+  const reason =
+    reasons[0] ||
+    'Access to Udaan Finance portal & app has been restricted by Administrator.';
+
+  return {
+    blocked,
+    blockWebsite,
+    blockLogin,
+    blockLoanApply,
+    reason,
+    matchedOn: Array.from(matchedOnSet),
+  };
+}
+
+function buildServerBlockHtmlPage(reason: string): string {
+  const safeReason = escapeHtml(
+    reason || 'Access to Udaan Finance portal has been restricted by Administrator.'
+  );
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Access Restricted · Udaan Finance</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#020617;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;}
+    .card{max-width:460px;width:100%;background:#0f172a;border:1px solid rgba(244,63,94,0.45);border-radius:20px;padding:32px;box-shadow:0 24px 60px rgba(0,0,0,0.55);text-align:center;}
+    .badge{display:inline-block;padding:6px 12px;border-radius:8px;background:rgba(244,63,94,0.16);color:#fda4af;border:1px solid rgba(244,63,94,0.4);font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:14px;}
+    h1{margin:0 0 10px 0;font-size:22px;font-weight:800;color:#ffffff;}
+    p{margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#cbd5e1;}
+    .reason{background:rgba(2,6,23,0.75);border:1px solid #334155;border-radius:12px;padding:12px 14px;font-size:13px;color:#fecdd3;margin-bottom:16px;}
+    .foot{font-size:11px;color:#64748b;}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Access Blocked by Administrator</div>
+    <h1>Portal &amp; App Access Restricted</h1>
+    <p>This device, network IP, or account is currently blocked from opening the Udaan Finance website and mobile application.</p>
+    <div class="reason">${safeReason}</div>
+    <div class="foot">Udaan Finance Compliance &amp; Risk Control Desk · HTTP 403</div>
+  </div>
+</body>
+</html>`;
 }
 
 function redactApplicationForPublicTracking(appRecord: Record<string, unknown>): Record<string, unknown> {
@@ -2693,8 +2870,100 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.post('/api/portal/access-check', (req, res) => {
+    const callerIp = resolveCallerIp(req);
+    const adminAuth = verifyAdminToken(req.header('x-udaan-admin-token'));
+    if (adminAuth.valid) {
+      res.json({
+        ok: true,
+        allowed: true,
+        blocked: false,
+        blockWebsite: false,
+        blockLogin: false,
+        blockLoanApply: false,
+        isAdminBypass: true,
+        callerIp,
+        updatedAt: portalStore.updatedAt,
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const evalRes = evaluateIncomingAccessBlock({
+      ip: callerIp,
+      deviceId: extractRequestDeviceId(req),
+      phone: String(body.phone || ''),
+      email: String(body.email || ''),
+      panNumber: String(body.panNumber || ''),
+      clientId: String(body.clientId || ''),
+    });
+
+    res.json({
+      ok: true,
+      allowed: !evalRes.blocked,
+      blocked: evalRes.blocked,
+      blockWebsite: evalRes.blockWebsite,
+      blockLogin: evalRes.blockLogin,
+      blockLoanApply: evalRes.blockLoanApply,
+      ...(evalRes.blocked ? { reason: evalRes.reason, matchedOn: evalRes.matchedOn } : {}),
+      updatedAt: portalStore.updatedAt,
+    });
+  });
+
   app.post('/api/portal/client-sync', async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
+    const isAdminReq = verifyAdminToken(req.header('x-udaan-admin-token')).valid;
+
+    if (!isAdminReq) {
+      const clientObj = (body.client && typeof body.client === 'object' ? body.client : {}) as Record<string, unknown>;
+      const appObj = (body.application && typeof body.application === 'object' ? body.application : {}) as Record<string, unknown>;
+      const appCust = (appObj.customer && typeof appObj.customer === 'object' ? appObj.customer : {}) as Record<string, unknown>;
+      const logObj = (body.securityLog && typeof body.securityLog === 'object' ? body.securityLog : {}) as Record<string, unknown>;
+
+      const blockCheck = evaluateIncomingAccessBlock({
+        ip: resolveCallerIp(req),
+        deviceId: extractRequestDeviceId(req) || String(logObj.deviceId || ''),
+        phone: String(clientObj.phone || appCust.mobile || logObj.phone || ''),
+        email: String(clientObj.email || appCust.email || logObj.email || ''),
+        panNumber: String(clientObj.panNumber || appCust.panNumber || ''),
+        clientId: String(clientObj.id || logObj.clientId || ''),
+      });
+
+      const isOnlyBlockedAttemptLog =
+        body.securityLog &&
+        !body.client &&
+        !body.application &&
+        !body.callback &&
+        !body.grievance &&
+        String(logObj.eventType || '') === 'BLOCKED_ATTEMPT';
+
+      if (!isOnlyBlockedAttemptLog && (blockCheck.blockWebsite || blockCheck.blockLogin)) {
+        res.status(403).json({
+          ok: false,
+          accessBlocked: true,
+          matchedOn: blockCheck.matchedOn,
+          error: blockCheck.reason,
+        });
+        return;
+      }
+
+      if (body.application && blockCheck.blockLoanApply) {
+        const incomingAppId = String(appObj.id || '').trim().toLowerCase();
+        const existingApp = portalStore.applications.find(
+          (a) => String(a.id || '').trim().toLowerCase() === incomingAppId
+        );
+        if (!existingApp) {
+          res.status(403).json({
+            ok: false,
+            accessBlocked: true,
+            matchedOn: blockCheck.matchedOn,
+            error: blockCheck.reason,
+          });
+          return;
+        }
+      }
+    }
+
     if (body.duplicateAttempt && typeof body.duplicateAttempt === 'object') {
       upsertById(
         portalStore.duplicateAttempts,
@@ -2901,6 +3170,23 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const blockCheck = evaluateIncomingAccessBlock({
+      ip: resolveCallerIp(req),
+      deviceId: extractRequestDeviceId(req),
+      phone,
+      email,
+    });
+    if (blockCheck.blockWebsite || blockCheck.blockLogin) {
+      res.status(403).json({
+        ok: false,
+        accessBlocked: true,
+        accountStatus: 'Suspended',
+        matchedOn: blockCheck.matchedOn,
+        error: blockCheck.reason,
+      });
+      return;
+    }
+
     const match = findPortalClientRecord({ email, phone });
     const exists = Boolean(match.client || match.app);
     res.json({
@@ -2925,6 +3211,24 @@ async function startServer(): Promise<void> {
 
     const adminAuth = verifyAdminToken(req.header('x-udaan-admin-token'));
     const clientAuth = verifyClientToken(req.header('x-udaan-client-token'));
+
+    if (!adminAuth.valid) {
+      const blockCheck = evaluateIncomingAccessBlock({
+        ip: resolveCallerIp(req),
+        deviceId: extractRequestDeviceId(req),
+        phone: phone || clientAuth.phone,
+        email: email || clientAuth.email,
+      });
+      if (blockCheck.blockWebsite || blockCheck.blockLogin) {
+        res.status(403).json({
+          ok: false,
+          accessBlocked: true,
+          matchedOn: blockCheck.matchedOn,
+          error: blockCheck.reason,
+        });
+        return;
+      }
+    }
 
     const matchedApps = portalStore.applications.filter((a) => {
       const aid = String(a.id || '').trim().toUpperCase();
@@ -3129,8 +3433,316 @@ async function startServer(): Promise<void> {
         );
       }
     }
+    if (Array.isArray(body.blockedEntities)) {
+      if (replaceMode) {
+        portalStore.blockedEntities = body.blockedEntities as Record<string, unknown>[];
+      } else {
+        (body.blockedEntities as Record<string, unknown>[]).forEach((b) =>
+          upsertById(portalStore.blockedEntities, b, 500)
+        );
+      }
+    }
     savePortalStore('admin_sync');
     res.json({ ok: true, updatedAt: portalStore.updatedAt });
+  });
+
+  app.get('/api/admin/blocklist', (req, res) => {
+    if (!requireAdminToken(req, res)) return;
+    res.json({
+      ok: true,
+      callerIp: resolveCallerIp(req),
+      blockedEntities: portalStore.blockedEntities,
+      updatedAt: portalStore.updatedAt,
+    });
+  });
+
+  app.post('/api/admin/block-entity', (req, res) => {
+    if (!requireAdminToken(req, res)) return;
+    const adminCheck = verifyAdminToken(req.header('x-udaan-admin-token'));
+    const adminCallerIp = resolveCallerIp(req);
+    const body = (req.body || {}) as Record<string, unknown>;
+
+    const clientId = String(body.clientId || '').trim();
+    const rawPhone = String(body.phone || '').replace(/\D/g, '').slice(-10);
+    const rawEmail = String(body.email || '').trim().toLowerCase();
+    const rawPan = String(body.panNumber || '').trim().toUpperCase();
+    const manualIp = String(body.ipAddress || '').trim();
+    const manualDevice = String(body.deviceId || '').trim();
+    const includeSelfIp = body.includeSelfIp === true;
+
+    const matchedClient = portalStore.clients.find((c) => {
+      const cid = String(c.id || '').trim();
+      const cp = String(c.phone || '').replace(/\D/g, '').slice(-10);
+      const ce = String(c.email || '').trim().toLowerCase();
+      return (
+        (Boolean(clientId) && cid === clientId) ||
+        (rawPhone.length === 10 && cp === rawPhone) ||
+        (Boolean(rawEmail) && ce === rawEmail)
+      );
+    });
+
+    const effPhone = rawPhone || String(matchedClient?.phone || '').replace(/\D/g, '').slice(-10);
+    const effEmail = rawEmail || String(matchedClient?.email || '').trim().toLowerCase();
+    const effPan = rawPan || String(matchedClient?.panNumber || '').trim().toUpperCase();
+    const effClientId = clientId || String(matchedClient?.id || '').trim();
+    const effName =
+      String(body.clientName || '').trim() ||
+      (matchedClient
+        ? `${String(matchedClient.firstName || '').trim()} ${String(matchedClient.lastName || '').trim()}`.trim()
+        : '');
+
+    const ipSet = new Set<string>(splitRuleList(manualIp).filter((x) => !isGenericNonUniqueIp(x)));
+    const devSet = new Set<string>(splitRuleList(manualDevice));
+
+    if (effClientId || effPhone.length === 10 || effEmail) {
+      for (const log of portalStore.securityLogs) {
+        const lCid = String(log.clientId || '').trim();
+        const lPhone = String(log.phone || '').replace(/\D/g, '').slice(-10);
+        const lEmail = String(log.email || '').trim().toLowerCase();
+        const sameUser =
+          (Boolean(effClientId) && lCid === effClientId) ||
+          (effPhone.length === 10 && lPhone === effPhone) ||
+          (Boolean(effEmail) && lEmail === effEmail);
+        if (!sameUser) continue;
+
+        const lIp = String(log.ipAddress || '').trim();
+        if (
+          lIp &&
+          !isGenericNonUniqueIp(lIp) &&
+          (includeSelfIp || lIp.toLowerCase() !== adminCallerIp.toLowerCase())
+        ) {
+          ipSet.add(lIp);
+        }
+        const lDev = String(log.deviceId || '').trim();
+        if (lDev && lDev.length >= 4) {
+          devSet.add(lDev);
+        }
+      }
+    }
+
+    if (
+      ipSet.size === 0 &&
+      devSet.size === 0 &&
+      effPhone.length !== 10 &&
+      !effEmail &&
+      effPan.length < 8 &&
+      !effClientId
+    ) {
+      res.status(400).json({
+        ok: false,
+        error: 'Provide at least one identifier (Phone, Email, IP Address, Device ID, PAN, or Client).',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const reason =
+      String(body.reason || '').trim() ||
+      'Blocked by Administrator (Spam / Harassment / Risk Violation)';
+    const blockWebsite = body.blockWebsite !== false;
+    const blockLogin = body.blockLogin !== false;
+    const blockLoanApply = body.blockLoanApply !== false;
+
+    const existingRule = portalStore.blockedEntities.find((r) => {
+      if (body.id && String(r.id || '') === String(body.id)) return true;
+      if (effClientId && String(r.clientId || '') === effClientId) return true;
+      if (effPhone.length === 10 && splitRuleList(r.phone).includes(effPhone)) return true;
+      return false;
+    });
+
+    if (existingRule) {
+      splitRuleList(existingRule.ipAddress).forEach((x) => {
+        if (!isGenericNonUniqueIp(x)) ipSet.add(x);
+      });
+      splitRuleList(existingRule.deviceId).forEach((x) => devSet.add(x));
+    }
+
+    const ruleRecord: Record<string, unknown> = {
+      id: existingRule ? String(existingRule.id) : `BLK-${Date.now().toString(36).toUpperCase()}-${Math.floor(10 + Math.random() * 89)}`,
+      label:
+        String(body.label || '').trim() ||
+        effName ||
+        (effPhone ? `+91 ${effPhone}` : '') ||
+        effEmail ||
+        Array.from(ipSet)[0] ||
+        Array.from(devSet)[0] ||
+        'Blocked Entity',
+      ...(effClientId ? { clientId: effClientId } : {}),
+      ...(effName ? { clientName: effName } : {}),
+      ...(effPhone.length === 10 ? { phone: effPhone } : {}),
+      ...(effEmail ? { email: effEmail } : {}),
+      ...(effPan.length >= 8 ? { panNumber: effPan } : {}),
+      ...(ipSet.size > 0 ? { ipAddress: Array.from(ipSet).join(', ') } : {}),
+      ...(devSet.size > 0 ? { deviceId: Array.from(devSet).join(', ') } : {}),
+      blockWebsite,
+      blockLogin,
+      blockLoanApply,
+      reason,
+      isActive: true,
+      createdAt: existingRule ? String(existingRule.createdAt || nowIso) : nowIso,
+      updatedAt: nowIso,
+      createdBy: adminCheck.officerId || 'Admin Desk',
+    };
+
+    upsertById(portalStore.blockedEntities, ruleRecord, 500);
+
+    // Suspend matching RegisteredClient(s) and mark securityLogs Blocked
+    if (body.suspendAccount !== false) {
+      portalStore.clients = portalStore.clients.map((c) => {
+        const cid = String(c.id || '').trim();
+        const cp = String(c.phone || '').replace(/\D/g, '').slice(-10);
+        const ce = String(c.email || '').trim().toLowerCase();
+        const matches =
+          (Boolean(effClientId) && cid === effClientId) ||
+          (effPhone.length === 10 && cp === effPhone) ||
+          (Boolean(effEmail) && ce === effEmail);
+        if (!matches) return c;
+        return {
+          ...c,
+          accountStatus: 'Suspended',
+          adminNote: `FULL BLOCK ACTIVE: ${reason}`,
+        };
+      });
+
+      portalStore.securityLogs = portalStore.securityLogs.map((l) => {
+        const lIp = String(l.ipAddress || '').trim();
+        const lDev = String(l.deviceId || '').trim();
+        const lPhone = String(l.phone || '').replace(/\D/g, '').slice(-10);
+        const lCid = String(l.clientId || '').trim();
+        const matches =
+          (Boolean(effClientId) && lCid === effClientId) ||
+          (effPhone.length === 10 && lPhone === effPhone) ||
+          (Boolean(lDev) && devSet.has(lDev)) ||
+          (Boolean(lIp) && ipSet.has(lIp));
+        return matches ? { ...l, reviewStatus: 'Blocked' } : l;
+      });
+    }
+
+    savePortalStore('access_blocked');
+    res.json({
+      ok: true,
+      rule: ruleRecord,
+      blockedEntities: portalStore.blockedEntities,
+      callerIp: adminCallerIp,
+      skippedSelfIpWarning:
+        !includeSelfIp &&
+        Boolean(adminCallerIp) &&
+        !ipSet.has(adminCallerIp) &&
+        portalStore.securityLogs.some(
+          (l) =>
+            String(l.ipAddress || '').trim().toLowerCase() === adminCallerIp.toLowerCase() &&
+            ((Boolean(effClientId) && String(l.clientId || '') === effClientId) ||
+              (effPhone.length === 10 && String(l.phone || '').replace(/\D/g, '').slice(-10) === effPhone))
+        ),
+    });
+  });
+
+  app.post('/api/admin/unblock-entity', (req, res) => {
+    if (!requireAdminToken(req, res)) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const ruleId = String(body.id || '').trim();
+    const clientId = String(body.clientId || '').trim();
+    const phone10 = String(body.phone || '').replace(/\D/g, '').slice(-10);
+    const email = String(body.email || '').trim().toLowerCase();
+    const ipAddress = String(body.ipAddress || '').trim().toLowerCase();
+    const deviceId = String(body.deviceId || '').trim().toLowerCase();
+    const deleteRule = body.deleteRule === true;
+    const restoreAccount = body.restoreAccount !== false;
+    const nowIso = new Date().toISOString();
+
+    const affectedPhones = new Set<string>(phone10.length === 10 ? [phone10] : []);
+    const affectedEmails = new Set<string>(email ? [email] : []);
+    const affectedClientIds = new Set<string>(clientId ? [clientId] : []);
+
+    const matchesRule = (r: Record<string, unknown>) => {
+      if (ruleId && String(r.id || '') === ruleId) return true;
+      if (clientId && String(r.clientId || '') === clientId) return true;
+      if (phone10.length === 10 && splitRuleList(r.phone).includes(phone10)) return true;
+      if (email && splitRuleList(r.email).map((e) => e.toLowerCase()).includes(email)) return true;
+      if (ipAddress && splitRuleList(r.ipAddress).map((ip) => ip.toLowerCase()).includes(ipAddress)) {
+        return true;
+      }
+      if (deviceId && splitRuleList(r.deviceId).map((d) => d.toLowerCase()).includes(deviceId)) {
+        return true;
+      }
+      return false;
+    };
+
+    portalStore.blockedEntities.forEach((r) => {
+      if (matchesRule(r)) {
+        if (r.clientId) affectedClientIds.add(String(r.clientId));
+        splitRuleList(r.phone).forEach((p) => affectedPhones.add(p.replace(/\D/g, '').slice(-10)));
+        splitRuleList(r.email).forEach((e) => affectedEmails.add(e.toLowerCase()));
+      }
+    });
+
+    if (deleteRule) {
+      portalStore.blockedEntities = portalStore.blockedEntities.filter((r) => !matchesRule(r));
+    } else {
+      portalStore.blockedEntities = portalStore.blockedEntities.map((r) =>
+        matchesRule(r) ? { ...r, isActive: false, updatedAt: nowIso } : r
+      );
+    }
+
+    if (restoreAccount) {
+      portalStore.clients = portalStore.clients.map((c) => {
+        const cid = String(c.id || '').trim();
+        const cp = String(c.phone || '').replace(/\D/g, '').slice(-10);
+        const ce = String(c.email || '').trim().toLowerCase();
+        if (affectedClientIds.has(cid) || affectedPhones.has(cp) || affectedEmails.has(ce)) {
+          return {
+            ...c,
+            accountStatus: 'Active',
+            adminNote: 'Access unblocked & restored Active by Admin Desk.',
+          };
+        }
+        return c;
+      });
+
+      portalStore.securityLogs = portalStore.securityLogs.map((l) => {
+        const lCid = String(l.clientId || '').trim();
+        const lPhone = String(l.phone || '').replace(/\D/g, '').slice(-10);
+        if (affectedClientIds.has(lCid) || affectedPhones.has(lPhone)) {
+          return { ...l, reviewStatus: 'Verified Safe' };
+        }
+        return l;
+      });
+    }
+
+    savePortalStore('access_unblocked');
+    res.json({
+      ok: true,
+      blockedEntities: portalStore.blockedEntities,
+      updatedAt: portalStore.updatedAt,
+    });
+  });
+
+  app.post('/api/admin/toggle-block-rule', (req, res) => {
+    if (!requireAdminToken(req, res)) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const ruleId = String(body.id || '').trim();
+    if (!ruleId) {
+      res.status(400).json({ ok: false, error: 'Rule ID required' });
+      return;
+    }
+    const idx = portalStore.blockedEntities.findIndex((r) => String(r.id || '') === ruleId);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'Block rule not found' });
+      return;
+    }
+    const existing = portalStore.blockedEntities[idx];
+    const nextRule: Record<string, unknown> = {
+      ...existing,
+      ...(typeof body.isActive === 'boolean' ? { isActive: body.isActive } : {}),
+      ...(typeof body.blockWebsite === 'boolean' ? { blockWebsite: body.blockWebsite } : {}),
+      ...(typeof body.blockLogin === 'boolean' ? { blockLogin: body.blockLogin } : {}),
+      ...(typeof body.blockLoanApply === 'boolean' ? { blockLoanApply: body.blockLoanApply } : {}),
+      ...(typeof body.reason === 'string' && body.reason.trim() ? { reason: body.reason.trim() } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    portalStore.blockedEntities[idx] = nextRule;
+    savePortalStore('access_rule_updated');
+    res.json({ ok: true, rule: nextRule, blockedEntities: portalStore.blockedEntities });
   });
 
   // 2. Real Server-Side Multi-Channel (WhatsApp Fast2SMS Zero-DLT + Mobile SMS + Email) OTP Issue & Verification
@@ -3164,6 +3776,24 @@ async function startServer(): Promise<void> {
         : 'mobile';
     const purpose = body.purpose === 'register' ? 'register' : 'login';
     const applicantName = String(body.applicantName || 'Valued Client').trim().slice(0, 80);
+    const callerIp = resolveCallerIp(req);
+    const callerDeviceId = extractRequestDeviceId(req);
+
+    const preBlockCheck = evaluateIncomingAccessBlock({
+      ip: callerIp,
+      deviceId: callerDeviceId,
+      phone: cleanMobile,
+      email: rawEmail,
+    });
+    if (preBlockCheck.blockWebsite || preBlockCheck.blockLogin) {
+      res.status(403).json({
+        ok: false,
+        accessBlocked: true,
+        matchedOn: preBlockCheck.matchedOn,
+        error: preBlockCheck.reason,
+      });
+      return;
+    }
 
     // Purge expired OTP entries safely
     const now = Date.now();
@@ -3185,6 +3815,7 @@ async function startServer(): Promise<void> {
         if (lookup.accountStatus === 'Suspended') {
           res.status(403).json({
             ok: false,
+            accessBlocked: true,
             error: 'Your account is currently suspended by Udaan Finance Fraud & Risk Desk. Contact GRO support.',
           });
           return;
@@ -3206,6 +3837,22 @@ async function startServer(): Promise<void> {
 
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
         res.status(400).json({ ok: false, error: 'Please provide a valid email address for OTP verification.' });
+        return;
+      }
+
+      const resolvedEmailBlock = evaluateIncomingAccessBlock({
+        ip: callerIp,
+        deviceId: callerDeviceId,
+        phone: cleanMobile,
+        email: targetEmail,
+      });
+      if (resolvedEmailBlock.blockWebsite || resolvedEmailBlock.blockLogin) {
+        res.status(403).json({
+          ok: false,
+          accessBlocked: true,
+          matchedOn: resolvedEmailBlock.matchedOn,
+          error: resolvedEmailBlock.reason,
+        });
         return;
       }
 
@@ -3365,6 +4012,7 @@ async function startServer(): Promise<void> {
         if (lookup.accountStatus === 'Suspended') {
           res.status(403).json({
             ok: false,
+            accessBlocked: true,
             error: 'Your account is currently suspended by Udaan Finance Fraud & Risk Desk. Contact GRO support.',
           });
           return;
@@ -3381,6 +4029,22 @@ async function startServer(): Promise<void> {
         res.status(400).json({
           ok: false,
           error: 'Please provide a valid 10-digit WhatsApp mobile number.',
+        });
+        return;
+      }
+
+      const resolvedWaBlock = evaluateIncomingAccessBlock({
+        ip: callerIp,
+        deviceId: callerDeviceId,
+        phone: targetMobile,
+        email: rawEmail,
+      });
+      if (resolvedWaBlock.blockWebsite || resolvedWaBlock.blockLogin) {
+        res.status(403).json({
+          ok: false,
+          accessBlocked: true,
+          matchedOn: resolvedWaBlock.matchedOn,
+          error: resolvedWaBlock.reason,
         });
         return;
       }
@@ -3540,6 +4204,22 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const sessionLookupPre = evaluateIncomingAccessBlock({
+      ip: resolveCallerIp(req),
+      deviceId: extractRequestDeviceId(req),
+      phone: cleanMobile,
+      email: rawEmail,
+    });
+    if (sessionLookupPre.blockWebsite || sessionLookupPre.blockLogin) {
+      res.status(403).json({
+        ok: false,
+        accessBlocked: true,
+        matchedOn: sessionLookupPre.matchedOn,
+        error: sessionLookupPre.reason,
+      });
+      return;
+    }
+
     if (channel === 'email' && !rawEmail && cleanMobile.length === 10) {
       const lookup = findPortalClientRecord({ phone: cleanMobile });
       if (lookup.resolvedEmail) {
@@ -3560,6 +4240,22 @@ async function startServer(): Promise<void> {
     }
     if ((channel === 'mobile' || channel === 'whatsapp') && cleanMobile.length !== 10) {
       res.status(400).json({ ok: false, error: 'Valid 10-digit mobile number and OTP code are required.' });
+      return;
+    }
+
+    const postResolveBlock = evaluateIncomingAccessBlock({
+      ip: resolveCallerIp(req),
+      deviceId: extractRequestDeviceId(req),
+      phone: cleanMobile,
+      email: rawEmail,
+    });
+    if (postResolveBlock.blockWebsite || postResolveBlock.blockLogin) {
+      res.status(403).json({
+        ok: false,
+        accessBlocked: true,
+        matchedOn: postResolveBlock.matchedOn,
+        error: postResolveBlock.reason,
+      });
       return;
     }
 
@@ -4570,6 +5266,31 @@ async function startServer(): Promise<void> {
   // Unknown API routes return clean JSON 404 instead of SPA HTML
   app.use('/api', (_req, res) => {
     res.status(404).json({ ok: false, error: 'API route not found' });
+  });
+
+  // Server-side IP Block Gate for HTML website/PWA entry (never blocks ?admin=1 or static asset bundles)
+  app.use((req, res, next) => {
+    if (req.method !== 'GET') return next();
+    const p = req.path || '/';
+    if (
+      p.startsWith('/api') ||
+      p.startsWith('/@') ||
+      p.startsWith('/src/') ||
+      p.startsWith('/node_modules/') ||
+      p.startsWith('/assets/') ||
+      /\.(js|mjs|ts|tsx|css|png|jpg|jpeg|webp|svg|ico|json|webmanifest|woff2?|map)$/i.test(p)
+    ) {
+      return next();
+    }
+    if (req.query?.admin === '1' || verifyAdminToken(req.header('x-udaan-admin-token')).valid) {
+      return next();
+    }
+    const ipCheck = evaluateIncomingAccessBlock({ ip: resolveCallerIp(req) });
+    if (ipCheck.blockWebsite) {
+      res.status(403).setHeader('Cache-Control', 'no-store').send(buildServerBlockHtmlPage(ipCheck.reason));
+      return;
+    }
+    next();
   });
 
   if (!IS_PROD) {

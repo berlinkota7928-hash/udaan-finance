@@ -7,7 +7,12 @@ import {
   updateLoginSecurityLog,
   updateRegisteredClient,
   findClientByPhoneOrEmail,
+  syncWithServerPortalState,
 } from '../../utils/storage';
+import {
+  adminBlockEntityApi,
+  adminUnblockEntityApi,
+} from '../../utils/webhookClient';
 import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
 import { formatDate } from '../../utils/formatters';
 import {
@@ -172,20 +177,43 @@ export const AdminFraudShieldPanel: React.FC = () => {
     );
   };
 
-  const handleFreezeAccount = (log: LoginSecurityLog) => {
+  const handleFreezeAccount = async (log: LoginSecurityLog) => {
     const targetClient = findClientForLog(log);
     if (targetClient) {
       updateRegisteredClient(targetClient.id, {
         accountStatus: 'Suspended',
-        adminNote: `Account frozen by Fraud Shield (${log.city}, IP ${log.ipAddress}, Score ${log.riskScore}/100).`,
+        adminNote: `Account + IP + Device blocked by Fraud Shield (${log.city}, IP ${log.ipAddress}, Score ${log.riskScore}/100).`,
       });
     }
     updateLoginSecurityLog(log.id, { reviewStatus: 'Blocked' });
-    loadAll();
-    flash(`Frozen access for ${log.clientName} (+91 ${log.phone}). Client Portal immediately locked.`);
+    try {
+      const res = await adminBlockEntityApi({
+        clientId: targetClient?.id || log.clientId,
+        clientName: log.clientName,
+        phone: log.phone,
+        email: targetClient?.email,
+        panNumber: targetClient?.panNumber,
+        ipAddress: log.ipAddress,
+        deviceId: log.deviceId,
+        blockWebsite: true,
+        blockLogin: true,
+        blockLoanApply: true,
+        reason: `Blocked by Fraud Shield (${log.city}, IP ${log.ipAddress}, Risk ${log.riskScore}/100).`,
+      });
+      await syncWithServerPortalState({ isAdmin: true });
+      loadAll();
+      flash(
+        res.skippedSelfIpWarning
+          ? `Blocked ${log.clientName}'s Device/Phone/App (${res.skippedSelfIpWarning}).`
+          : `Blocked ${log.clientName} (+91 ${log.phone}): IP + Device + Website & App locked immediately!`
+      );
+    } catch {
+      loadAll();
+      flash(`Frozen access for ${log.clientName} (+91 ${log.phone}). Client Portal immediately locked.`);
+    }
   };
 
-  const handleActivateAccount = (log: LoginSecurityLog) => {
+  const handleActivateAccount = async (log: LoginSecurityLog) => {
     const targetClient = findClientForLog(log);
     if (targetClient) {
       updateRegisteredClient(targetClient.id, {
@@ -194,8 +222,21 @@ export const AdminFraudShieldPanel: React.FC = () => {
       });
     }
     updateLoginSecurityLog(log.id, { reviewStatus: 'Verified Safe' });
+    try {
+      await adminUnblockEntityApi({
+        clientId: targetClient?.id || log.clientId,
+        phone: log.phone,
+        email: targetClient?.email,
+        ipAddress: log.ipAddress,
+        deviceId: log.deviceId,
+        restoreAccount: true,
+      });
+      await syncWithServerPortalState({ isAdmin: true });
+    } catch {
+      // keep local restore
+    }
     loadAll();
-    flash(`Restored Active access for ${log.clientName}.`);
+    flash(`Unblocked IP/Device & restored Active access for ${log.clientName}.`);
   };
 
   const handleFreezePhones = (phones: string[], reasonTitle: string) => {
@@ -490,20 +531,20 @@ export const AdminFraudShieldPanel: React.FC = () => {
                       {!isSuspended ? (
                         <button
                           type="button"
-                          onClick={() => handleFreezeAccount(log)}
+                          onClick={() => void handleFreezeAccount(log)}
                           className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold flex items-center gap-1"
                         >
                           <Ban className="w-3.5 h-3.5" />
-                          <span>Freeze Account</span>
+                          <span>Block IP + App</span>
                         </button>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => handleActivateAccount(log)}
+                          onClick={() => void handleActivateAccount(log)}
                           className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1"
                         >
                           <Unlock className="w-3.5 h-3.5" />
-                          <span>Activate</span>
+                          <span>Unblock All</span>
                         </button>
                       )}
 

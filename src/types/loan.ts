@@ -705,3 +705,36 @@ export interface DuplicateLoanAttempt {
   attemptedAt: string;
 }
 
+export interface BlockedEntityRule {
+  id: string;
+  label: string;
+  clientId?: string;
+  clientName?: string;
+  phone?: string;
+  email?: string;
+  panNumber?: string;
+  ipAddress?: string;
+  deviceId?: string;
+  blockWebsite: boolean;
+  blockLogin: boolean;
+  blockLoanApply: boolean;
+  reason: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface AccessCheckResult {
+  ok: boolean;
+  allowed: boolean;
+  blocked: boolean;
+  blockWebsite: boolean;
+  blockLogin: boolean;
+  blockLoanApply: boolean;
+  reason?: string;
+  matchedOn?: string[];
+  callerIp?: string;
+  isAdminBypass?: boolean;
+  updatedAt?: string;
+}

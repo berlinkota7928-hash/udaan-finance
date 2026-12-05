@@ -43,6 +43,7 @@ import {
   applyCloudSnapshotAppConfig,
   applyCloudSnapshotPartners,
   applyCloudSnapshotWebsiteCms,
+  clearClientSession,
   expireBrowserSessionIfNeeded,
   getActiveClientSession,
   getAppConfig,
@@ -64,6 +65,7 @@ import { startCloudSyncEngine, signOutFromGoogleCloud, CloudAuthState } from './
 import { auth, isAuthorizedAdminEmail } from './firebase';
 import {
   checkAdminSessionApi,
+  checkClientAccessStatusApi,
   clearAdminSessionToken,
   flushPendingServerSyncQueue,
   getAdminSessionToken,
@@ -72,7 +74,21 @@ import {
 } from './utils/webhookClient';
 import { PushDispatchLogEntry } from './utils/pushNotificationService';
 import { clearApplyModalDraft, loadApplyModalDraft } from './utils/applyDraftStorage';
-import { ArrowRight, Smartphone, Home, Building2, Calculator, Search, BellRing, X, CheckCircle2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Smartphone,
+  Home,
+  Building2,
+  Calculator,
+  Search,
+  BellRing,
+  X,
+  CheckCircle2,
+  Ban,
+  Lock,
+  ShieldAlert,
+  RefreshCw,
+} from 'lucide-react';
 
 export default function App() {
   const [currentView, setCurrentView] = useState<'customer' | 'admin'>('customer');
@@ -138,6 +154,14 @@ export default function App() {
   const [activeCustomerSearchId, setActiveCustomerSearchId] = useState<string>('');
   const [livePushToast, setLivePushToast] = useState<PushDispatchLogEntry | null>(null);
   const [clientSessionNotice, setClientSessionNotice] = useState<string | null>(null);
+  const [accessLockout, setAccessLockout] = useState<{
+    blocked: boolean;
+    blockWebsite: boolean;
+    blockLogin: boolean;
+    reason: string;
+    matchedOn: string[];
+  } | null>(null);
+  const [checkingAccessNow, setCheckingAccessNow] = useState<boolean>(false);
 
   useEffect(() => {
     const stopCloud = startCloudSyncEngine({
@@ -292,6 +316,126 @@ export default function App() {
     activeCustomerTab,
     activeCustomerSearchId,
   ]);
+
+  // Real-time Server Access Blocklist Gatekeeper (<1s lockout & auto-unlock via SSE)
+  const evaluateAccessLockout = React.useCallback(async () => {
+    if (isAdminAuthenticated && currentView === 'admin') {
+      setAccessLockout(null);
+      return;
+    }
+    if (getAdminSessionToken()) {
+      setAccessLockout(null);
+      return;
+    }
+    const lastHint = getLastClientHint();
+    const res = await checkClientAccessStatusApi({
+      clientId: loggedInClient?.id,
+      phone: loggedInClient?.phone || lastHint?.phone,
+      email: loggedInClient?.email || lastHint?.email,
+      panNumber: loggedInClient?.panNumber,
+    });
+
+    if (res?.isAdminBypass) {
+      setAccessLockout(null);
+      return;
+    }
+
+    if (res?.blocked && (res.blockWebsite || res.blockLogin)) {
+      const reasonText =
+        res.reason ||
+        'Website and Mobile App access has been restricted by Udaan Finance Administrator.';
+      if (res.blockWebsite) {
+        clearClientSession(true);
+        clearApplyModalDraft();
+        setLoggedInClient(null);
+        setIsClientLoginOpen(false);
+        setIsApplyModalOpen(false);
+        setIsVerifierOpen(false);
+        setActiveCustomerTab('home');
+        setAccessLockout({
+          blocked: true,
+          blockWebsite: true,
+          blockLogin: Boolean(res.blockLogin),
+          reason: reasonText,
+          matchedOn: Array.isArray(res.matchedOn) ? res.matchedOn : [],
+        });
+      } else {
+        setAccessLockout(null);
+        if (loggedInClient) {
+          clearClientSession(true);
+          setLoggedInClient(null);
+          setActiveCustomerTab('home');
+          setClientSessionNotice(reasonText);
+        }
+      }
+      return;
+    }
+
+    if (res && !res.blocked) {
+      setAccessLockout(null);
+      return;
+    }
+
+    // Offline fallback if signed-in local profile was suspended by Admin
+    if (!res && loggedInClient?.accountStatus === 'Suspended') {
+      clearClientSession(true);
+      clearApplyModalDraft();
+      setLoggedInClient(null);
+      setIsClientLoginOpen(false);
+      setIsApplyModalOpen(false);
+      setAccessLockout({
+        blocked: true,
+        blockWebsite: true,
+        blockLogin: true,
+        reason:
+          loggedInClient.adminNote ||
+          'Your account and app access have been restricted by Udaan Finance Administrator.',
+        matchedOn: ['Account'],
+      });
+    }
+  }, [
+    isAdminAuthenticated,
+    currentView,
+    loggedInClient?.id,
+    loggedInClient?.phone,
+    loggedInClient?.email,
+    loggedInClient?.panNumber,
+    loggedInClient?.accountStatus,
+    loggedInClient?.adminNote,
+  ]);
+
+  useEffect(() => {
+    let sseDebounce: number | null = null;
+    void evaluateAccessLockout();
+    const stopStream = subscribePortalRealtimeStream(() => {
+      if (sseDebounce !== null) {
+        window.clearTimeout(sseDebounce);
+      }
+      sseDebounce = window.setTimeout(() => {
+        sseDebounce = null;
+        void evaluateAccessLockout();
+      }, 150);
+    });
+    const timer = window.setInterval(() => {
+      void evaluateAccessLockout();
+    }, 20000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void evaluateAccessLockout();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      stopStream();
+      if (sseDebounce !== null) {
+        window.clearTimeout(sseDebounce);
+      }
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [evaluateAccessLockout]);
 
   // Listen for Service Worker push delivery & notification click events
   useEffect(() => {
@@ -526,6 +670,97 @@ export default function App() {
 
   const isInsideClientApp =
     currentView === 'customer' && activeCustomerTab === 'app' && Boolean(loggedInClient);
+
+  const isWebsiteBlockedWallActive =
+    Boolean(accessLockout?.blocked && accessLockout.blockWebsite) &&
+    !(isAdminAuthenticated && currentView === 'admin');
+
+  if (isWebsiteBlockedWallActive && accessLockout) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-lg rounded-3xl bg-slate-900 border-2 border-rose-500/60 shadow-2xl p-6 sm:p-8 space-y-5 text-center">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-600/20 border border-rose-500/50 flex items-center justify-center text-rose-400">
+            <Ban className="w-8 h-8" />
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-950/90 border border-rose-500/40 text-rose-300 text-[11px] font-black uppercase tracking-wider">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Access Restricted by Administrator</span>
+            </span>
+            <h1 className="text-xl sm:text-2xl font-black text-white pt-1">
+              Website &amp; App Access Blocked
+            </h1>
+            <p className="text-xs text-rose-200/90 font-semibold">
+              एडमिन द्वारा इस डिवाइस / IP / अकाउंट के लिए वेबसाइट और मोबाइल ऐप एक्सेस बंद कर दिया गया है।
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 text-left space-y-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+              <span>Restriction Notice</span>
+            </span>
+            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed font-medium">
+              {accessLockout.reason}
+            </p>
+            {accessLockout.matchedOn.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {accessLockout.matchedOn.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-700/60 text-rose-300 text-[10px] font-mono font-bold"
+                  >
+                    Locked: {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={checkingAccessNow}
+              onClick={() => {
+                setCheckingAccessNow(true);
+                void evaluateAccessLockout().finally(() => setCheckingAccessNow(false));
+              }}
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingAccessNow ? 'animate-spin' : ''}`} />
+              <span>{checkingAccessNow ? 'Checking Access...' : 'Recheck Access Status'}</span>
+            </button>
+          </div>
+
+          <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
+            <span>Udaan Finance Security Shield</span>
+            <button
+              type="button"
+              onClick={handleOpenAdminEntry}
+              className="text-slate-400 hover:text-amber-400 underline font-semibold"
+            >
+              Admin Sign In
+            </button>
+          </div>
+        </div>
+
+        <Suspense fallback={null}>
+          {isAdminLoginOpen && (
+            <AdminLoginModal
+              isOpen={isAdminLoginOpen}
+              onClose={() => setIsAdminLoginOpen(false)}
+              onAdminLoginSuccess={() => {
+                setIsAdminAuthenticated(true);
+                setAccessLockout(null);
+                setCurrentView('admin');
+              }}
+            />
+          )}
+        </Suspense>
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors ${isFullDisplay ? 'udaan-full-display' : ''}`}>

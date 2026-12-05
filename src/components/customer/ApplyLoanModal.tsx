@@ -40,6 +40,7 @@ import {
   resolveBankFromIfsc,
   isValidIndianIfsc,
   getAdminSessionToken,
+  checkClientAccessStatusApi,
 } from '../../utils/webhookClient';
 import {
   lookupIndianPincode,
@@ -1118,6 +1119,22 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
 
     setSubmitting(true);
     try {
+      if (!isAdminDesk) {
+        const accessCheck = await checkClientAccessStatusApi({
+          phone: mobile.replace(/\D/g, '').slice(-10) || prefillClient?.phone,
+          email: email.trim().toLowerCase() || prefillClient?.email,
+          panNumber: panNumber.trim().toUpperCase() || prefillClient?.panNumber,
+          clientId: prefillClient?.id,
+        });
+        if (accessCheck?.blocked && (accessCheck.blockWebsite || accessCheck.blockLogin || accessCheck.blockLoanApply)) {
+          setValidationError(
+            accessCheck.reason ||
+              'Access to submit loan applications has been blocked by Administrator.'
+          );
+          return;
+        }
+      }
+
       const needLiveGeoCheck = Boolean(
         appConfig.geoBlockForeignOrVpn ||
           (appConfig.geoFenceMode && appConfig.geoFenceMode !== 'allow_all') ||

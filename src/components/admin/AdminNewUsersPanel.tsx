@@ -29,11 +29,16 @@ import {
   updateRegisteredClient,
 } from '../../utils/storage';
 import {
+  adminBlockEntityApi,
+  adminUnblockEntityApi,
+} from '../../utils/webhookClient';
+import {
   AdminDocumentLightbox,
   LightboxBorrowerContext,
   LightboxDocumentInput,
 } from './AdminDocumentLightbox';
 import {
+  Ban,
   Calendar,
   CalendarDays,
   CheckCheck,
@@ -56,6 +61,7 @@ import {
   ShieldCheck,
   Sparkles,
   StickyNote,
+  Unlock,
   UserCheck,
   UserPlus,
   Users,
@@ -605,6 +611,54 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
     }
   };
 
+  const [blockingClientId, setBlockingClientId] = useState<string | null>(null);
+
+  const handleFullBlockOrUnblockUser = async (u: (typeof enrichedUsers)[number]) => {
+    const { client, latestLog } = u;
+    const isBlocked = client.accountStatus === 'Suspended';
+    setBlockingClientId(client.id);
+    try {
+      if (isBlocked) {
+        await adminUnblockEntityApi({
+          clientId: client.id,
+          phone: client.phone,
+          email: client.email,
+          restoreAccount: true,
+        });
+        await syncWithServerPortalState({ isAdmin: true });
+        onRefresh();
+        showToast(
+          `✓ Unblocked ${client.firstName} ${client.lastName}: Website, App & Login restored immediately.`
+        );
+      } else {
+        const res = await adminBlockEntityApi({
+          clientId: client.id,
+          clientName: `${client.firstName} ${client.lastName}`.trim(),
+          phone: client.phone,
+          email: client.email,
+          panNumber: client.panNumber,
+          ipAddress: latestLog?.ipAddress,
+          deviceId: latestLog?.deviceId,
+          blockWebsite: true,
+          blockLogin: true,
+          blockLoanApply: true,
+          reason: `Blocked by Admin from New Users Desk (${latestLog?.city || client.city}).`,
+        });
+        await syncWithServerPortalState({ isAdmin: true });
+        onRefresh();
+        showToast(
+          res.skippedSelfIpWarning
+            ? `Blocked ${client.firstName} ${client.lastName}'s Account/Device/Phone (${res.skippedSelfIpWarning}).`
+            : `Blocked ${client.firstName} ${client.lastName}: IP + Device + App + Website locked immediately!`
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Block/Unblock action failed');
+    } finally {
+      setBlockingClientId(null);
+    }
+  };
+
   const handleSaveQuickNote = (client: RegisteredClient) => {
     updateRegisteredClient(client.id, {
       adminFollowUpNote: noteDraft.trim() || undefined,
@@ -980,6 +1034,12 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                       >
                         KYC: {client.kycStatus}
                       </span>
+                      {client.accountStatus === 'Suspended' && (
+                        <span className="px-2 py-0.5 rounded bg-rose-600 text-white border border-rose-700 text-[10px] font-black inline-flex items-center gap-1">
+                          <Ban className="w-3 h-3" />
+                          <span>BLOCKED</span>
+                        </span>
+                      )}
                       {u.hasDuplicateFlag && (
                         <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-700 text-[10px] font-black inline-flex items-center gap-1">
                           <ShieldAlert className="w-3 h-3" />
@@ -1269,6 +1329,29 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                     >
                       <StickyNote className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                       <span>Note / Reminder</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={blockingClientId === client.id}
+                      onClick={() => void handleFullBlockOrUnblockUser(u)}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 disabled:opacity-60 ${
+                        client.accountStatus === 'Suspended'
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          : 'bg-rose-600 hover:bg-rose-700 text-white'
+                      }`}
+                    >
+                      {client.accountStatus === 'Suspended' ? (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>{blockingClientId === client.id ? 'Wait...' : 'Unblock Everything'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>{blockingClientId === client.id ? 'Blocking...' : 'Block (IP + App)'}</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>

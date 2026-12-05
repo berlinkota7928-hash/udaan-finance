@@ -27,6 +27,7 @@ import {
   fetchClientPortalStateApi,
   lookupClientAccountApi,
   fetchOtpCapabilitiesApi,
+  checkClientAccessStatusApi,
   VerifyAuthOtpResponse,
 } from '../../utils/webhookClient';
 import {
@@ -345,6 +346,30 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
           )
         : null;
 
+      if (matchedClient) {
+        const liveAccess = await checkClientAccessStatusApi({
+          phone: matchedClient.phone,
+          email: matchedClient.email,
+          panNumber: matchedClient.panNumber,
+          clientId: matchedClient.id,
+        });
+        if (liveAccess?.blocked && (liveAccess.blockWebsite || liveAccess.blockLogin)) {
+          setErrorMsg(
+            liveAccess.reason ||
+              'Access to Udaan Finance login & app has been blocked by Administrator.'
+          );
+          return;
+        }
+      }
+
+      if (serverLookup?.accessBlocked) {
+        setErrorMsg(
+          serverLookup.error ||
+            'Access to Udaan Finance login & app has been blocked by Administrator.'
+        );
+        return;
+      }
+
       if (!matchedClient && (!serverLookup || !serverLookup.exists)) {
         setNotFoundSwitchHint(true);
         setErrorMsg(
@@ -624,6 +649,14 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       email: cleanEmail,
       phone: cleanPhone,
     });
+    if (serverLookup?.accessBlocked) {
+      setRegOtpBusy(false);
+      setErrorMsg(
+        serverLookup.error ||
+          'Access to Udaan Finance registration & app is blocked by Administrator.'
+      );
+      return;
+    }
     if (serverLookup && serverLookup.exists) {
       setRegOtpBusy(false);
       if (serverLookup.accountStatus === 'Suspended') {

@@ -21,10 +21,15 @@ import {
   getWebsiteConfig,
   getAppConfig,
   getLoanRepayments,
+  syncWithServerPortalState,
 } from '../../utils/storage';
 import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
 import { computeCreditTrustScore, CreditTrustAssessment } from '../../utils/riskScore';
-import { sendTransactionalEmailApi } from '../../utils/webhookClient';
+import {
+  adminBlockEntityApi,
+  adminUnblockEntityApi,
+  sendTransactionalEmailApi,
+} from '../../utils/webhookClient';
 import { normalizeIndianWhatsAppNumber } from '../../utils/whatsappHelper';
 import { formatINR, formatINRShort, formatDate, formatDateOnly, getIstDateKey, getStatusMeta, getTodayIstKey } from '../../utils/formatters';
 import {
@@ -776,24 +781,61 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
     flash(`Saved 360° profile updates & pre-approved limit for ${editFirstName} ${editLastName}.`);
   };
 
-  const handleFreezeOrRestoreClient = (intel: ClientIntelligence, freeze: boolean) => {
+  const handleFreezeOrRestoreClient = async (intel: ClientIntelligence, freeze: boolean) => {
     updateRegisteredClient(intel.client.id, {
       accountStatus: freeze ? 'Suspended' : 'Active',
       adminNote: freeze
-        ? `Account frozen from Admin Clients Desk (${intel.latestLog?.city || intel.client.city}).`
-        : `Account restored Active by Admin Desk.`,
+        ? `Account + IP + Device + Website/App blocked from Admin Clients Desk (${intel.latestLog?.city || intel.client.city}).`
+        : `Account & IP/Device access restored Active by Admin Desk.`,
     });
     if (intel.latestLog) {
       updateLoginSecurityLog(intel.latestLog.id, {
         reviewStatus: freeze ? 'Blocked' : 'Verified Safe',
       });
     }
-    loadAll();
-    flash(
-      freeze
-        ? `Frozen ${intel.client.firstName} ${intel.client.lastName}'s portal access immediately.`
-        : `Restored Active access for ${intel.client.firstName} ${intel.client.lastName}.`
-    );
+    try {
+      if (freeze) {
+        const res = await adminBlockEntityApi({
+          clientId: intel.client.id,
+          clientName: `${intel.client.firstName} ${intel.client.lastName}`.trim(),
+          phone: intel.client.phone,
+          email: intel.client.email,
+          panNumber: intel.client.panNumber,
+          ipAddress: intel.latestLog?.ipAddress,
+          deviceId: intel.latestLog?.deviceId,
+          blockWebsite: true,
+          blockLogin: true,
+          blockLoanApply: true,
+          reason: `Blocked by Admin from Clients 360° Desk (${intel.latestLog?.city || intel.client.city}).`,
+        });
+        await syncWithServerPortalState({ isAdmin: true });
+        loadAll();
+        flash(
+          res.skippedSelfIpWarning
+            ? `Blocked ${intel.client.firstName} ${intel.client.lastName}'s Account/Device/App (${res.skippedSelfIpWarning}).`
+            : `Blocked ${intel.client.firstName} ${intel.client.lastName} across IP + Device + Website & App!`
+        );
+      } else {
+        await adminUnblockEntityApi({
+          clientId: intel.client.id,
+          phone: intel.client.phone,
+          email: intel.client.email,
+          restoreAccount: true,
+        });
+        await syncWithServerPortalState({ isAdmin: true });
+        loadAll();
+        flash(
+          `Unblocked all rules & restored Active Website/App access for ${intel.client.firstName} ${intel.client.lastName}.`
+        );
+      }
+    } catch {
+      loadAll();
+      flash(
+        freeze
+          ? `Frozen ${intel.client.firstName} ${intel.client.lastName}'s portal access locally.`
+          : `Restored Active access for ${intel.client.firstName} ${intel.client.lastName}.`
+      );
+    }
   };
 
   const handleSendDirectAlertAndEmail = async (e: React.FormEvent) => {
@@ -2395,7 +2437,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        handleFreezeOrRestoreClient(
+                        void handleFreezeOrRestoreClient(
                           selectedIntel,
                           selectedIntel.client.accountStatus !== 'Suspended'
                         )
@@ -2409,12 +2451,12 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                       {selectedIntel.client.accountStatus === 'Suspended' ? (
                         <>
                           <Unlock className="w-3.5 h-3.5" />
-                          <span>Restore Active</span>
+                          <span>Unblock All</span>
                         </>
                       ) : (
                         <>
                           <Ban className="w-3.5 h-3.5" />
-                          <span>Freeze Account</span>
+                          <span>Block Everything (IP + App)</span>
                         </>
                       )}
                     </button>

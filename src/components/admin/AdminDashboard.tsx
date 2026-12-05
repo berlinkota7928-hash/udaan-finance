@@ -18,7 +18,7 @@ import {
   seedAllLocalToCloudAsAdmin,
   syncWithServerPortalState,
 } from '../../utils/storage';
-import { pushAdminPortalStateApi } from '../../utils/webhookClient';
+import { fetchAdminBlocklistApi, pushAdminPortalStateApi } from '../../utils/webhookClient';
 import { getDuplicateColumnMeta } from '../../utils/duplicateLoanGuard';
 import { scanCrossAccountAnomalies } from '../../utils/fraudTelemetry';
 import { CloudAuthState, getCloudAuthState, signInWithGoogleCloud } from '../../utils/cloudSync';
@@ -41,6 +41,7 @@ import { AdminClientsPanel } from './AdminClientsPanel';
 import { AdminNewUsersPanel } from './AdminNewUsersPanel';
 import { AdminAppControlsPanel } from './AdminAppControlsPanel';
 import { AdminFraudShieldPanel } from './AdminFraudShieldPanel';
+import { AdminBlocklistPanel } from './AdminBlocklistPanel';
 import { AdminSecurityAnalyticsPanel } from './AdminSecurityAnalyticsPanel';
 import { AdminFintechOpsPanel, exportApplicationsCsv } from './AdminFintechOpsPanel';
 import { AdminPartnerAnalyticsPanel } from './AdminPartnerAnalyticsPanel';
@@ -80,6 +81,7 @@ import {
   Zap,
   CopyCheck,
   RefreshCw,
+  GlobeLock,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -99,6 +101,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [pendingCallbacksCount, setPendingCallbacksCount] = useState<number>(0);
   const [openGrievancesCount, setOpenGrievancesCount] = useState<number>(0);
   const [fraudAlertCount, setFraudAlertCount] = useState<number>(0);
+  const [activeBlockedCount, setActiveBlockedCount] = useState<number>(0);
   const [smsApprovedCount, setSmsApprovedCount] = useState<number>(0);
   const [cloudAuth, setCloudAuth] = useState<CloudAuthState>(() => getCloudAuthState());
   const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
@@ -128,6 +131,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'clients'
     | 'sms_vault'
     | 'fraud_shield'
+    | 'blocklist'
     | 'security_analytics'
     | 'app_config'
     | 'website_cms'
@@ -161,6 +165,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const anomalies = scanCrossAccountAnomalies(clientsList, appsList, secLogs).length;
     setFraudAlertCount(highRisks + anomalies);
     setShowLendingPartners(getShowLendingPartners());
+    void fetchAdminBlocklistApi()
+      .then((res) => {
+        setActiveBlockedCount(
+          (res?.blockedEntities || []).filter((rule) => rule.isActive).length
+        );
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -1090,6 +1101,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('blocklist')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'blocklist'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 border border-rose-300 dark:border-rose-600/60 hover:bg-rose-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <GlobeLock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+            <span>Blocklist &amp; Access Lock ({activeBlockedCount})</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('security_analytics')}
             className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === 'security_analytics'
@@ -1626,6 +1649,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* TAB 3B: FRAUD & LOGIN LOCATION SHIELD */}
         {activeTab === 'fraud_shield' && <AdminFraudShieldPanel />}
+
+        {/* TAB 3B-2: FULL ACCESS BLOCKLIST (IP / DEVICE / PHONE / APP LOCK) */}
+        {activeTab === 'blocklist' && (
+          <AdminBlocklistPanel onRefreshDashboard={loadData} />
+        )}
 
         {/* TAB 3C: SECURITY & FRAUD ANALYTICS */}
         {activeTab === 'security_analytics' && <AdminSecurityAnalyticsPanel />}

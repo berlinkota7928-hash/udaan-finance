@@ -1,4 +1,33 @@
+import { AccessCheckResult, BlockedEntityRule } from '../types/loan';
 import { apiUrl } from './apiBase';
+
+const DEVICE_FP_KEY = 'udaan_device_fp_v1';
+
+export function getClientDeviceFingerprintId(): string {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return '';
+  try {
+    const existing = localStorage.getItem(DEVICE_FP_KEY);
+    if (existing) return existing;
+    const raw = [
+      navigator.userAgent,
+      navigator.language,
+      screen.width + 'x' + screen.height,
+      Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      String(navigator.hardwareConcurrency || 2),
+      Math.random().toString(36).slice(2, 8).toUpperCase(),
+    ].join('|');
+    let hash = 0;
+    for (let i = 0; i < raw.length; i++) {
+      hash = (hash << 5) - hash + raw.charCodeAt(i);
+      hash |= 0;
+    }
+    const fp = `UF-DEV-${Math.abs(hash).toString(36).toUpperCase().slice(0, 8)}`;
+    localStorage.setItem(DEVICE_FP_KEY, fp);
+    return fp;
+  } catch {
+    return '';
+  }
+}
 
 export interface BankPennyDropResponse {
   ok: boolean;
@@ -451,15 +480,20 @@ export async function sendAuthOtpApi(params: {
 }): Promise<SendAuthOtpResponse> {
   const cleanMobile = params.mobile ? params.mobile.replace(/\D/g, '').slice(-10) : undefined;
   const cleanEmail = params.email ? params.email.trim().toLowerCase() : undefined;
+  const deviceId = getClientDeviceFingerprintId();
   const res = await fetch(apiUrl('/api/auth/send-otp'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(deviceId ? { 'X-Udaan-Device-Id': deviceId } : {}),
+    },
     body: JSON.stringify({
       channel: params.channel,
       ...(cleanMobile ? { mobile: cleanMobile } : {}),
       ...(cleanEmail ? { email: cleanEmail } : {}),
       purpose: params.purpose || 'login',
       ...(params.applicantName ? { applicantName: params.applicantName } : {}),
+      ...(deviceId ? { deviceId } : {}),
     }),
   });
   const data = await res.json();
@@ -477,14 +511,19 @@ export async function verifyAuthOtpApi(params: {
 }): Promise<VerifyAuthOtpResponse> {
   const cleanMobile = params.mobile ? params.mobile.replace(/\D/g, '').slice(-10) : undefined;
   const cleanEmail = params.email ? params.email.trim().toLowerCase() : undefined;
+  const deviceId = getClientDeviceFingerprintId();
   const res = await fetch(apiUrl('/api/auth/verify-otp'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(deviceId ? { 'X-Udaan-Device-Id': deviceId } : {}),
+    },
     body: JSON.stringify({
       channel: params.channel,
       ...(cleanMobile ? { mobile: cleanMobile } : {}),
       ...(cleanEmail ? { email: cleanEmail } : {}),
       otp: params.otp.trim(),
+      ...(deviceId ? { deviceId } : {}),
     }),
   });
   const data = (await res.json()) as VerifyAuthOtpResponse;
@@ -753,19 +792,39 @@ export async function lookupClientAccountApi(params: {
   ok: boolean;
   exists: boolean;
   accountStatus: 'Active' | 'Suspended';
+  accessBlocked?: boolean;
+  error?: string;
   maskedEmail: string | null;
   maskedPhone: string | null;
   firstNameHint: string | null;
 } | null> {
   try {
+    const deviceId = getClientDeviceFingerprintId();
     const res = await fetch(apiUrl('/api/portal/account-lookup'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(deviceId ? { 'X-Udaan-Device-Id': deviceId } : {}),
+      },
       body: JSON.stringify({
         ...(params.email ? { email: params.email.trim().toLowerCase() } : {}),
         ...(params.phone ? { phone: params.phone.replace(/\D/g, '').slice(-10) } : {}),
+        ...(deviceId ? { deviceId } : {}),
       }),
     });
+    if (res.status === 403) {
+      const blockedJson = await res.json().catch(() => ({}));
+      return {
+        ok: false,
+        exists: true,
+        accountStatus: 'Suspended',
+        accessBlocked: true,
+        error: typeof blockedJson?.error === 'string' ? blockedJson.error : 'Access blocked by Administrator.',
+        maskedEmail: null,
+        maskedPhone: null,
+        firstNameHint: null,
+      };
+    }
     if (!res.ok) return null;
     return res.json();
   } catch {
@@ -831,11 +890,13 @@ function enqueuePendingServerSync(payload: ClientSyncPayload): void {
 async function postClientSyncPayload(payload: ClientSyncPayload): Promise<{
   ok: boolean;
   duplicateBlocked?: boolean;
+  accessBlocked?: boolean;
   existingAppId?: string;
   existingStatus?: string;
   error?: string;
 }> {
   const clientToken = getClientSessionToken();
+  const deviceId = getClientDeviceFingerprintId();
   const bodyStr = JSON.stringify(payload);
   // Browsers silently abort fetch() with keepalive:true if body exceeds 64 KiB
   const canKeepalive = bodyStr.length <= 50_000;
@@ -844,6 +905,7 @@ async function postClientSyncPayload(payload: ClientSyncPayload): Promise<{
     headers: {
       'Content-Type': 'application/json',
       ...(clientToken ? { 'X-Udaan-Client-Token': clientToken } : {}),
+      ...(deviceId ? { 'X-Udaan-Device-Id': deviceId } : {}),
     },
     body: bodyStr,
     ...(canKeepalive ? { keepalive: true } : {}),
@@ -852,6 +914,7 @@ async function postClientSyncPayload(payload: ClientSyncPayload): Promise<{
   return {
     ok: Boolean(res.ok && data?.ok !== false),
     duplicateBlocked: Boolean(data?.duplicateBlocked),
+    accessBlocked: Boolean(data?.accessBlocked || res.status === 403),
     existingAppId: typeof data?.existingAppId === 'string' ? data.existingAppId : undefined,
     existingStatus: typeof data?.existingStatus === 'string' ? data.existingStatus : undefined,
     error: typeof data?.error === 'string' ? data.error : !res.ok ? `HTTP ${res.status}` : undefined,
@@ -943,6 +1006,7 @@ export async function fetchClientPortalStateApi(params: {
   try {
     const adminToken = getAdminSessionToken();
     const clientToken = getClientSessionToken();
+    const deviceId = getClientDeviceFingerprintId();
     const qs = new URLSearchParams();
     if (params.phone) qs.set('phone', params.phone);
     if (params.email) qs.set('email', params.email);
@@ -951,6 +1015,7 @@ export async function fetchClientPortalStateApi(params: {
       headers: {
         ...(adminToken ? { 'X-Udaan-Admin-Token': adminToken } : {}),
         ...(clientToken ? { 'X-Udaan-Client-Token': clientToken } : {}),
+        ...(deviceId ? { 'X-Udaan-Device-Id': deviceId } : {}),
       },
     });
     if (!res.ok) return null;
@@ -1058,4 +1123,159 @@ export function subscribePortalRealtimeStream(
   };
 }
 
+export async function checkClientAccessStatusApi(params?: {
+  phone?: string;
+  email?: string;
+  panNumber?: string;
+  clientId?: string;
+}): Promise<AccessCheckResult | null> {
+  try {
+    const adminToken = getAdminSessionToken();
+    const deviceId = getClientDeviceFingerprintId();
+    const res = await fetch(apiUrl('/api/portal/access-check'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(adminToken ? { 'X-Udaan-Admin-Token': adminToken } : {}),
+        ...(deviceId ? { 'X-Udaan-Device-Id': deviceId } : {}),
+      },
+      body: JSON.stringify({
+        ...(deviceId ? { deviceId } : {}),
+        ...(params?.phone ? { phone: params.phone } : {}),
+        ...(params?.email ? { email: params.email } : {}),
+        ...(params?.panNumber ? { panNumber: params.panNumber } : {}),
+        ...(params?.clientId ? { clientId: params.clientId } : {}),
+      }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as AccessCheckResult;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminBlocklistApi(): Promise<{
+  ok: boolean;
+  callerIp: string;
+  blockedEntities: BlockedEntityRule[];
+  updatedAt: string;
+} | null> {
+  const token = getAdminSessionToken();
+  if (!token) return null;
+  try {
+    const res = await fetch(apiUrl('/api/admin/blocklist'), {
+      headers: { 'X-Udaan-Admin-Token': token },
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function adminBlockEntityApi(params: {
+  id?: string;
+  label?: string;
+  clientId?: string;
+  clientName?: string;
+  phone?: string;
+  email?: string;
+  panNumber?: string;
+  ipAddress?: string;
+  deviceId?: string;
+  blockWebsite?: boolean;
+  blockLogin?: boolean;
+  blockLoanApply?: boolean;
+  reason?: string;
+  suspendAccount?: boolean;
+  includeSelfIp?: boolean;
+}): Promise<{
+  ok: boolean;
+  rule: BlockedEntityRule;
+  blockedEntities: BlockedEntityRule[];
+  callerIp: string;
+  skippedSelfIpWarning?: boolean;
+}> {
+  const token = getAdminSessionToken();
+  if (!token) {
+    throw new Error('Admin authentication required to block access.');
+  }
+  const res = await fetch(apiUrl('/api/admin/block-entity'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Udaan-Admin-Token': token,
+    },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Could not apply access block rule.');
+  }
+  return data;
+}
+
+export async function adminUnblockEntityApi(params: {
+  id?: string;
+  clientId?: string;
+  phone?: string;
+  email?: string;
+  ipAddress?: string;
+  deviceId?: string;
+  deleteRule?: boolean;
+  restoreAccount?: boolean;
+}): Promise<{
+  ok: boolean;
+  blockedEntities: BlockedEntityRule[];
+  updatedAt: string;
+}> {
+  const token = getAdminSessionToken();
+  if (!token) {
+    throw new Error('Admin authentication required to unblock access.');
+  }
+  const res = await fetch(apiUrl('/api/admin/unblock-entity'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Udaan-Admin-Token': token,
+    },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Could not unblock entity.');
+  }
+  return data;
+}
+
+export async function adminToggleBlockRuleApi(params: {
+  id: string;
+  isActive?: boolean;
+  blockWebsite?: boolean;
+  blockLogin?: boolean;
+  blockLoanApply?: boolean;
+  reason?: string;
+}): Promise<{
+  ok: boolean;
+  rule: BlockedEntityRule;
+  blockedEntities: BlockedEntityRule[];
+}> {
+  const token = getAdminSessionToken();
+  if (!token) {
+    throw new Error('Admin authentication required.');
+  }
+  const res = await fetch(apiUrl('/api/admin/toggle-block-rule'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Udaan-Admin-Token': token,
+    },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Could not update block rule.');
+  }
+  return data;
+}
 
