@@ -23,6 +23,11 @@ import {
   getRegisteredClients,
   addDuplicateLoanAttempt,
 } from '../../utils/storage';
+import {
+  getEffectiveFeePcts,
+  isZeroProcessingFeeActive,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import { findActiveLoanConflict } from '../../utils/duplicateLoanGuard';
 import {
   deriveLoanAccountId,
@@ -270,7 +275,8 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   const [uploadingDocKey, setUploadingDocKey] = useState<string | null>(null);
   const [docAttachments, setDocAttachments] = useState<Record<string, AttachedFileMeta>>({
     pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-    aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+    aadhaarFront: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+    aadhaarBack: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
     income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
     bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
   });
@@ -353,7 +359,21 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       setCibilScore(draft.cibilScore || 740);
       setNoSpamConsent(draft.noSpamConsent !== false);
       if (draft.docAttachments) {
-        setDocAttachments(draft.docAttachments);
+        const emptySlot: AttachedFileMeta = {
+          fileName: 'No file selected yet',
+          fileSize: 'PDF / JPG / PNG',
+          attached: false,
+          userUploaded: false,
+        };
+        setDocAttachments({
+          pan: draft.docAttachments.pan || { ...emptySlot },
+          aadhaarFront:
+            draft.docAttachments.aadhaarFront ||
+            draft.docAttachments.aadhaar || { ...emptySlot },
+          aadhaarBack: draft.docAttachments.aadhaarBack || { ...emptySlot },
+          income: draft.docAttachments.income || { ...emptySlot },
+          bankStmt: draft.docAttachments.bankStmt || { ...emptySlot },
+        });
       }
       return;
     }
@@ -371,7 +391,8 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     setUploadingDocKey(null);
     const defaultAttachments: Record<string, AttachedFileMeta> = {
       pan: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
-      aadhaar: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+      aadhaarFront: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
+      aadhaarBack: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
       income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
       bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
     };
@@ -426,17 +447,37 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           ...(panSaved.mimeType ? { mimeType: panSaved.mimeType } : {}),
         };
       }
-      const aadhaarSaved = preDocs.find(
-        (d) => /aadhaar|uid/i.test(d.name) && d.status !== 'Not Uploaded'
-      );
-      if (aadhaarSaved) {
-        defaultAttachments.aadhaar = {
-          fileName: aadhaarSaved.fileName,
-          fileSize: aadhaarSaved.fileSize || 'Saved ✓',
+      const aadhaarFrontSaved =
+        preDocs.find(
+          (d) => /aadhaar.*front|front.*aadhaar/i.test(d.name) && d.status !== 'Not Uploaded'
+        ) ||
+        preDocs.find(
+          (d) =>
+            /aadhaar|aadhar|uid/i.test(d.name) &&
+            !/back/i.test(d.name) &&
+            d.status !== 'Not Uploaded'
+        );
+      if (aadhaarFrontSaved) {
+        defaultAttachments.aadhaarFront = {
+          fileName: aadhaarFrontSaved.fileName,
+          fileSize: aadhaarFrontSaved.fileSize || 'Saved ✓',
           attached: true,
           userUploaded: true,
-          ...(aadhaarSaved.fileDataUrl ? { fileDataUrl: aadhaarSaved.fileDataUrl } : {}),
-          ...(aadhaarSaved.mimeType ? { mimeType: aadhaarSaved.mimeType } : {}),
+          ...(aadhaarFrontSaved.fileDataUrl ? { fileDataUrl: aadhaarFrontSaved.fileDataUrl } : {}),
+          ...(aadhaarFrontSaved.mimeType ? { mimeType: aadhaarFrontSaved.mimeType } : {}),
+        };
+      }
+      const aadhaarBackSaved = preDocs.find(
+        (d) => /aadhaar.*back|back.*aadhaar/i.test(d.name) && d.status !== 'Not Uploaded'
+      );
+      if (aadhaarBackSaved) {
+        defaultAttachments.aadhaarBack = {
+          fileName: aadhaarBackSaved.fileName,
+          fileSize: aadhaarBackSaved.fileSize || 'Saved ✓',
+          attached: true,
+          userUploaded: true,
+          ...(aadhaarBackSaved.fileDataUrl ? { fileDataUrl: aadhaarBackSaved.fileDataUrl } : {}),
+          ...(aadhaarBackSaved.mimeType ? { mimeType: aadhaarBackSaved.mimeType } : {}),
         };
       }
       const incomeSaved = preDocs.find(
@@ -633,8 +674,13 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   );
 
   const isPrime = cibilScore >= 700;
-  const estFeePct = isPrime ? cms.kfsPrimeFeePct : cms.kfsStandardFeePct;
-  const estFeeWithGst = Math.round(amount * (estFeePct / 100) * (1 + cms.kfsGstPct / 100));
+  const zeroFee = isZeroProcessingFeeActive(cms);
+  const showRbi = shouldShowRbi(cms);
+  const effFees = getEffectiveFeePcts(cms);
+  const estFeePct = zeroFee ? 0 : isPrime ? effFees.primeFeePct : effFees.standardFeePct;
+  const estFeeWithGst = zeroFee
+    ? 0
+    : Math.round(amount * (estFeePct / 100) * (1 + effFees.gstPct / 100));
   const estNetDisbursal = Math.max(0, amount - estFeeWithGst);
   const estRoi = isPrime ? cms.kfsPrimeRoi : cibilScore >= 600 ? cms.kfsStandardRoi : cms.kfsInclusionRoi;
   const estEmi = calculateEMI(amount, estRoi, tenure);
@@ -999,7 +1045,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
 
     if (step === 3 && !selfiePreviewUrl) {
       setValidationError(
-        'Please capture your Live Face Selfie photo (or upload via Phone Camera) for RBI Digital KYC.'
+        showRbi
+          ? 'Please capture your Live Face Selfie photo (or upload via Phone Camera) for RBI Digital KYC.'
+          : 'Please capture your Live Face Selfie photo (or upload via Phone Camera) for Digital KYC.'
       );
       return;
     }
@@ -1267,17 +1315,32 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         },
         {
           id: `doc-${Date.now()}-2`,
-          name: 'Aadhaar Card (Front/Back)',
+          name: 'Aadhaar Card (Front Side)',
           category: 'Identity Proof',
-          fileName: docAttachments.aadhaar.fileName,
-          fileSize: docAttachments.aadhaar.fileSize,
+          fileName: docAttachments.aadhaarFront.fileName,
+          fileSize: docAttachments.aadhaarFront.fileSize,
           uploadedAt: nowIso,
-          status: docAttachments.aadhaar.attached ? 'Pending Review' : 'Not Uploaded',
-          ...(docAttachments.aadhaar.fileDataUrl
-            ? { fileDataUrl: docAttachments.aadhaar.fileDataUrl }
+          status: docAttachments.aadhaarFront.attached ? 'Pending Review' : 'Not Uploaded',
+          ...(docAttachments.aadhaarFront.fileDataUrl
+            ? { fileDataUrl: docAttachments.aadhaarFront.fileDataUrl }
             : {}),
-          ...(docAttachments.aadhaar.mimeType
-            ? { mimeType: docAttachments.aadhaar.mimeType }
+          ...(docAttachments.aadhaarFront.mimeType
+            ? { mimeType: docAttachments.aadhaarFront.mimeType }
+            : {}),
+        },
+        {
+          id: `doc-${Date.now()}-2b`,
+          name: 'Aadhaar Card (Back Side)',
+          category: 'Identity Proof',
+          fileName: docAttachments.aadhaarBack.fileName,
+          fileSize: docAttachments.aadhaarBack.fileSize,
+          uploadedAt: nowIso,
+          status: docAttachments.aadhaarBack.attached ? 'Pending Review' : 'Not Uploaded',
+          ...(docAttachments.aadhaarBack.fileDataUrl
+            ? { fileDataUrl: docAttachments.aadhaarBack.fileDataUrl }
+            : {}),
+          ...(docAttachments.aadhaarBack.mimeType
+            ? { mimeType: docAttachments.aadhaarBack.mimeType }
             : {}),
         },
         {
@@ -1574,6 +1637,17 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       });
 
       clearApplyModalDraft();
+      const postSubmitCfg = getAppConfig();
+      if (postSubmitCfg.redirectToDocFeeAfterSubmit === true && typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem('udaan_pending_docfee_redirect', appId);
+        } catch {
+          // ignore storage errors
+        }
+        window.dispatchEvent(
+          new CustomEvent('udaan_redirect_doc_fee_payment', { detail: { appId } })
+        );
+      }
       onApplicationCreated(appId);
       onClose();
     } finally {
@@ -2125,8 +2199,12 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     </strong>
                   </div>
                   <div>
-                    <span className="text-amber-900/80 dark:text-slate-400 font-semibold block">Agent Fee</span>
-                    <strong className="font-mono text-sm sm:text-base text-slate-950 dark:text-white font-black">₹0 Zero</strong>
+                    <span className="text-amber-900/80 dark:text-slate-400 font-semibold block">
+                      {zeroFee ? 'Processing Fee' : 'Agent Fee'}
+                    </span>
+                    <strong className="font-mono text-sm sm:text-base text-emerald-700 dark:text-emerald-400 font-black">
+                      {zeroFee ? '₹0 Zero Fee' : '₹0 Zero'}
+                    </strong>
                   </div>
                 </div>
 
@@ -2565,7 +2643,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <span className="text-[10px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-400 font-bold block">
-                        RBI Digital Lending Video / Selfie KYC
+                        {showRbi
+                          ? 'RBI Digital Lending Video / Selfie KYC'
+                          : 'Digital Lending Video / Selfie KYC'}
                       </span>
                       <h3 className="text-base font-black text-slate-950 dark:text-white mt-0.5">
                         {t('Live Face Selfie Capture', 'लाइव कैमरा फेस सेल्फी फोटो कैप्चर')}
@@ -3020,14 +3100,14 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                       )}
                     </span>
                     <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
-                      {Object.values(docAttachments).filter((d) => d.userUploaded).length}/4 Uploaded
+                      {Object.values(docAttachments).filter((d) => d.userUploaded).length}/5 Uploaded
                     </span>
                   </div>
 
                   <p className="text-[10px] text-slate-500 dark:text-slate-400">
                     {t(
-                      'Phone tip: Select a photo from Gallery or PDF under 15 MB — auto-compressed so upload never crashes.',
-                      'फोन टिप: Gallery से साफ फोटो या PDF चुनें — फोटो अपने आप compress होकर तुरंत अपलोड होगी।'
+                      'Tap any card below to upload. Phone tip: Select a Gallery photo or PDF under 15 MB — auto-compressed so upload never fails.',
+                      'नीचे हर दस्तावेज़ के सामने बटन दबाएं। फोन टिप: Gallery से साफ फोटो या PDF चुनें — फोटो अपने आप compress होकर तुरंत अपलोड होगी।'
                     )}
                   </p>
 
@@ -3039,38 +3119,95 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                   )}
 
                   {[
-                    { key: 'pan', label: 'PAN Card Copy' },
-                    { key: 'aadhaar', label: 'Aadhaar Card (Front/Back)' },
-                    { key: 'income', label: '3 Months Salary Slips / ITR' },
-                    { key: 'bankStmt', label: '6 Months Bank Statement PDF' },
+                    {
+                      key: 'pan',
+                      label: t('1. PAN Card Copy', '1. पैन कार्ड (PAN Card)'),
+                      hint: t(
+                        'Clear photo of PAN Card front side (पैन कार्ड के आगे की साफ़ फ़ोटो)',
+                        'पैन कार्ड के आगे की साफ़ फ़ोटो चुनें'
+                      ),
+                    },
+                    {
+                      key: 'aadhaarFront',
+                      label: t('2. Aadhaar Card — Front Side', '2. आधार कार्ड — आगे की फ़ोटो (Front)'),
+                      hint: t(
+                        'Front side with Photo & Name (नाम व फ़ोटो वाला आगे का हिस्सा)',
+                        'नाम व फ़ोटो वाला आधार का आगे का हिस्सा चुनें'
+                      ),
+                    },
+                    {
+                      key: 'aadhaarBack',
+                      label: t('3. Aadhaar Card — Back Side', '3. आधार कार्ड — पीछे की फ़ोटो (Back)'),
+                      hint: t(
+                        'Back side with Address & QR Code (पता व QR कोड वाला पीछे का हिस्सा)',
+                        'पता व QR कोड वाला आधार का पीछे का हिस्सा चुनें'
+                      ),
+                    },
+                    {
+                      key: 'income',
+                      label: t('4. Salary Slips / ITR / Business Proof', '4. सैलरी स्लिप / ITR प्रमाण'),
+                      hint: t(
+                        'Last 3 months salary slip or ITR PDF/photo (पिछले 3 माह की सैलरी स्लिप या ITR)',
+                        'पिछले 3 माह की सैलरी स्लिप या ITR PDF/फ़ोटो चुनें'
+                      ),
+                    },
+                    {
+                      key: 'bankStmt',
+                      label: t('5. 6 Months Bank Statement PDF / Passbook', '5. बैंक स्टेटमेंट (6 माह PDF / पासबुक)'),
+                      hint: t(
+                        '6 months salary/primary bank PDF or passbook photo (6 माह का बैंक स्टेटमेंट या पासबुक)',
+                        '6 माह का बैंक स्टेटमेंट PDF या पासबुक की साफ़ फ़ोटो चुनें'
+                      ),
+                    },
                   ].map((item) => {
-                    const meta = docAttachments[item.key];
+                    const meta = docAttachments[item.key] || {
+                      fileName: 'No file selected yet',
+                      fileSize: 'PDF / JPG / PNG',
+                      attached: false,
+                      userUploaded: false,
+                    };
                     const isDone = Boolean(meta.userUploaded);
                     const isBusy = uploadingDocKey === item.key;
+                    const isImgPreview = Boolean(
+                      meta.fileDataUrl && meta.fileDataUrl.startsWith('data:image/')
+                    );
                     return (
                       <div
                         key={item.key}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
                           isDone
                             ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
                             : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
                         }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          {isDone ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {isImgPreview ? (
+                            <img
+                              src={meta.fileDataUrl}
+                              alt={item.label}
+                              className="w-10 h-10 rounded-lg object-cover border border-emerald-300 dark:border-emerald-700 shrink-0"
+                            />
+                          ) : isDone ? (
+                            <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center shrink-0">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                            </div>
                           ) : (
-                            <FileText className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                            <div className="w-9 h-9 rounded-lg bg-slate-200/70 dark:bg-slate-700/70 flex items-center justify-center shrink-0">
+                              <FileText className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                            </div>
                           )}
                           <div className="min-w-0">
-                            <span className="font-semibold text-slate-900 dark:text-white block truncate">
+                            <span className="font-bold text-slate-900 dark:text-white block truncate text-xs">
                               {item.label}
                             </span>
+                            <span className="text-[10px] text-slate-600 dark:text-slate-300 block truncate">
+                              {item.hint}
+                            </span>
                             <span
-                              className={`text-[10px] font-mono block truncate ${
+                              className={`text-[10px] font-mono block truncate mt-0.5 ${
                                 isDone
                                   ? 'text-emerald-800 dark:text-emerald-300 font-bold'
-                                  : 'text-slate-500 dark:text-slate-400'
+                                  : 'text-slate-400 dark:text-slate-500'
                               }`}
                             >
                               {isBusy
@@ -3087,7 +3224,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                               ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 cursor-wait'
                               : isDone
                               ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 cursor-pointer'
-                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-amber-400 text-slate-800 dark:text-slate-100 cursor-pointer'
+                              : 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 border-slate-900 dark:border-amber-400 cursor-pointer'
                           }`}
                         >
                           {isBusy ? (
@@ -3100,7 +3237,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                               ? t('Wait...', 'रुकें...')
                               : isDone
                               ? t('Change', 'बदलें')
-                              : t('Choose File', 'फाइल चुनें')}
+                              : t('Upload', 'अपलोड करें')}
                           </span>
                           <input
                             type="file"

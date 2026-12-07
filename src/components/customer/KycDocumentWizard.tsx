@@ -1,16 +1,21 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   DocumentItem,
   LoanApplication,
   RegisteredClient,
 } from '../../types/loan';
 import {
+  getWebsiteConfig,
   updateApplication,
   updateRegisteredClient,
 } from '../../utils/storage';
+import { shouldShowRbi } from '../../utils/presentationFilter';
 import { verifySelfieKycApi } from '../../utils/webhookClient';
 import { formatDate, formatINR } from '../../utils/formatters';
-import { prepareDocumentPreviewDataUrl } from '../../utils/imageCompress';
+import {
+  prepareDocumentPreviewDataUrl,
+  setUploadMemoryGuard,
+} from '../../utils/imageCompress';
 import { useLanguage } from '../../utils/i18n';
 import { speakGuideText } from '../../utils/audioGuide';
 import {
@@ -42,6 +47,8 @@ interface KycDocumentWizardProps {
 interface RequiredDocBlueprint {
   key: string;
   name: string;
+  hindiTitle: string;
+  hindiHint: string;
   category: DocumentItem['category'];
   reason: string;
   complianceTip: string;
@@ -67,6 +74,8 @@ export function buildRequiredKycChecklist(
     {
       key: 'pan',
       name: 'PAN Card Copy',
+      hindiTitle: '1. पैन कार्ड की फ़ोटो',
+      hindiHint: 'पैन कार्ड के आगे की साफ़ फ़ोटो (नाम व PAN नंबर साफ़ दिखे)',
       category: 'Identity Proof',
       reason: `Mandatory NSDL KYC for ${loanType} underwriting`,
       complianceTip: 'Clear front photo or e-PAN PDF with readable 10-digit PAN & DOB.',
@@ -74,18 +83,34 @@ export function buildRequiredKycChecklist(
       askPanInput: true,
     },
     {
-      key: 'aadhaar',
-      name: 'Aadhaar Card (Front/Back)',
+      key: 'aadhaar_front',
+      name: 'Aadhaar Card (Front Side)',
+      hindiTitle: '2. आधार कार्ड (आगे की फ़ोटो)',
+      hindiHint: 'जिस तरफ आपका नाम, जन्मतिथि और फोटो छपी हो',
       category: 'Identity Proof',
-      reason: 'Mandatory UIDAI address & identity verification',
-      complianceTip: 'Upload both front & back side or password-free masked e-Aadhaar PDF.',
-      matchKeywords: ['aadhaar', 'aadhar'],
+      reason: 'Mandatory UIDAI front identity photo verification',
+      complianceTip: 'Upload clear photo of the FRONT side of your Aadhaar card (Name, DOB & Photo visible).',
+      matchKeywords: ['aadhaar card (front', 'aadhaar front', 'front side'],
+    },
+    {
+      key: 'aadhaar_back',
+      name: 'Aadhaar Card (Back Side)',
+      hindiTitle: '3. आधार कार्ड (पीछे की फ़ोटो)',
+      hindiHint: 'जिस तरफ आपका पूरा पता (Address) और QR कोड छपा हो',
+      category: 'Identity Proof',
+      reason: 'Mandatory UIDAI address & QR code back-side verification',
+      complianceTip: 'Upload clear photo of the BACK side of your Aadhaar card showing full Address & QR.',
+      matchKeywords: ['aadhaar card (back', 'aadhaar back', 'back side'],
     },
     {
       key: 'live_selfie',
       name: 'Live Selfie / Liveness Photo KYC',
+      hindiTitle: '4. लाइव सेल्फी फ़ोटो',
+      hindiHint: 'रोशनी में सामने देखकर अपनी साफ़ सेल्फी खींचें या चुनें',
       category: 'Identity Proof',
-      reason: 'RBI Digital Lending face-match verification against PAN photo',
+      reason: shouldShowRbi(getWebsiteConfig())
+        ? 'RBI Digital Lending face-match verification against PAN photo'
+        : 'Digital KYC face-match verification against PAN photo',
       complianceTip: 'Take a clear front-camera selfie in bright lighting with face centered.',
       matchKeywords: ['selfie', 'liveness', 'face photo'],
       isSelfieStep: true,
@@ -97,6 +122,8 @@ export function buildRequiredKycChecklist(
       {
         key: 'salary_slips',
         name: 'Last 3 Months Salary Slips',
+        hindiTitle: '5. सैलरी स्लिप (पिछले 3 माह)',
+        hindiHint: 'पिछले 3 महीने की सैलरी स्लिप PDF या फोटो अपलोड करें',
         category: 'Income Proof',
         reason: `Required to verify monthly net income (${formatINR(app?.financials.monthlyInHandIncome || client.monthlySalary)})`,
         complianceTip: 'Latest 3 consecutive salary slips or company PDF payslips.',
@@ -105,9 +132,11 @@ export function buildRequiredKycChecklist(
       {
         key: 'bank_stmt',
         name: '6 Months Bank Account Statement',
+        hindiTitle: '6. बैंक स्टेटमेंट (6 माह PDF या पासबुक फोटो)',
+        hindiHint: 'नेटबैंकिंग स्टेटमेंट PDF, AA OTP से Fetch या पासबुक की फोटो चुनें',
         category: 'Banking',
         reason: `Verify salary credits into ${app?.financials.salaryCreditBank || 'your primary bank'}`,
-        complianceTip: 'Download original e-Statement PDF directly from NetBanking (unprotected).',
+        complianceTip: 'Download original e-Statement PDF directly from NetBanking (unprotected) or upload clear photos.',
         matchKeywords: ['bank statement', 'account statement', 'bank_statement'],
       }
     );
@@ -116,6 +145,8 @@ export function buildRequiredKycChecklist(
       {
         key: 'gst_itr',
         name: 'GST Certificate & Last 2 Years ITR',
+        hindiTitle: '5. GST / उद्योग आधार / 2 साल ITR',
+        hindiHint: 'GST, उद्यम रजिस्ट्रेशन या ITR की फोटो / PDF अपलोड करें',
         category: 'Business Proof',
         reason: `Required for ${loanType} business vintage & turnover assessment`,
         complianceTip: 'Include GST Registration / Udyam certificate + ITR acknowledgement PDF.',
@@ -124,6 +155,8 @@ export function buildRequiredKycChecklist(
       {
         key: 'biz_bank',
         name: '12 Months Current / Savings Bank Statement',
+        hindiTitle: '6. बैंक स्टेटमेंट (6–12 माह PDF या पासबुक फोटो)',
+        hindiHint: 'करेंट या सेविंग अकाउंट का स्टेटमेंट PDF या AA Fetch चुनें',
         category: 'Banking',
         reason: 'Verify business cashflow & ABB for NBFC/Bank credit limit',
         complianceTip: 'Full 12-month NetBanking PDF showing monthly credit inflows.',
@@ -135,6 +168,8 @@ export function buildRequiredKycChecklist(
       {
         key: 'pro_itr',
         name: 'Last 2 Years ITR & Computation of Income',
+        hindiTitle: '5. पिछले 2 साल का ITR / इनकम प्रूफ',
+        hindiHint: 'ITR-3 / ITR-4 या इनकम प्रूफ की फोटो / PDF चुनें',
         category: 'Income Proof',
         reason: 'Required for Self-Employed Professional eligibility verification',
         complianceTip: 'ITR-3 / ITR-4 acknowledgement along with Balance Sheet / P&L if available.',
@@ -143,6 +178,8 @@ export function buildRequiredKycChecklist(
       {
         key: 'pro_bank',
         name: '6 Months Primary Bank Statement',
+        hindiTitle: '6. बैंक स्टेटमेंट (6 माह PDF या पासबुक फोटो)',
+        hindiHint: 'पिछले 6 महीने का बैंक स्टेटमेंट PDF या AA Fetch चुनें',
         category: 'Banking',
         reason: 'Assess monthly professional fee credits & active EMI discipline',
         complianceTip: 'NetBanking PDF statement covering the last 6 completed months.',
@@ -155,6 +192,8 @@ export function buildRequiredKycChecklist(
     blueprints.push({
       key: 'property_deed',
       name: 'Registered Property Sale Deed & Tax Receipt',
+      hindiTitle: 'प्रॉपर्टी के कागज़ात (रजिस्ट्री / टैक्स रसीद)',
+      hindiHint: 'रजिस्ट्री व ताज़ा टैक्स रसीद की साफ़ फोटो या PDF अपलोड करें',
       category: 'Property',
       reason: `Mandatory collateral verification for ${loanType}`,
       complianceTip: 'Clear scan of registered sale deed / allotment letter & latest municipal tax receipt.',
@@ -164,6 +203,8 @@ export function buildRequiredKycChecklist(
     blueprints.push({
       key: 'mf_cas',
       name: 'CAMS / KFintech Consolidated MF Statement (CAS)',
+      hindiTitle: 'म्यूचुअल फंड CAS स्टेटमेंट PDF',
+      hindiHint: 'CAMS या MFCentral से डाउनलोड की गई CAS PDF चुनें',
       category: 'Income Proof',
       reason: 'Verify pledged mutual fund portfolio units & ISIN valuation',
       complianceTip: 'Generate CAS PDF from CAMS/MFCentral showing active non-demat or demat units.',
@@ -173,6 +214,8 @@ export function buildRequiredKycChecklist(
     blueprints.push({
       key: 'vehicle_quote',
       name: 'Authorized Dealer Proforma Invoice',
+      hindiTitle: 'बाइक / टू-व्हीलर डीलर कोटेशन',
+      hindiHint: 'शोरूम से मिले कोटेशन (Proforma Invoice) की फोटो अपलोड करें',
       category: 'Business Proof',
       reason: 'Required by TVS Credit / HDFC / Bajaj to lock on-road vehicle price',
       complianceTip: 'Dealer quotation mentioning ex-showroom price, RTO & insurance breakup.',
@@ -184,6 +227,8 @@ export function buildRequiredKycChecklist(
     blueprints.push({
       key: 'form16',
       name: 'Latest Form 16 / Company ID Card',
+      hindiTitle: 'Form 16 / कंपनी ID कार्ड',
+      hindiHint: 'फॉर्म 16 या ऑफिस ID कार्ड की साफ़ फोटो अपलोड करें',
       category: 'Income Proof',
       reason: `High-ticket sanction check (${formatINR(amount)})`,
       complianceTip: 'Form 16 Part A/B PDF or official corporate employee ID scan.',
@@ -198,6 +243,13 @@ export function buildRequiredKycChecklist(
   return blueprints.map((bp) => {
     const matched = combinedDocs.find((d) => {
       const hay = `${d.name} ${d.fileName} ${d.category}`.toLowerCase();
+      if (bp.key === 'aadhaar_front') {
+        if (/aadhaar.*front|front.*aadhaar/.test(hay)) return true;
+        return (/aadhaar|aadhar|uid/.test(hay) && !/back/.test(hay));
+      }
+      if (bp.key === 'aadhaar_back') {
+        return /aadhaar.*back|back.*aadhaar/.test(hay);
+      }
       return bp.matchKeywords.some((kw) => hay.includes(kw));
     });
 
@@ -322,6 +374,105 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Lightweight in-app WebRTC camera so installed Android PWA never gets killed launching OEM camera APK
+  const [inAppCamOpen, setInAppCamOpen] = useState<boolean>(false);
+  const [inAppCamBusy, setInAppCamBusy] = useState<boolean>(false);
+  const [inAppCamError, setInAppCamError] = useState<string | null>(null);
+  const liveVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const liveStreamRef = useRef<MediaStream | null>(null);
+
+  const stopInAppCamera = () => {
+    if (liveStreamRef.current) {
+      liveStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      liveStreamRef.current = null;
+    }
+    setInAppCamOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (liveStreamRef.current) {
+        liveStreamRef.current.getTracks().forEach((tr) => tr.stop());
+        liveStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleOpenInAppCamera = async () => {
+    setInAppCamError(null);
+    setUploadErrorMsg(null);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      // Fall back cleanly to standard file picker (no capture= so Chrome Photo Picker uses minimal RAM)
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      stopInAppCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: currentStep?.isSelfieStep ? 'user' : 'environment',
+          width: { ideal: 640, max: 960 },
+          height: { ideal: 480, max: 720 },
+        },
+        audio: false,
+      });
+      liveStreamRef.current = stream;
+      setInAppCamOpen(true);
+      requestAnimationFrame(() => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          void liveVideoRef.current.play().catch(() => {});
+        }
+      });
+    } catch {
+      setInAppCamError(
+        t(
+          'In-app camera permission unavailable — please choose photo from Gallery below.',
+          'कैमरा अनुमति नहीं मिली — कृपया नीचे "Gallery / Photo" बटन से फोटो चुनें।'
+        )
+      );
+      setInAppCamOpen(false);
+    }
+  };
+
+  const handleSnapInAppCamera = async () => {
+    const video = liveVideoRef.current;
+    const canvas = liveCanvasRef.current;
+    if (!video || !canvas) return;
+    setInAppCamBusy(true);
+    try {
+      const rawW = video.videoWidth || 640;
+      const rawH = video.videoHeight || 480;
+      const scale = Math.min(1, 720 / Math.max(rawW, rawH));
+      const w = Math.max(1, Math.round(rawW * scale));
+      const h = Math.max(1, Math.round(rawH * scale));
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(video, 0, 0, w, h);
+      stopInAppCamera();
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.72)
+      );
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!blob) {
+        setUploadErrorMsg('Could not capture photo frame. Please try Gallery Photo.');
+        return;
+      }
+      const capturedFile = new File([blob], `${currentStep?.key || 'kyc'}_${Date.now()}.jpg`, {
+        type: 'image/jpeg',
+      });
+      await processAndUploadFile(capturedFile);
+    } finally {
+      setInAppCamBusy(false);
+    }
+  };
+
   const verifiedCount = steps.filter((s) => s.status === 'Verified').length;
   const submittedOrVerifiedCount = steps.filter(
     (s) => s.status === 'Verified' || s.status === 'Pending Review'
@@ -331,11 +482,13 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
   ).length;
   const completionPct = steps.length > 0 ? Math.round((submittedOrVerifiedCount / steps.length) * 100) : 0;
 
-  const processAndUploadFile = async (fileToUpload: File) => {
+  const [uploadingCardKey, setUploadingCardKey] = useState<string | null>(null);
+
+  const processUploadForStep = async (targetStep: ResolvedKycStep, fileToUpload: File) => {
     setUploadErrorMsg(null);
     setUploadSuccessMsg(null);
 
-    if (currentStep?.status === 'Verified') {
+    if (targetStep.status === 'Verified') {
       setUploadErrorMsg(
         t(
           'This document is already Verified & Locked by Admin. Re-upload is disabled unless Admin enables it.',
@@ -344,7 +497,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       );
       return;
     }
-    if (currentStep.askPanInput && panInput.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(panInput.trim())) {
+    if (targetStep.askPanInput && panInput.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(panInput.trim())) {
       setUploadErrorMsg(
         t(
           'Please enter a valid 10-character PAN (e.g. ABCDE1234F) before uploading PAN card.',
@@ -356,10 +509,12 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
 
     setSelectedFile(fileToUpload);
     setUploading(true);
+    setUploadingCardKey(targetStep.key);
+    setUploadMemoryGuard(true);
     try {
       const nowIso = new Date().toISOString();
       let selfieRefNote = '';
-      if (currentStep.isSelfieStep) {
+      if (targetStep.isSelfieStep) {
         try {
           const res = await verifySelfieKycApi({
             applicationId: activeApp?.id || client.id,
@@ -376,9 +531,9 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
 
       const previewRes = await prepareDocumentPreviewDataUrl(fileToUpload);
       const newDocPayload: DocumentItem = {
-        id: currentStep.existingDoc?.id || `doc-kyc-${Date.now()}`,
-        name: currentStep.name,
-        category: currentStep.category,
+        id: targetStep.existingDoc?.id || `doc-kyc-${targetStep.key}-${Date.now()}`,
+        name: targetStep.name,
+        category: targetStep.category,
         fileName: fileToUpload.name.slice(0, 120),
         fileSize: formatBytes(fileToUpload.size),
         uploadedAt: nowIso,
@@ -394,13 +549,15 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
 
       if (activeApp) {
         const existingDocs = [...activeApp.documents];
-        const matchIdx = currentStep.existingDoc
+        const matchIdx = targetStep.existingDoc
           ? existingDocs.findIndex(
               (d) =>
-                d.id === currentStep.existingDoc?.id ||
-                d.name.trim().toLowerCase() === currentStep.name.trim().toLowerCase()
+                d.id === targetStep.existingDoc?.id ||
+                d.name.trim().toLowerCase() === targetStep.name.trim().toLowerCase()
             )
-          : -1;
+          : existingDocs.findIndex(
+              (d) => d.name.trim().toLowerCase() === targetStep.name.trim().toLowerCase()
+            );
 
         if (matchIdx !== -1) {
           existingDocs[matchIdx] = newDocPayload;
@@ -412,7 +569,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
           {
             id: `tl-doc-${Date.now()}`,
             timestamp: nowIso,
-            title: `Borrower Uploaded ${currentStep.name}`,
+            title: `Borrower Uploaded ${targetStep.name}`,
             description: `File "${newDocPayload.fileName}" (${newDocPayload.fileSize}) attached for ${activeApp.loanRequest.loanType} review.`,
             actor: `${client.firstName} ${client.lastName}`,
             stage: activeApp.status,
@@ -422,7 +579,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         ].slice(0, 95);
 
         const updatedCustomer =
-          currentStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified'
+          targetStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified'
             ? { ...activeApp.customer, panNumber: panInput.trim().toUpperCase() }
             : activeApp.customer;
 
@@ -433,12 +590,11 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         });
       }
 
-      // Always mirror document onto RegisteredClient so pre-loan uploads appear in Admin Desk immediately
       const existingClientKyc = [...(client.kycDocuments || [])];
       const clientMatchIdx = existingClientKyc.findIndex(
         (d) =>
           d.id === newDocPayload.id ||
-          d.name.trim().toLowerCase() === currentStep.name.trim().toLowerCase()
+          d.name.trim().toLowerCase() === targetStep.name.trim().toLowerCase()
       );
       if (clientMatchIdx !== -1) {
         existingClientKyc[clientMatchIdx] = newDocPayload;
@@ -449,16 +605,16 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       const clientPatch: Partial<RegisteredClient> = {
         kycDocuments: existingClientKyc,
       };
-      if (currentStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified') {
+      if (targetStep.askPanInput && panInput.trim().length === 10 && client.kycStatus !== 'Verified') {
         clientPatch.panNumber = panInput.trim().toUpperCase();
       }
-      if (currentStep.isSelfieStep && previewRes.fileDataUrl && client.selfieStatus !== 'Verified') {
+      if (targetStep.isSelfieStep && previewRes.fileDataUrl && client.selfieStatus !== 'Verified') {
         clientPatch.kycSelfieDataUrl = previewRes.fileDataUrl;
         clientPatch.kycSelfieCapturedAt = nowIso;
         clientPatch.selfieStatus = 'Pending Review';
       }
       if (
-        ['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) &&
+        ['bank_stmt', 'biz_bank', 'pro_bank'].includes(targetStep.key) &&
         client.bankStatementStatus !== 'Verified'
       ) {
         clientPatch.bankStatementFileName = newDocPayload.fileName;
@@ -479,17 +635,17 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       setUploadSuccessMsg(
         previewRes.skippedReason
           ? t(
-              `"${currentStep.name}" uploaded ✓ (${previewRes.skippedReason})`,
-              `"${currentStep.name}" अपलोड हो गया ✓ (${previewRes.skippedReason})`
+              `"${targetStep.name}" uploaded ✓ (${previewRes.skippedReason})`,
+              `"${targetStep.name}" अपलोड हो गया ✓ (${previewRes.skippedReason})`
             )
           : activeApp
           ? t(
-              `"${currentStep.name}" uploaded & synced to ${activeApp.id} and Admin Desk!`,
-              `"${currentStep.name}" सफलतापूर्वक अपलोड हो गया और Admin डेस्क पर भेज दिया गया है!`
+              `"${targetStep.name}" uploaded & synced to ${activeApp.id} and Admin Desk!`,
+              `"${targetStep.name}" सफलतापूर्वक अपलोड हो गया और Admin डेस्क पर भेज दिया गया है!`
             )
           : t(
-              `"${currentStep.name}" saved & synced to Admin Desk! It will auto-attach when you apply for a loan.`,
-              `"${currentStep.name}" सेव हो गया! लोन अप्लाई करने पर यह अपने-आप फाइल में जुड़ जाएगा।`
+              `"${targetStep.name}" saved & synced to Admin Desk! It will auto-attach when you apply for a loan.`,
+              `"${targetStep.name}" सेव हो गया! लोन अप्लाई करने पर यह अपने-आप फाइल में जुड़ जाएगा।`
             )
       );
       setSelectedFile(null);
@@ -497,16 +653,16 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       if (galleryInputRef.current) galleryInputRef.current.value = '';
       if (cameraInputRef.current) cameraInputRef.current.value = '';
 
-      // Advance smoothly to next pending document if one exists
+      const targetIdx = steps.findIndex((s) => s.key === targetStep.key);
       const nextPending = steps.findIndex(
         (s, idx) =>
-          idx !== safeIdx &&
+          idx !== targetIdx &&
           (s.status === 'Not Uploaded' || s.status === 'Re-upload Requested')
       );
       if (nextPending !== -1) {
         window.setTimeout(() => {
           setStepIdx(nextPending);
-        }, 700);
+        }, 650);
       }
     } catch (err) {
       setUploadErrorMsg(
@@ -516,7 +672,14 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
       );
     } finally {
       setUploading(false);
+      setUploadingCardKey(null);
+      setUploadMemoryGuard(false);
     }
+  };
+
+  const processAndUploadFile = async (fileToUpload: File) => {
+    if (!currentStep) return;
+    await processUploadForStep(currentStep, fileToUpload);
   };
 
   const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -584,7 +747,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
           fileSize: 'AA Verified JSON',
           uploadedAt: nowIso,
           status: 'Pending Review',
-          reviewNote: `Fetched via RBI Account Aggregator OTP Consent (${aaBankName} **${cleanLast4})`,
+          reviewNote: `Fetched via ${shouldShowRbi(getWebsiteConfig()) ? 'RBI Account Aggregator' : 'Account Aggregator'} OTP Consent (${aaBankName} **${cleanLast4})`,
         };
         const existingDocs = [...activeApp.documents];
         const matchIdx = currentStep.existingDoc
@@ -762,74 +925,190 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         </div>
       )}
 
-      {/* Horizontal Step Tabs (Scrollable on Mobile) */}
-      <div className="px-5 pt-5 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
-        {steps.map((step, idx) => {
-          const isActive = idx === safeIdx;
-          const isVerified = step.status === 'Verified';
-          const isPendingReview = step.status === 'Pending Review';
-          const isReupload = step.status === 'Re-upload Requested';
+      {/* ZERO-CONFUSION ALL-DOCUMENTS VISUAL CHECKLIST GRID (Every slot clearly labeled in Hindi + English) */}
+      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5 bg-slate-50/70 dark:bg-slate-950/40">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong className="text-xs sm:text-sm font-black text-slate-900 dark:text-white block">
+              {t(
+                'Direct 1-Tap Upload Cards — Choose Any Document Below',
+                'आसान 1-टैप डॉक्यूमेंट कार्ड — जिस डॉक्यूमेंट को अपलोड करना है, उसी पर टैप करें'
+              )}
+            </strong>
+            <span className="text-[11px] text-slate-600 dark:text-slate-300">
+              {t(
+                'Aadhaar Front & Back have separate boxes so you never miss either side.',
+                'आधार के आगे और पीछे की फ़ोटो के अलग-अलग बॉक्स हैं ताकि कोई भी साइड छूटे नहीं।'
+              )}
+            </span>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 text-[11px] font-black">
+            {submittedOrVerifiedCount}/{steps.length} {t('Uploaded', 'अपलोड हुए')}
+          </span>
+        </div>
 
-          return (
-            <button
-              key={step.key}
-              type="button"
-              onClick={() => {
-                setStepIdx(idx);
-                setSelectedFile(null);
-                setUploadErrorMsg(null);
-                setUploadSuccessMsg(null);
-              }}
-              className={`min-h-[44px] px-3.5 py-2 rounded-2xl border text-left flex items-center gap-2 shrink-0 transition-colors ${
-                isActive
-                  ? 'bg-gradient-to-r from-[#FFF8E1] to-[#FDE68A] dark:bg-amber-400 text-slate-950 border-amber-400 dark:border-amber-300 shadow-2xs'
-                  : isReupload
-                  ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200 border-rose-200 dark:border-rose-800 hover:border-rose-400'
-                  : isVerified
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
-                  : isPendingReview
-                  ? 'bg-amber-50/70 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-800/60'
-                  : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-              }`}
-            >
-              <span
-                className={`w-6 h-6 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {steps.map((step, idx) => {
+            const isActive = idx === safeIdx;
+            const isVerified = step.status === 'Verified';
+            const isPendingReview = step.status === 'Pending Review';
+            const isReupload = step.status === 'Re-upload Requested';
+            const isCardBusy = uploading && uploadingCardKey === step.key;
+            const previewUrl = step.existingDoc?.fileDataUrl;
+            const isImgPreview =
+              Boolean(previewUrl) &&
+              (step.existingDoc?.mimeType?.startsWith('image/') ||
+                previewUrl?.startsWith('data:image/'));
+
+            return (
+              <div
+                key={step.key}
+                onClick={() => {
+                  setStepIdx(idx);
+                  setSelectedFile(null);
+                  setUploadErrorMsg(null);
+                  setUploadSuccessMsg(null);
+                }}
+                className={`p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                   isActive
-                    ? 'bg-amber-500 dark:bg-slate-950 text-slate-950 dark:text-amber-400'
+                    ? 'bg-gradient-to-br from-[#FFFDF7] to-[#FEF3C7] dark:from-slate-900 dark:to-amber-950/30 border-amber-400 ring-2 ring-amber-300/60 dark:ring-amber-500/30'
                     : isVerified
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
                     : isReupload
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800'
                     : isPendingReview
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    ? 'bg-white dark:bg-slate-900 border-amber-300 dark:border-slate-700'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-amber-400'
                 }`}
               >
-                {isVerified ? '✓' : idx + 1}
-              </span>
-              <div className="min-w-0">
-                <span className="text-xs font-bold block whitespace-nowrap">
-                  {step.name.split('(')[0].trim()}
-                </span>
-                <span
-                  className={`text-[10px] font-semibold block whitespace-nowrap ${
-                    isActive
-                      ? 'text-amber-950 dark:text-slate-800'
-                      : isReupload
-                      ? 'text-rose-700 dark:text-rose-400'
-                      : isVerified
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : isPendingReview
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {step.status === 'Not Uploaded' ? 'Pending Upload' : step.status}
-                </span>
+                <div className="flex items-start gap-2.5">
+                  {isImgPreview && previewUrl ? (
+                    <img
+                      src={previewUrl}
+                      alt={step.name}
+                      className="w-11 h-11 rounded-xl object-cover border border-emerald-400 shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${
+                        isVerified
+                          ? 'bg-emerald-600 text-white'
+                          : isReupload
+                          ? 'bg-rose-600 text-white'
+                          : isPendingReview
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {isVerified ? '✓' : idx + 1}
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <strong className="text-xs font-black text-slate-950 dark:text-white truncate">
+                        {lang === 'hi' ? step.hindiTitle : step.name}
+                      </strong>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${
+                          isVerified
+                            ? 'bg-emerald-600 text-white'
+                            : isReupload
+                            ? 'bg-rose-600 text-white'
+                            : isPendingReview
+                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {isVerified
+                          ? 'Verified ✓'
+                          : isReupload
+                          ? t('Re-upload', 'दोबारा अपलोड')
+                          : isPendingReview
+                          ? t('Uploaded ✓', 'अपलोड हो गया ✓')
+                          : t('Pending', 'बाकी है')}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold text-amber-900 dark:text-amber-300 block truncate">
+                      {lang === 'hi' ? step.name : step.hindiTitle}
+                    </span>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-snug mt-0.5">
+                      {step.hindiHint}
+                    </p>
+                  </div>
+                </div>
+
+                {!isVerified ? (
+                  <div
+                    className="flex items-center gap-1.5"
+                    onClick={(ev) => ev.stopPropagation()}
+                  >
+                    <label
+                      className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        isCardBusy
+                          ? 'bg-amber-200 text-slate-900 cursor-wait'
+                          : isPendingReview
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          : 'bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-300 dark:text-slate-950'
+                      }`}
+                    >
+                      {isCardBusy ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <UploadCloud className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isCardBusy
+                          ? t('Uploading...', 'अपलोड...')
+                          : isPendingReview
+                          ? t('Change File', 'फ़ोटो बदलें')
+                          : t('Upload Photo / PDF', 'फ़ोटो / PDF चुनें')}
+                      </span>
+                      <input
+                        type="file"
+                        disabled={uploading}
+                        accept={
+                          step.isSelfieStep
+                            ? 'image/*'
+                            : 'image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp'
+                        }
+                        onChange={(ev) => {
+                          const picked = ev.target.files?.[0];
+                          ev.target.value = '';
+                          if (!picked) return;
+                          setStepIdx(idx);
+                          void processUploadForStep(step, picked);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStepIdx(idx);
+                        setSelectedFile(null);
+                        setUploadErrorMsg(null);
+                        setUploadSuccessMsg(null);
+                      }}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      {step.isSelfieStep
+                        ? t('Camera', 'कैमरा')
+                        : ['bank_stmt', 'biz_bank', 'pro_bank'].includes(step.key)
+                        ? t('AA OTP', 'AA बैंक')
+                        : t('Options', 'विकल्प')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    <span>{t('Locked & Verified by Admin', 'एडमिन द्वारा सत्यापित व लॉक')}</span>
+                  </div>
+                )}
               </div>
-            </button>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       {/* Active Step Wizard Workspace */}
@@ -860,14 +1139,11 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                 </span>
               </div>
               <h4 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                {currentStep.name}
+                {currentStep.name} · <span className="text-amber-700 dark:text-amber-400">{currentStep.hindiTitle}</span>
               </h4>
               <p className="text-slate-600 dark:text-slate-300">{currentStep.reason}</p>
               <p className="text-[11px] font-bold text-amber-900 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/40 px-2.5 py-1.5 rounded-lg border border-amber-200/80 dark:border-amber-800/50 inline-block">
-                💡 {t(
-                  `Hindi Madad: Yahan apni "${currentStep.name.split('(')[0].trim()}" ki saaf photo Gallery se chunein — file select karte hi turant upload ho jayegi.`,
-                  `आसान मदद: यहाँ अपनी "${currentStep.name.split('(')[0].trim()}" की साफ़ फोटो गैलरी से चुनें — चुनते ही अपने-आप अपलोड हो जाएगी।`
-                )}
+                💡 {currentStep.hindiHint}
               </p>
             </div>
 
@@ -1029,7 +1305,9 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                         <Landmark className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                         <div>
                           <strong className="text-sm font-extrabold text-slate-900 dark:text-white block">
-                            RBI Account Aggregator (AA) Instant Fetch
+                            {shouldShowRbi(getWebsiteConfig())
+                              ? 'RBI Account Aggregator (AA) Instant Fetch'
+                              : 'Account Aggregator (AA) Instant Fetch'}
                           </strong>
                           <span className="text-[11px] text-slate-600 dark:text-slate-300">
                             Verify once via bank-linked OTP — no manual PDF upload required.
@@ -1168,26 +1446,76 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                         />
                       </label>
 
-                      <label className={`relative overflow-hidden min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-amber-500 text-slate-900 dark:text-white font-bold flex items-center justify-center gap-1.5 shrink-0 ${uploading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => void handleOpenInAppCamera()}
+                        className={`min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-amber-500 text-slate-900 dark:text-white font-bold flex items-center justify-center gap-1.5 shrink-0 ${uploading ? 'opacity-60 pointer-events-none' : ''}`}
+                      >
                         <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        <span>{t('Camera', 'कैमरा')}</span>
-                        <input
-                          ref={cameraInputRef}
-                          type="file"
-                          disabled={uploading}
-                          accept="image/*"
-                          capture={currentStep.isSelfieStep ? 'user' : 'environment'}
-                          onChange={handleSelectFile}
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                        />
-                      </label>
+                        <span>{inAppCamOpen ? t('Camera Active', 'कैमरा चालू') : t('In-App Camera', 'लाइव कैमरा')}</span>
+                      </button>
+
+                      {/* Hidden fallback input WITHOUT capture= so installed PWA uses lightweight OS picker instead of launching OEM camera */}
+                      <input
+                        ref={cameraInputRef}
+                        type="file"
+                        disabled={uploading}
+                        accept="image/*"
+                        onChange={handleSelectFile}
+                        className="hidden"
+                      />
                     </div>
                   </div>
 
+                  {/* Lightweight In-App Camera Stream inside PWA (avoids Android OEM Camera Low-Memory crash) */}
+                  <canvas ref={liveCanvasRef} className="hidden" />
+                  {inAppCamOpen && (
+                    <div className="p-3 rounded-2xl bg-slate-950 text-white border border-amber-400/50 space-y-2.5">
+                      <div className="relative rounded-xl overflow-hidden bg-slate-900 max-h-[260px] flex items-center justify-center">
+                        <video
+                          ref={liveVideoRef}
+                          playsInline
+                          muted
+                          autoPlay
+                          className={`w-full max-h-[260px] object-cover ${currentStep.isSelfieStep ? '-scale-x-100' : ''}`}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={stopInAppCamera}
+                          className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs"
+                        >
+                          {t('Cancel', 'बंद करें')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={inAppCamBusy || uploading}
+                          onClick={() => void handleSnapInAppCamera()}
+                          className="min-h-[42px] px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5"
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span>
+                            {inAppCamBusy
+                              ? t('Saving Photo...', 'सेव हो रहा है...')
+                              : t('Capture & Upload ✓', 'फोटो खींचें व अपलोड करें ✓')}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {inAppCamError && (
+                    <div className="p-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300 text-amber-900 dark:text-amber-200 text-[11px] font-semibold">
+                      {inAppCamError}
+                    </div>
+                  )}
+
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {t(
-                      'Low phone memory tip: Prefer choosing a saved Gallery photo or Screenshot instead of taking a heavy high-MP photo directly.',
-                      'टिप: अगर मोबाइल में "Low memory" दिखे, तो पहले से खींची Photo (Gallery) या Screenshot अपलोड करें।'
+                      'App Upload Guard Active: Uses lightweight in-app camera or Gallery picker so Android never loses memory during upload.',
+                      'मेमोरी सुरक्षा चालू: अब फोटो सीधे ऐप कैमरे या गैलरी से हल्के साइज़ में अपलोड होगी।'
                     )}
                   </p>
 

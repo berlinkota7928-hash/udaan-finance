@@ -149,6 +149,26 @@
       },
       "required": ["id", "ownerUid", "firstName", "phone", "email"]
     },
+    "ClientKycDocumentDoc": {
+      "title": "ClientKycDocumentDoc",
+      "description": "Individual borrower profile KYC document stored in subcollection under registered_clients for instant pre-loan and Admin upload sync",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Identity Proof", "Income Proof", "Banking", "Business Proof", "Property"] },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileSize": { "type": "string", "maxLength": 40 },
+        "uploadedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Verified", "Pending Review", "Re-upload Requested", "Not Uploaded"] },
+        "fileDataUrl": { "type": "string", "maxLength": 450000 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "reviewNote": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "clientId", "ownerUid", "name", "category", "fileName", "uploadedAt", "status"]
+    },
     "ClientNotificationDoc": {
       "title": "ClientNotificationDoc",
       "description": "Official loan alert & email dispatch synced to client inbox",
@@ -307,6 +327,10 @@
     "/registered_clients/{clientId}": {
       "schema": { "$ref": "#/entities/RegisteredClientDoc" },
       "description": "Registered borrower CRM records"
+    },
+    "/registered_clients/{clientId}/kyc_documents/{docId}": {
+      "schema": { "$ref": "#/entities/ClientKycDocumentDoc" },
+      "description": "Per-document KYC files (Aadhaar Front, Aadhaar Back, PAN, Bank Statement) stored under registered client profile"
     },
     "/client_notifications/{notifId}": {
       "schema": { "$ref": "#/entities/ClientNotificationDoc" },

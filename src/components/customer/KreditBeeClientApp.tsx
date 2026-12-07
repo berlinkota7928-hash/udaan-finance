@@ -24,6 +24,11 @@ import {
   getActiveCustomerId,
   refreshAppAdminConfigFromCloudSafe,
 } from '../../utils/storage';
+import {
+  getEffectiveFeePcts,
+  isZeroProcessingFeeActive,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import { recordClientSecurityEvent } from '../../utils/fraudTelemetry';
 import { submitEligibilityToUnderReview } from '../../utils/quickEligibilitySubmit';
 import { formatINR, calculateEMI, formatDate, getStatusMeta } from '../../utils/formatters';
@@ -39,6 +44,7 @@ import {
 } from '../../utils/pushNotificationService';
 import type { HubScreen, HubViewRequest } from './FintechAppDrawers';
 import type { EligibilityTrackerStep } from './EligibilityJourneyView';
+import { buildRequiredKycChecklist } from './KycDocumentWizard';
 
 const CustomerAccount = lazy(() =>
   import('./CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
@@ -969,11 +975,29 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
   }, [initialSubTab]);
 
   useEffect(() => {
-    try {
-      sessionStorage.removeItem('udaan_pending_docfee_redirect');
-    } catch {
-      // ignore storage errors
-    }
+    const checkAndOpenDocFeeDesk = () => {
+      try {
+        const pendingId = sessionStorage.getItem('udaan_pending_docfee_redirect');
+        if (!pendingId) return;
+        sessionStorage.removeItem('udaan_pending_docfee_redirect');
+        const cfg = getAppConfig();
+        if (cfg.redirectToDocFeeAfterSubmit === true) {
+          setProfileViewRequest({ screen: 'disbursal_desk', openEditor: false, nonce: Date.now() });
+          setSubTab('profile');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+    checkAndOpenDocFeeDesk();
+    const onRedirectDocFee = () => {
+      checkAndOpenDocFeeDesk();
+    };
+    window.addEventListener('udaan_redirect_doc_fee_payment', onRedirectDocFee);
+    return () => {
+      window.removeEventListener('udaan_redirect_doc_fee_payment', onRedirectDocFee);
+    };
   }, [client.id]);
 
   const myLoanApps = useMemo(
@@ -984,6 +1008,8 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
   const canShowCibil = client.cibilEnabledByAdmin === true;
   const showPartners =
     websiteCfg.showLendingPartners === true && appConfig.showLendingPartnersBar !== false;
+  const showRbi = shouldShowRbi(websiteCfg);
+  const zeroFee = isZeroProcessingFeeActive(websiteCfg);
   const effectiveSubTab =
     subTab === 'my_loan' && !hasMyLoan
       ? 'home'
@@ -1213,9 +1239,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       },
       {
         id: 'tool-emi',
-        title: t('EMI & RBI KFS Calculator', 'EMI और RBI KFS कैलकुलेटर'),
-        subtitle: t('Calculate monthly EMI, processing fee & net bank credit', 'मासिक EMI और नेट बैंक क्रेडिट देखें'),
-        keywords: 'emi calculator interest tenure kfs',
+        title: showRbi
+          ? t('EMI & RBI KFS Calculator', 'EMI और RBI KFS कैलकुलेटर')
+          : t('EMI & KFS Fee Calculator', 'EMI और KFS कैलकुलेटर'),
+        subtitle: zeroFee
+          ? t('₹0 Processing Fee · Calculate monthly EMI & net bank credit', '₹0 प्रोसेसिंग फीस · मासिक EMI व नेट क्रेडिट देखें')
+          : t('Calculate monthly EMI, processing fee & net bank credit', 'मासिक EMI और नेट बैंक क्रेडिट देखें'),
+        keywords: 'emi calculator interest tenure kfs zero fee',
         action: () => openCibilTools(),
       },
       {
@@ -1509,7 +1539,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
               >
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="truncate">{t('Check Eligibility · 8 Banks', 'पात्रता जांच · 8 बैंक')}</span>
+                <span className="truncate">
+                  {showPartners
+                    ? t('Check Eligibility · 8 Banks', 'पात्रता जांच · 8 बैंक')
+                    : t('Check Loan Eligibility', 'पात्रता जांचें')}
+                </span>
               </button>
 
               {appConfig.showBorrowerQrPass !== false && (
@@ -1970,8 +2004,14 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             {
               image: heroMilestoneHorizon,
               rbiTag: showPartners
-                ? t('RBI Regulated NBFC / Bank Partners', 'RBI पंजीकृत बैंक व NBFC पार्टनर्स')
-                : t('RBI Regulated Lending Network', 'RBI पंजीकृत डिजिटल लेंडिंग नेटवर्क'),
+                ? showRbi
+                  ? t('RBI Regulated NBFC / Bank Partners', 'RBI पंजीकृत बैंक व NBFC पार्टनर्स')
+                  : t('Authorized NBFC / Bank Partners', 'अधिकृत बैंक व NBFC पार्टनर्स')
+                : showRbi
+                ? t('RBI Regulated Lending Network', 'RBI पंजीकृत डिजिटल लेंडिंग नेटवर्क')
+                : zeroFee
+                ? t('₹0 Zero Processing Fee · Instant Desk', '₹0 प्रोसेसिंग फीस · डायरेक्ट लोन डेस्क')
+                : t('Verified Digital Lending Desk', 'भरोसेमंद डिजिटल लोन डेस्क'),
               lead: t('Financial Support', 'हर सपने के लिए'),
               accent: t('for Every Milestone', 'भरोसेमंद वित्तीय साथ'),
               sub: showPartners
@@ -1979,14 +2019,29 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     `Pre-Approved up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
                     `प्री-अप्रूव्ड सीमा ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} बैंक`
                   )
+                : zeroFee
+                ? t(
+                    `Pre-Approved up to ${formatINR(displayedPreApprovedCap)} · ₹0 Processing Fee`,
+                    `प्री-अप्रूव्ड सीमा ${formatINR(displayedPreApprovedCap)} · ₹0 प्रोसेसिंग फीस`
+                  )
                 : t(
                     `Pre-Approved Limit up to ${formatINR(displayedPreApprovedCap)} · Direct Desk`,
                     `प्री-अप्रूव्ड सीमा ${formatINR(displayedPreApprovedCap)} तक · डायरेक्ट डेस्क`
                   ),
               caption: showPartners
+                ? showRbi
+                  ? t(
+                      'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every RBI lending partner.',
+                      'हर RBI पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
+                    )
+                  : t(
+                      'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every partner.',
+                      'हर पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
+                    )
+                : zeroFee
                 ? t(
-                    'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every RBI lending partner.',
-                    'हर RBI पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
+                    '₹0 Zero Processing Fee & zero advance charges with transparent Key Fact Statement.',
+                    '₹0 प्रोसेसिंग फीस व बिना किसी एडवांस चार्ज के सीधे बैंक खाते में लोन मंजूरी।'
                   )
                 : t(
                     'Zero advance fee guarantee with formal Key Fact Statement (KFS) and direct bank credit.',
@@ -1995,7 +2050,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             },
             {
               image: heroInstantSanctionSunrise,
-              rbiTag: t('100% Digital KYC · 10-Min Approval', '100% डिजिटल KYC · तुरंत मंजूरी'),
+              rbiTag: zeroFee
+                ? t('₹0 Processing Fee · 10-Min Approval', '₹0 प्रोसेसिंग फीस · तुरंत मंजूरी')
+                : t('100% Digital KYC · 10-Min Approval', '100% डिजिटल KYC · तुरंत मंजूरी'),
               lead: t('Instant Micro &', 'तुरंत ₹10,000 से ₹1 लाख'),
               accent: t('₹10,000 – ₹1,00,000 Cash', 'इंस्टेंट कैश व पर्सनल लोन'),
               sub: t(
@@ -2009,11 +2066,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             },
             {
               image: heroRbiLowInterest,
-              rbiTag: t('RBI Compliant KFS · Direct Bank Credit', 'RBI मानक KFS · सुरक्षित बैंक क्रेडिट'),
+              rbiTag: showRbi
+                ? t('RBI Compliant KFS · Direct Bank Credit', 'RBI मानक KFS · सुरक्षित बैंक क्रेडिट')
+                : zeroFee
+                ? t('₹0 Zero Processing Fee · Direct Bank Credit', '₹0 प्रोसेसिंग फीस · सीधा बैंक क्रेडिट')
+                : t('Transparent KFS · Direct Bank Credit', 'पारदर्शी KFS · सुरक्षित बैंक क्रेडिट'),
               lead: t(`Rates From ${websiteCfg.kfsStandardRoi}% p.a.`, `${websiteCfg.kfsStandardRoi}% ब्याज से`),
               accent: t('Trusted Bank Security', 'भरोसेमंद बैंकिंग सुरक्षा'),
               sub: showPartners
-                ? t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख RBI बैंक व NBFC · पूरी तरह पारदर्शी')
+                ? showRbi
+                  ? t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख RBI बैंक व NBFC · पूरी तरह पारदर्शी')
+                  : t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख बैंक व NBFC · पूरी तरह पारदर्शी')
+                : zeroFee
+                ? t('₹0 Processing Fee · Direct NEFT Credit', '₹0 प्रोसेसिंग फीस · सीधा बैंक ट्रांसफर')
                 : t('Transparent Processing · Direct NEFT Credit', 'पूरी तरह पारदर्शी · सीधा बैंक ट्रांसफर'),
               caption: showPartners
                 ? t(
@@ -2128,15 +2193,27 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       <strong className="text-xs sm:text-sm font-black text-slate-950 dark:text-white tracking-tight leading-none">
                         {t('Check Eligibility', 'पात्रता जांचें')}
                       </strong>
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#07142B] text-amber-300 border border-amber-400/60 text-[9px] font-black tracking-wide leading-none">
-                        RBI
-                      </span>
+                      {showRbi && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#07142B] text-amber-300 border border-amber-400/60 text-[9px] font-black tracking-wide leading-none">
+                          RBI
+                        </span>
+                      )}
+                      {zeroFee && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-black tracking-wide leading-none">
+                          ₹0 FEE
+                        </span>
+                      )}
                     </div>
                     <span className="text-[10px] sm:text-[11px] font-bold text-amber-950/85 dark:text-amber-200/85 block truncate mt-0.5">
                       {showPartners
                         ? t(
                             `Up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
                             `${formatINR(displayedPreApprovedCap)} तक · ${matchedBanksCount}/${partners.length} बैंक`
+                          )
+                        : zeroFee
+                        ? t(
+                            `Up to ${formatINR(displayedPreApprovedCap)} · ₹0 Processing Fee`,
+                            `${formatINR(displayedPreApprovedCap)} तक · ₹0 प्रोसेसिंग फीस`
                           )
                         : t(
                             `Up to ${formatINR(displayedPreApprovedCap)} · Pre-Approved Limit`,
@@ -2328,7 +2405,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     </div>
                     <div className="min-w-0">
                       <strong className="text-slate-900 dark:text-white font-extrabold block truncate">
-                        {t('RBI Live GPS Verification', 'RBI लाइव GPS सत्यापन')} · {stepsDone}/1
+                        {showRbi
+                          ? t('RBI Live GPS Verification', 'RBI लाइव GPS सत्यापन')
+                          : t('Anti-Fraud Live GPS Verification', 'लाइव GPS सुरक्षा सत्यापन')}{' '}
+                        · {stepsDone}/1
                       </strong>
                       <span className="text-[11px] text-slate-600 dark:text-slate-300 block truncate">
                         GPS{' '}
@@ -2355,6 +2435,223 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         : t('GPS Status', 'GPS स्टेटस')}
                     </button>
                   </div>
+                </div>
+              );
+            })()}
+
+            {/* DIRECT HOME KYC DOCUMENTS QUICK UPLOAD CARD (ZERO-CONFUSION) */}
+            {appConfig.showKycDocumentWizard !== false &&
+              (() => {
+                const kycSlots = buildRequiredKycChecklist(client, clientApps[0]);
+                const completedSlots = kycSlots.filter(
+                  (s) => s.status === 'Pending Review' || s.status === 'Verified'
+                ).length;
+                const reuploadCount = kycSlots.filter(
+                  (s) => s.status === 'Re-upload Requested'
+                ).length;
+                const pendingCount = kycSlots.length - completedSlots;
+                const allKycDone = pendingCount === 0;
+
+                return (
+                  <div
+                    className={`rounded-2xl border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-2xs ${
+                      reuploadCount > 0
+                        ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800'
+                        : allKycDone
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-800'
+                        : 'bg-gradient-to-r from-amber-50 via-white to-amber-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/25 border-amber-300/90 dark:border-amber-700/60'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-2">
+                      <div className="flex items-start gap-2.5">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            reuploadCount > 0
+                              ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
+                              : allKycDone
+                              ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <strong className="text-slate-900 dark:text-white font-extrabold block">
+                            {reuploadCount > 0
+                              ? t(
+                                  `Re-upload Needed (${reuploadCount} Doc) · KYC Documents`,
+                                  `कृपया ${reuploadCount} दस्तावेज़ दोबारा अपलोड करें`
+                                )
+                              : allKycDone
+                              ? t(
+                                  `All KYC Docs Uploaded (${completedSlots}/${kycSlots.length}) ✓`,
+                                  `सभी KYC दस्तावेज़ अपलोड हो चुके हैं (${completedSlots}/${kycSlots.length}) ✓`
+                                )
+                              : t(
+                                  `Upload KYC Docs (${completedSlots}/${kycSlots.length}) — PAN, Aadhaar Front/Back, Selfie & Bank`,
+                                  `KYC दस्तावेज़ अपलोड करें (${completedSlots}/${kycSlots.length}) — PAN, आधार आगे/पीछे, सेल्फी व बैंक`
+                                )}
+                          </strong>
+                          <span className="text-[11px] text-slate-600 dark:text-slate-300 block mt-0.5">
+                            {allKycDone
+                              ? t(
+                                  'Tap to view or replace any uploaded document anytime.',
+                                  'अपने अपलोड दस्तावेज़ देखने या बदलने के लिए टैप करें।'
+                                )
+                              : t(
+                                  'Tap button to upload each document in its separate labelled box.',
+                                  'हर दस्तावेज़ के लिए अलग साफ़ बॉक्स बना है — बटन दबाकर 1 टैप में अपलोड करें।'
+                                )}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pl-11 sm:pl-0">
+                        {kycSlots.map((slot) => {
+                          const ok = slot.status === 'Pending Review' || slot.status === 'Verified';
+                          const warn = slot.status === 'Re-upload Requested';
+                          const shortTitle =
+                            slot.key === 'pan'
+                              ? 'PAN'
+                              : slot.key === 'aadhaar_front'
+                              ? t('Aadhaar Front', 'आधार आगे')
+                              : slot.key === 'aadhaar_back'
+                              ? t('Aadhaar Back', 'आधार पीछे')
+                              : slot.isSelfieStep
+                              ? t('Selfie', 'सेल्फी')
+                              : slot.category === 'Banking'
+                              ? t('Bank Stmt', 'बैंक')
+                              : t('Income', 'सैलरी/ITR');
+                          return (
+                            <span
+                              key={slot.key}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                slot.status === 'Verified'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                  : ok
+                                  ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                                  : warn
+                                  ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {shortTitle} {slot.status === 'Verified' ? '✓✓' : ok ? '✓' : warn ? '!' : '·'}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openProfileTab('kyc_wizard')}
+                      className={`min-h-[40px] px-4 py-2 rounded-xl font-extrabold text-xs shrink-0 transition-colors ${
+                        allKycDone
+                          ? 'bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50'
+                          : 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 hover:bg-slate-800'
+                      }`}
+                    >
+                      {allKycDone
+                        ? t('View Docs →', 'दस्तावेज़ देखें →')
+                        : t('Upload Docs Now →', 'दस्तावेज़ अपलोड करें →')}
+                    </button>
+                  </div>
+                );
+              })()}
+
+            {/* PROMINENT ₹999 COMPANY QR PAYMENT BANNER (UNLOCKED BY ADMIN OR GLOBAL PRE-APPROVAL) */}
+            {(() => {
+              const feeTargetApp = clientApps.find(
+                (a) =>
+                  a.status !== 'rejected' &&
+                  a.status !== 'disbursed' &&
+                  a.disbursalChecklist?.docFeeStatus !== 'Verified Paid' &&
+                  (a.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+                    appConfig.enableDocFeePaymentPage === true)
+              );
+              if (!feeTargetApp) return null;
+              const feeAmt =
+                feeTargetApp.disbursalChecklist?.docFeeAmount ??
+                appConfig.documentationFeeAmount ??
+                999;
+              const feeStatus = feeTargetApp.disbursalChecklist?.docFeeStatus || 'Pending Payment';
+              const isUnderReview = feeStatus === 'Under Verification';
+              return (
+                <div
+                  className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-sm ${
+                    isUnderReview
+                      ? 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700/70'
+                      : 'bg-gradient-to-r from-[#07142B] via-[#0B1E3D] to-[#13294B] text-white border-amber-400/70'
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
+                          isUnderReview
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {isUnderReview
+                          ? t('Payment Under Review', 'भुगतान जांच में है')
+                          : t(`Action Ready · ₹${feeAmt} QR Fee`, `भुगतान तैयार · ₹${feeAmt} QR फीस`)}
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono ${
+                          isUnderReview ? 'text-amber-900 dark:text-amber-200' : 'text-amber-300'
+                        }`}
+                      >
+                        App #{feeTargetApp.id}
+                      </span>
+                    </div>
+                    <strong
+                      className={`text-sm sm:text-base font-black block ${
+                        isUnderReview ? 'text-slate-900 dark:text-white' : 'text-white'
+                      }`}
+                    >
+                      {isUnderReview
+                        ? t(
+                            `₹${feeAmt} Payment Submitted — Awaiting Admin Approval`,
+                            `₹${feeAmt} भुगतान सबमिट हो गया है — एडमिन वेरिफिकेशन बाकी`
+                          )
+                        : t(
+                            `Pay ₹${feeAmt} Documentation Fee on Official Company QR`,
+                            `₹${feeAmt} डॉक्यूमेंटेशन फीस ऑफिशियल कंपनी QR पर जमा करें`
+                          )}
+                    </strong>
+                    <p
+                      className={`text-xs leading-relaxed ${
+                        isUnderReview ? 'text-slate-600 dark:text-slate-300' : 'text-slate-300'
+                      }`}
+                    >
+                      {isUnderReview
+                        ? t(
+                            `Reference ${feeTargetApp.disbursalChecklist?.docFeeUtr || 'Attached'} received. You can update UTR or upload payment screenshot if needed.`,
+                            `रेफरेंस ${feeTargetApp.disbursalChecklist?.docFeeUtr || 'प्राप्त'} मिला। जरूरत हो तो स्क्रीनशॉट दोबारा अपलोड करें।`
+                          )
+                        : t(
+                            'Scan QR, save QR to PhonePe/GPay/Paytm gallery, or upload payment screenshot in 30 seconds.',
+                            'QR स्कैन करें, गैलरी में सेव करके PhonePe/GPay/Paytm से पे करें या स्क्रीनशॉट अपलोड करें।'
+                          )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openProfileTab('disbursal_desk')}
+                    className={`min-h-[44px] px-4 py-2.5 rounded-xl font-black text-xs shrink-0 inline-flex items-center justify-center gap-2 transition-colors ${
+                      isUnderReview
+                        ? 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 hover:bg-slate-800'
+                        : 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 text-slate-950 shadow-md'
+                    }`}
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isUnderReview
+                        ? t('View Receipt & Status →', 'रसीद व स्टेटस देखें →')
+                        : t(`Pay ₹${feeAmt} Now →`, `अभी ₹${feeAmt} भरें →`)}
+                    </span>
+                  </button>
                 </div>
               );
             })()}
@@ -2751,13 +3048,32 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       </div>
                       <div className="min-w-0">
                         <strong className="text-xs sm:text-sm font-black text-white block truncate">
-                          {t('Smart EMI & Best-Match Lender', 'स्मार्ट EMI और बेस्ट बैंक मैच')}
+                          {showPartners
+                            ? t('Smart EMI & Best-Match Lender', 'स्मार्ट EMI और बेस्ट बैंक मैच')
+                            : zeroFee
+                            ? t('Smart EMI Planner · ₹0 Processing Fee', 'स्मार्ट EMI प्लानर · ₹0 प्रोसेसिंग फीस')
+                            : t('Smart EMI Planner', 'स्मार्ट EMI प्लानर')}
                         </strong>
                         <span className="text-[10px] text-amber-200/90 block truncate">
-                          {t(
-                            'Slide amount & tenure to preview live EMI and instant RBI bank match',
-                            'राशि व अवधि चुनें — तुरंत EMI और सबसे सस्ता RBI बैंक देखें'
-                          )}
+                          {showPartners
+                            ? showRbi
+                              ? t(
+                                  'Slide amount & tenure to preview live EMI and instant RBI bank match',
+                                  'राशि व अवधि चुनें — तुरंत EMI और सबसे सस्ता RBI बैंक देखें'
+                                )
+                              : t(
+                                  'Slide amount & tenure to preview live EMI and instant partner match',
+                                  'राशि व अवधि चुनें — तुरंत EMI और बेस्ट पार्टनर देखें'
+                                )
+                            : zeroFee
+                            ? t(
+                                'Slide amount & tenure to preview live EMI with ₹0 Zero Processing Fee',
+                                'राशि व अवधि चुनें — ₹0 प्रोसेसिंग फीस के साथ तुरंत EMI देखें'
+                              )
+                            : t(
+                                'Slide amount & tenure to preview live monthly EMI',
+                                'राशि व अवधि चुनें — तुरंत मासिक EMI देखें'
+                              )}
                         </span>
                       </div>
                     </div>
@@ -2883,7 +3199,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         <div className="pt-2.5 border-t border-amber-200/90 dark:border-slate-700 flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
-                              {t('Top Matched RBI Partner', 'आपके लिए बेस्ट RBI पार्टनर')}
+                              {showRbi
+                                ? t('Top Matched RBI Partner', 'आपके लिए बेस्ट RBI पार्टनर')
+                                : t('Top Matched Partner', 'आपके लिए बेस्ट पार्टनर')}
                             </span>
                             <PartnerLogo partner={bestMatch.partner.name} size="sm" variant="full" />
                           </div>
@@ -2958,9 +3276,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       </strong>
                       <span className="text-slate-500 dark:text-slate-400 block truncate">
                         {canShowCibil
-                          ? t('₹0 Advance Fee · Low CIBIL Support', '₹0 एडवांस फीस · कम CIBIL सहायता')
+                          ? zeroFee
+                            ? t('₹0 Processing Fee · Low CIBIL Support', '₹0 प्रोसेसिंग फीस · कम CIBIL सहायता')
+                            : t('₹0 Advance Fee · Low CIBIL Support', '₹0 एडवांस फीस · कम CIBIL सहायता')
                           : showPartners
-                          ? t('₹0 Advance Fee · 8 RBI Partner Support', '₹0 एडवांस फीस · 8 RBI बैंक सहायता')
+                          ? showRbi
+                            ? t('₹0 Advance Fee · 8 RBI Partner Support', '₹0 एडवांस फीस · 8 RBI बैंक सहायता')
+                            : t('₹0 Advance Fee · 8 Partner Support', '₹0 एडवांस फीस · 8 पार्टनर सहायता')
+                          : zeroFee
+                          ? t('₹0 Processing Fee · Priority Credit Desk', '₹0 प्रोसेसिंग फीस · प्रायोरिटी क्रेडिट डेस्क')
                           : t('₹0 Advance Fee · Priority Credit Desk', '₹0 एडवांस फीस · प्रायोरिटी क्रेडिट डेस्क')}
                       </span>
                     </div>
@@ -3109,7 +3433,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     </h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                       {showPartners
-                        ? `${matchedBanksCount} / ${partners.length} ${t('RBI Partners Ready', 'RBI बैंक उपलब्ध')} · `
+                        ? `${matchedBanksCount} / ${partners.length} ${showRbi ? t('RBI Partners Ready', 'RBI बैंक उपलब्ध') : t('Partners Ready', 'पार्टनर उपलब्ध')} · `
                         : `${t('Pre-Approved Limit', 'प्री-अप्रूव्ड लिमिट')} · `}
                       <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold">
                         {formatINR(softEstimatedEligibility)}
@@ -3293,8 +3617,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             : 0;
           const docFeePendingOrUnderReview = Boolean(
             activeStatusApp &&
-              activeStatusApp.status === 'approved' &&
-              activeStatusApp.disbursalChecklist?.docFeeEnabledByAdmin === true &&
+              activeStatusApp.status !== 'rejected' &&
+              activeStatusApp.status !== 'disbursed' &&
+              (activeStatusApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+                appConfig.enableDocFeePaymentPage === true) &&
               activeStatusApp.disbursalChecklist?.docFeeStatus !== 'Verified Paid'
           );
 
@@ -3985,9 +4311,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               <div className="bg-amber-50/60 dark:bg-amber-950/20 rounded-3xl border border-amber-200 dark:border-amber-800/50 p-5 sm:p-7 space-y-6 shadow-xs">
                 <div className="space-y-1">
                   <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                    {t('Flexible EMI Tenures & RBI KFS Cost', 'आसान EMI और पूरा खर्च कैलकुलेटर')}
+                    {showRbi
+                      ? t('Flexible EMI Tenures & RBI KFS Cost', 'आसान EMI और पूरा खर्च कैलकुलेटर')
+                      : t('Flexible EMI Tenures & Total KFS Cost', 'आसान EMI और पूरा खर्च कैलकुलेटर')}
                   </h2>
-                  <p className="text-sm font-semibold text-teal-700 dark:text-teal-400">Repay in 6 to 60 months · Zero hidden charges</p>
+                  <p className="text-sm font-semibold text-teal-700 dark:text-teal-400">
+                    {zeroFee
+                      ? 'Repay in 6 to 60 months · ₹0 Zero Processing Fee'
+                      : 'Repay in 6 to 60 months · Zero hidden charges'}
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -4054,8 +4386,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       </div>
 
                       {(() => {
-                        const totalFeePct = websiteCfg.kfsStandardFeePct * (1 + websiteCfg.kfsGstPct / 100);
-                        const feeDed = Math.round((sliderAmount * totalFeePct) / 100);
+                        const effFees = getEffectiveFeePcts(websiteCfg);
+                        const totalFeePct = zeroFee
+                          ? 0
+                          : effFees.standardFeePct * (1 + effFees.gstPct / 100);
+                        const feeDed = zeroFee ? 0 : Math.round((sliderAmount * totalFeePct) / 100);
                         const netCred = Math.max(0, sliderAmount - feeDed);
                         return (
                           <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl grid grid-cols-3 gap-2 text-[11px]">
@@ -4065,10 +4400,12 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                             </div>
                             <div>
                               <span className="text-slate-500 dark:text-slate-400 block">
-                                Proc. Fee ({websiteCfg.kfsStandardFeePct}%) + {websiteCfg.kfsGstPct}% GST
+                                {zeroFee
+                                  ? 'Processing Fee (Zero Fee)'
+                                  : `Proc. Fee (${effFees.standardFeePct}%) + ${effFees.gstPct}% GST`}
                               </span>
-                              <strong className="font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
-                                -{formatINR(feeDed)}
+                              <strong className={`font-mono font-bold tabular-nums ${zeroFee ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                                {zeroFee ? '₹0 (Waived)' : `-${formatINR(feeDed)}`}
                               </strong>
                             </div>
                             <div>
@@ -4263,7 +4600,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 <Landmark className="w-4 h-4 text-emerald-400 shrink-0" />
                 <strong className="text-sm font-black text-white">
                   {showPartners
-                    ? t('Udaan Finance · RBI Partner Highlights', 'Udaan Finance · RBI पार्टनर हाइलाइट्स')
+                    ? showRbi
+                      ? t('Udaan Finance · RBI Partner Highlights', 'Udaan Finance · RBI पार्टनर हाइलाइट्स')
+                      : t('Udaan Finance · Partner Highlights', 'Udaan Finance · पार्टनर हाइलाइट्स')
                     : t('Udaan Finance · Credit Highlights', 'Udaan Finance · लोन हाइलाइट्स')}
                 </strong>
               </div>
@@ -4282,25 +4621,39 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 {
                   idx: 0,
                   img: heroMilestoneHorizon,
-                  tag: showPartners ? 'RBI Regulated NBFC / Bank Network' : 'RBI Regulated Digital Lending Desk',
+                  tag: showPartners
+                    ? showRbi
+                      ? 'RBI Regulated NBFC / Bank Network'
+                      : 'Verified NBFC / Bank Partner Network'
+                    : zeroFee
+                    ? '₹0 Zero Processing Fee · Digital Credit Desk'
+                    : 'Verified Digital Lending Desk',
                   title: 'Financial Support for Every Milestone',
                   desc: showPartners
-                    ? `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} across ${partners.length} RBI-licensed partners.`
+                    ? `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} across ${partners.length} ${showRbi ? 'RBI-licensed partners' : 'authorized partners'}.`
                     : `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} with fast digital KYC & direct credit.`,
                 },
                 {
                   idx: 1,
                   img: heroInstantSanctionSunrise,
-                  tag: '100% Paperless · ₹10,000 – ₹1,00,000 Instant',
+                  tag: zeroFee
+                    ? '₹0 Processing Fee · ₹10,000 – ₹1,00,000 Instant'
+                    : '100% Paperless · ₹10,000 – ₹1,00,000 Instant',
                   title: 'Instant Cash Loan in Minutes',
                   desc: 'Fast digital Aadhaar & PAN e-Sign approval from ₹10,000 to ₹1,00,000 with direct IMPS bank credit.',
                 },
                 {
                   idx: 2,
                   img: heroRbiLowInterest,
-                  tag: 'Zero Advance Fee · Verified KFS',
-                  title: `Rates From ${websiteCfg.kfsStandardRoi}% p.a. & RBI KFS`,
-                  desc: 'Every loan comes with a transparent Key Fact Statement and direct bank transfer with ₹0 upfront charges.',
+                  tag: zeroFee
+                    ? '₹0 Zero Processing Fee · Zero Advance Fee'
+                    : 'Zero Advance Fee · Verified KFS',
+                  title: showRbi
+                    ? `Rates From ${websiteCfg.kfsStandardRoi}% p.a. & RBI KFS`
+                    : `Rates From ${websiteCfg.kfsStandardRoi}% p.a. & Verified KFS`,
+                  desc: zeroFee
+                    ? 'Every loan comes with ₹0 Zero Processing Fee, transparent Key Fact Statement and direct bank transfer.'
+                    : 'Every loan comes with a transparent Key Fact Statement and direct bank transfer with ₹0 upfront charges.',
                 },
               ].map((item) => (
                 <div
@@ -4386,11 +4739,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
         const queryTopics = [
           'Instant ₹10,000 – ₹1,00,000 Loan Inquiry',
-          showPartners ? 'Check Eligibility & 8 RBI Bank Match' : 'Check Loan Eligibility & Limit',
+          showPartners
+            ? showRbi
+              ? 'Check Eligibility & 8 RBI Bank Match'
+              : 'Check Eligibility & 8 Partner Match'
+            : 'Check Loan Eligibility & Limit',
           'Document Upload / Selfie KYC Help',
           'Sanction Letter & Approval Status',
           'Post-Approval Disbursal & Bank Credit',
-          canShowCibil ? 'ROI, EMI & CIBIL Clarification' : 'ROI & EMI Clarification',
+          canShowCibil ? 'ROI, EMI & CIBIL Clarification' : 'ROI, EMI & ₹0 Processing Fee',
         ];
 
         return (
@@ -4787,6 +5144,26 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
                   {/* Primary Gold CTAs */}
                   <div className="space-y-2 pt-1">
+                    {(celebratedApprovedApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+                      appConfig.enableDocFeePaymentPage === true) &&
+                      celebratedApprovedApp.disbursalChecklist?.docFeeStatus !== 'Verified Paid' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCelebratedApprovedApp(null);
+                            openProfileTab('disbursal_desk');
+                          }}
+                          className="w-full min-h-[46px] px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-[0.99]"
+                        >
+                          <QrCode className="w-4 h-4 shrink-0" />
+                          <span>
+                            {t(
+                              `Pay ₹${celebratedApprovedApp.disbursalChecklist?.docFeeAmount ?? appConfig.documentationFeeAmount ?? 999} Company QR Fee Now →`,
+                              `₹${celebratedApprovedApp.disbursalChecklist?.docFeeAmount ?? appConfig.documentationFeeAmount ?? 999} कंपनी QR फीस अभी भरें →`
+                            )}
+                          </span>
+                        </button>
+                      )}
                     <button
                       type="button"
                       onClick={() => {

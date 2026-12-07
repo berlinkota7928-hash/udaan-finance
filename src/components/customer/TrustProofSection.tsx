@@ -2,7 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { PartnerLogo } from '../common/BankLogos';
 import { MobileSlideTrack } from '../common/MobileSlideTrack';
 import { formatINR } from '../../utils/formatters';
-import { getWebsiteConfig, getShowLendingPartners } from '../../utils/storage';
+import { getWebsiteConfig } from '../../utils/storage';
+import { WebsiteCmsConfig } from '../../types/loan';
+import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -110,17 +117,18 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('low_cibil');
-  const [committee, setCommittee] = useState<CommitteeMemberItem[]>(() => getWebsiteConfig().creditCommittee);
-  const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
+  const [cms, setCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
 
   useEffect(() => {
-    const sync = () => {
-      setCommittee(getWebsiteConfig().creditCommittee);
-      setShowPartners(getShowLendingPartners());
-    };
+    const sync = () => setCms(getWebsiteConfig());
     window.addEventListener('vittriddhi_storage_update', sync);
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
+
+  const committee = cms.creditCommittee;
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
 
   const activePlaybook =
     ADVISORY_PLAYBOOKS.find((p) => p.id === selectedPlaybookId) || ADVISORY_PLAYBOOKS[0];
@@ -165,8 +173,8 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                 <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>
                   {showPartners
-                    ? '500+ CIBIL Credit Inclusion + 8-Partner Banking Rail'
-                    : '500+ CIBIL Credit Inclusion + Direct Digital Underwriting'}
+                    ? `500+ CIBIL Credit Inclusion + 8-${showRbi ? 'RBI ' : ''}Partner Banking Rail`
+                    : `500+ CIBIL Credit Inclusion · ${zeroFee ? '₹0 Processing Fee' : 'Direct Digital Underwriting'}`}
                 </span>
               </div>
 
@@ -176,13 +184,23 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
 
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
                 Automated portals reject good borrowers for minor CIBIL dips (500–650) or mismatched FOIR ratios. At{' '}
-                <strong className="text-slate-900 dark:text-white">Udaan Finance Private Limited</strong>, senior ex-bankers prepare a formal{' '}
-                <strong className="text-slate-900 dark:text-white">Credit Appraisal Memo (CAM)</strong> tailored to your exact cashflow and match your dossier with the highest-approval desk across{' '}
-                <strong className="text-slate-900 dark:text-white">
-                  {showPartners
-                    ? 'our 8 RBI-regulated banking & NBFC partners'
-                    : 'regulated institutional lending policies'}
-                </strong>
+                <strong className="text-slate-900 dark:text-white">Udaan Finance Private Limited</strong>, senior underwriters prepare a formal{' '}
+                <strong className="text-slate-900 dark:text-white">Credit Appraisal Memo (CAM)</strong> tailored to your exact cashflow{' '}
+                {showPartners ? (
+                  <>
+                    and match your dossier with{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {showRbi ? 'our 8 RBI-regulated banking & NBFC partners' : 'our 8 authorized banking & NBFC desks'}
+                    </strong>
+                  </>
+                ) : (
+                  <>
+                    with{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-400">
+                      {zeroFee ? '₹0 Zero Processing Fee & instant digital sanction' : 'authorized institutional underwriting rules'}
+                    </strong>
+                  </>
+                )}
                 .
               </p>
             </div>
@@ -192,10 +210,12 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5 text-slate-900 dark:text-white font-bold text-sm">
                   <Lock className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  <span>₹0 Advance Fee Pledge</span>
+                  <span>{zeroFee ? '₹0 Zero Processing Fee' : '₹0 Advance Fee Pledge'}</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Zero upfront cash or UPI charges. Standard processing fee applies strictly post-sanction from loan disbursement.
+                  {zeroFee
+                    ? '₹0 Processing Fee & ₹0 upfront cash or UPI charges. Receive 100% of your sanctioned loan directly in your bank.'
+                    : 'Zero upfront cash or UPI charges. Standard processing fee applies strictly post-sanction from loan disbursement.'}
                 </p>
               </div>
 
@@ -205,7 +225,7 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                   <span>Zero Hard-Pull Pre-Check</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Our team screens your eligibility manually before forwarding to a partner bank, protecting your CIBIL score.
+                  Our team screens your eligibility manually first, protecting your CIBIL score from unnecessary hard inquiries.
                 </p>
               </div>
 
@@ -215,7 +235,7 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                   <span>Free Rescue Re-Routing</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  If one lender declines for policy cutoff, we immediately re-structure &amp; route your file to an inclusion NBFC.
+                  Even if previous apps rejected your file, we re-structure your cashflow profile for fast inclusion sanction.
                 </p>
               </div>
             </div>
@@ -245,10 +265,10 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                     <div className="min-w-0">
                       <strong className="text-xs text-slate-900 dark:text-white block truncate">{officer.name}</strong>
                       <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-400 block leading-tight">
-                        {officer.role}
+                        {sanitizeCustomerCopy(officer.role, cms)}
                       </span>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5 leading-snug">
-                        {officer.experience}
+                        {sanitizeCustomerCopy(officer.experience, cms)}
                       </span>
                     </div>
                   </div>
@@ -321,7 +341,7 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                       <span className="w-5 h-5 rounded-md bg-amber-400 text-slate-950 font-mono font-black text-[11px] flex items-center justify-center shrink-0 mt-0.5">
                         {idx + 1}
                       </span>
-                      <span>{tip}</span>
+                      <span>{sanitizeCustomerCopy(tip, cms)}</span>
                     </li>
                   ))}
                 </ul>

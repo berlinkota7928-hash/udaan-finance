@@ -719,8 +719,94 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
     });
 
     await setDoc(ref, payload);
+    if (Array.isArray(client.kycDocuments) && client.kycDocuments.length > 0) {
+      await syncClientKycDocumentsSubcollection(
+        docId,
+        resolvedOwnerUid,
+        client.kycDocuments,
+        isAdmin
+      );
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+async function syncClientKycDocumentsSubcollection(
+  clientId: string,
+  ownerUid: string,
+  docs: DocumentItem[],
+  isAdmin: boolean
+): Promise<void> {
+  for (const docItem of docs.slice(0, 30)) {
+    const subDocId = sanitizeId(docItem.id);
+    const subPath = `registered_clients/${clientId}/kyc_documents/${subDocId}`;
+    try {
+      const subRef = doc(db, 'registered_clients', clientId, 'kyc_documents', subDocId);
+      const subSnap = await getDoc(subRef);
+
+      if (!isAdmin && subSnap.exists() && subSnap.data().status === 'Verified') {
+        continue;
+      }
+
+      const safeStatus: DocumentItem['status'] = isAdmin
+        ? docItem.status
+        : docItem.status === 'Not Uploaded'
+        ? 'Not Uploaded'
+        : 'Pending Review';
+
+      const existingReviewNote =
+        subSnap.exists() && typeof subSnap.data().reviewNote === 'string'
+          ? clampStr(subSnap.data().reviewNote as string, 500)
+          : undefined;
+
+      const existingDataUrl =
+        subSnap.exists() && typeof subSnap.data().fileDataUrl === 'string'
+          ? (subSnap.data().fileDataUrl as string)
+          : undefined;
+      const incomingDataUrl =
+        typeof docItem.fileDataUrl === 'string' &&
+        docItem.fileDataUrl.startsWith('data:') &&
+        docItem.fileDataUrl.length <= 445_000
+          ? docItem.fileDataUrl
+          : undefined;
+      const resolvedDataUrl =
+        incomingDataUrl ||
+        (existingDataUrl && existingDataUrl.length <= 445_000 ? existingDataUrl : undefined);
+
+      const resolvedMimeType = docItem.mimeType
+        ? clampStr(docItem.mimeType, 100)
+        : subSnap.exists() && typeof subSnap.data().mimeType === 'string'
+        ? clampStr(subSnap.data().mimeType as string, 100)
+        : undefined;
+
+      const subPayload = stripUndefinedDeep({
+        id: subDocId,
+        clientId,
+        ownerUid,
+        name: clampStr(docItem.name || 'Document', 160),
+        category: docItem.category,
+        fileName: clampStr(docItem.fileName || 'pending-upload.pdf', 200),
+        fileSize: docItem.fileSize ? clampStr(docItem.fileSize, 40) : undefined,
+        uploadedAt: clampStr(docItem.uploadedAt || new Date().toISOString(), 64),
+        status: safeStatus,
+        ...(resolvedDataUrl ? { fileDataUrl: resolvedDataUrl } : {}),
+        ...(resolvedMimeType ? { mimeType: resolvedMimeType } : {}),
+        reviewNote: isAdmin
+          ? docItem.reviewNote
+            ? clampStr(docItem.reviewNote, 500)
+            : undefined
+          : existingReviewNote,
+        serverCreatedAt: subSnap.exists()
+          ? subSnap.data().serverCreatedAt
+          : serverTimestamp(),
+        serverUpdatedAt: serverTimestamp(),
+      });
+
+      await setDoc(subRef, subPayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, subPath);
+    }
   }
 }
 
@@ -1114,18 +1200,25 @@ export interface SnapshotMergeCallbacks {
 export function startCloudSyncEngine(callbacks: SnapshotMergeCallbacks): () => void {
   let activeUnsubs: Unsubscribe[] = [];
   let docUnsubsByAppId = new Map<string, Unsubscribe>();
+  let docUnsubsByClientId = new Map<string, Unsubscribe>();
   const appDocsByAppId = new Map<string, DocumentItem[]>();
+  const clientDocsByClientId = new Map<string, DocumentItem[]>();
   const backfilledAppIds = new Set<string>();
   let latestApps: LoanApplication[] = [];
+  let latestClients: RegisteredClient[] = [];
 
   const clearListeners = () => {
     activeUnsubs.forEach((u) => u());
     activeUnsubs = [];
     docUnsubsByAppId.forEach((u) => u());
     docUnsubsByAppId.clear();
+    docUnsubsByClientId.forEach((u) => u());
+    docUnsubsByClientId.clear();
     appDocsByAppId.clear();
+    clientDocsByClientId.clear();
     backfilledAppIds.clear();
     latestApps = [];
+    latestClients = [];
   };
 
   // Fetch public non-PII CMS configs once on boot
@@ -1182,6 +1275,30 @@ export function startCloudSyncEngine(callbacks: SnapshotMergeCallbacks): () => v
         };
       });
       callbacks.onApplications(merged);
+      markSynced();
+    };
+
+    const emitMergedClients = () => {
+      if (latestClients.length === 0) return;
+      const merged = latestClients.map((client) => {
+        const subDocs = clientDocsByClientId.get(client.id) || [];
+        if (subDocs.length === 0) return client;
+        const docMap = new Map<string, DocumentItem>();
+        (client.kycDocuments || []).forEach((d) => docMap.set(d.id, d));
+        subDocs.forEach((sd) => {
+          const existing = docMap.get(sd.id);
+          if (existing?.status === 'Verified' && sd.status !== 'Verified') {
+            docMap.set(sd.id, existing);
+          } else {
+            docMap.set(sd.id, sd);
+          }
+        });
+        return {
+          ...client,
+          kycDocuments: Array.from(docMap.values()),
+        };
+      });
+      callbacks.onClients(merged);
       markSynced();
     };
 
@@ -1332,11 +1449,64 @@ export function startCloudSyncEngine(callbacks: SnapshotMergeCallbacks): () => v
       onSnapshot(
         clientsQuery,
         (snap) => {
-          const rows = snap.docs.map((d) => d.data() as RegisteredClient);
-          if (rows.length > 0) {
-            callbacks.onClients(rows);
+          latestClients = snap.docs.map((d) => d.data() as RegisteredClient);
+          const activeClientIds = new Set(latestClients.map((c) => c.id));
+
+          for (const [cid, unsub] of docUnsubsByClientId.entries()) {
+            if (!activeClientIds.has(cid)) {
+              unsub();
+              docUnsubsByClientId.delete(cid);
+              clientDocsByClientId.delete(cid);
+            }
           }
-          markSynced();
+
+          for (const c of latestClients) {
+            if (!docUnsubsByClientId.has(c.id)) {
+              const subClientQ = isAdmin
+                ? collection(db, 'registered_clients', c.id, 'kyc_documents')
+                : query(
+                    collection(db, 'registered_clients', c.id, 'kyc_documents'),
+                    where('ownerUid', '==', user.uid)
+                  );
+              const subUnsub = onSnapshot(
+                subClientQ,
+                (subSnap) => {
+                  const subDocs: DocumentItem[] = subSnap.docs.map((sd) => {
+                    const data = sd.data();
+                    return {
+                      id: String(data.id || sd.id),
+                      name: String(data.name || 'Document'),
+                      category: data.category as DocumentItem['category'],
+                      fileName: String(data.fileName || ''),
+                      ...(typeof data.fileSize === 'string' ? { fileSize: data.fileSize } : {}),
+                      uploadedAt: String(data.uploadedAt || ''),
+                      status: data.status as DocumentItem['status'],
+                      ...(typeof data.fileDataUrl === 'string'
+                        ? { fileDataUrl: data.fileDataUrl }
+                        : {}),
+                      ...(typeof data.mimeType === 'string'
+                        ? { mimeType: data.mimeType }
+                        : {}),
+                      ...(typeof data.reviewNote === 'string'
+                        ? { reviewNote: data.reviewNote }
+                        : {}),
+                    };
+                  });
+                  clientDocsByClientId.set(c.id, subDocs);
+                  emitMergedClients();
+                },
+                (err) =>
+                  handleFirestoreError(
+                    err,
+                    OperationType.LIST,
+                    `registered_clients/${c.id}/kyc_documents`
+                  )
+              );
+              docUnsubsByClientId.set(c.id, subUnsub);
+            }
+          }
+
+          emitMergedClients();
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'registered_clients')
       )

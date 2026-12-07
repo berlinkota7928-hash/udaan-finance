@@ -50,6 +50,7 @@ import {
   getLastClientHint,
   getRegisteredClients,
   getShowLendingPartners,
+  getWebsiteConfig,
   mergeCloudApplications,
   mergeCloudCallbacks,
   mergeCloudClients,
@@ -63,6 +64,7 @@ import {
 } from './utils/storage';
 import { startCloudSyncEngine, signOutFromGoogleCloud, CloudAuthState } from './utils/cloudSync';
 import { auth, isAuthorizedAdminEmail } from './firebase';
+import { isUploadMemoryGuardActive } from './utils/imageCompress';
 import {
   checkAdminSessionApi,
   checkClientAccessStatusApi,
@@ -269,17 +271,25 @@ export default function App() {
   // Real-time sub-second Express SSE + polling sync (Admin <-> Mobile OTP Clients & Public QR/CMS Config)
   useEffect(() => {
     let sseDebounceTimer: number | null = null;
+    let focusDebounceTimer: number | null = null;
     const runSync = () => {
+      if (isUploadMemoryGuardActive()) return;
       void syncWithServerPortalState({
         isAdmin: isAdminAuthenticated && currentView === 'admin',
         client: loggedInClient,
         trackAppId: activeCustomerTab === 'track' ? activeCustomerSearchId : undefined,
       });
     };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        runSync();
+    const scheduleFocusSync = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (focusDebounceTimer !== null) {
+        window.clearTimeout(focusDebounceTimer);
       }
+      // Delay sync after Android file/camera picker closes so PWA doesn't spike RAM during image compression
+      focusDebounceTimer = window.setTimeout(() => {
+        focusDebounceTimer = null;
+        runSync();
+      }, 1200);
     };
     runSync();
     const stopStream = subscribePortalRealtimeStream(() => {
@@ -295,18 +305,21 @@ export default function App() {
     const onOnline = () => {
       void flushPendingServerSyncQueue().then(() => runSync());
     };
-    window.addEventListener('focus', runSync);
+    window.addEventListener('focus', scheduleFocusSync);
     window.addEventListener('online', onOnline);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('visibilitychange', scheduleFocusSync);
     return () => {
       stopStream();
       if (sseDebounceTimer !== null) {
         window.clearTimeout(sseDebounceTimer);
       }
+      if (focusDebounceTimer !== null) {
+        window.clearTimeout(focusDebounceTimer);
+      }
       window.clearInterval(timer);
-      window.removeEventListener('focus', runSync);
+      window.removeEventListener('focus', scheduleFocusSync);
       window.removeEventListener('online', onOnline);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', scheduleFocusSync);
     };
   }, [
     isAdminAuthenticated,
@@ -406,6 +419,7 @@ export default function App() {
 
   useEffect(() => {
     let sseDebounce: number | null = null;
+    let focusLockTimer: number | null = null;
     void evaluateAccessLockout();
     const stopStream = subscribePortalRealtimeStream(() => {
       if (sseDebounce !== null) {
@@ -413,16 +427,27 @@ export default function App() {
       }
       sseDebounce = window.setTimeout(() => {
         sseDebounce = null;
-        void evaluateAccessLockout();
+        if (!isUploadMemoryGuardActive()) {
+          void evaluateAccessLockout();
+        }
       }, 150);
     });
     const timer = window.setInterval(() => {
-      void evaluateAccessLockout();
-    }, 20000);
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
+      if (!isUploadMemoryGuardActive()) {
         void evaluateAccessLockout();
       }
+    }, 20000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (focusLockTimer !== null) {
+        window.clearTimeout(focusLockTimer);
+      }
+      focusLockTimer = window.setTimeout(() => {
+        focusLockTimer = null;
+        if (!isUploadMemoryGuardActive()) {
+          void evaluateAccessLockout();
+        }
+      }, 1200);
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
@@ -430,6 +455,9 @@ export default function App() {
       stopStream();
       if (sseDebounce !== null) {
         window.clearTimeout(sseDebounce);
+      }
+      if (focusLockTimer !== null) {
+        window.clearTimeout(focusLockTimer);
       }
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocusOrVisible);
@@ -887,9 +915,17 @@ export default function App() {
                         Structured Underwriting for Prime &amp; 500+ CIBIL Profiles
                       </h2>
                       <p className="text-sm text-slate-600 dark:text-slate-400">
-                        {showPartners
-                          ? 'Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit & TVS Credit.'
-                          : 'Our credit managers build compliant loan dossiers matched to RBI-regulated banking and NBFC underwriting policies for prime and 500+ CIBIL profiles.'}
+                        {(() => {
+                          const liveCms = getWebsiteConfig();
+                          const rbiLabel = liveCms.showRbiMentions ? 'RBI-regulated ' : 'authorized ';
+                          const feeLabel =
+                            liveCms.zeroProcessingFeeMode !== false
+                              ? ' with Zero Processing Fee (₹0)'
+                              : '';
+                          return showPartners
+                            ? `Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit & TVS Credit${feeLabel}.`
+                            : `Our credit managers build compliant loan dossiers matched to ${rbiLabel}institutional underwriting policies for prime and 500+ CIBIL profiles${feeLabel}.`;
+                        })()}
                       </p>
                     </div>
 

@@ -21,6 +21,11 @@ import {
   refreshAppAdminConfigFromCloudSafe,
   updateApplication,
 } from '../../utils/storage';
+import {
+  isZeroProcessingFeeActive,
+  shouldShowPartners,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import { calculateEMI, formatDate, formatINR } from '../../utils/formatters';
 import {
   buildQrMatrixCells,
@@ -36,6 +41,7 @@ import {
   sendTransactionalEmailApi,
   verifyBankPennyDropApi,
 } from '../../utils/webhookClient';
+import { prepareDocumentPreviewDataUrl } from '../../utils/imageCompress';
 import { PartnerLogo } from '../common/BankLogos';
 import { MobileSlideTrack } from '../common/MobileSlideTrack';
 import { useLanguage } from '../../utils/i18n';
@@ -55,9 +61,12 @@ import {
   Lock,
   QrCode,
   Receipt,
+  RefreshCw,
   Send,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -89,7 +98,15 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
   const [docFeePayerUpiInput, setDocFeePayerUpiInput] = useState<string>(
     checklist.docFeePayerUpi || ''
   );
+  const [paymentAppUsed, setPaymentAppUsed] = useState<string>(
+    checklist.docFeePaymentApp || 'PhonePe'
+  );
+  const [receiptDataUrl, setReceiptDataUrl] = useState<string>(
+    checklist.docFeeReceiptDataUrl || ''
+  );
+  const [receiptBusy, setReceiptBusy] = useState<boolean>(false);
   const [copiedUpiId, setCopiedUpiId] = useState<boolean>(false);
+  const [qrSavedMsg, setQrSavedMsg] = useState<string | null>(null);
   const [docFeeError, setDocFeeError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -109,7 +126,19 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
     if (app.disbursalChecklist?.docFeePayerUpi) {
       setDocFeePayerUpiInput(app.disbursalChecklist.docFeePayerUpi);
     }
-  }, [app.id, app.disbursalChecklist?.docFeeUtr, app.disbursalChecklist?.docFeePayerUpi]);
+    if (app.disbursalChecklist?.docFeePaymentApp) {
+      setPaymentAppUsed(app.disbursalChecklist.docFeePaymentApp);
+    }
+    if (app.disbursalChecklist?.docFeeReceiptDataUrl) {
+      setReceiptDataUrl(app.disbursalChecklist.docFeeReceiptDataUrl);
+    }
+  }, [
+    app.id,
+    app.disbursalChecklist?.docFeeUtr,
+    app.disbursalChecklist?.docFeePayerUpi,
+    app.disbursalChecklist?.docFeePaymentApp,
+    app.disbursalChecklist?.docFeeReceiptDataUrl,
+  ]);
 
   if (app.status === 'rejected') return null;
 
@@ -123,6 +152,7 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
     appConfig.companyBankAccountLabel || 'ICICI Bank · Corporate Current A/C · BKC Mumbai';
   const baseFeeExclGst = Math.round(feeAmount / 1.18);
   const feeGstPart = Math.max(0, feeAmount - baseFeeExclGst);
+  const upiPayUri = `upi://pay?pa=${encodeURIComponent(companyUpiId)}&pn=${encodeURIComponent(companyUpiName)}&am=${encodeURIComponent(String(feeAmount))}&cu=INR&tn=${encodeURIComponent(`DocFee-${app.id}`)}`;
   const qrCells = buildQrMatrixCells(
     `upi://pay?pa=${companyUpiId}&pn=${companyUpiName}&am=${feeAmount}&cu=INR`
   );
@@ -135,14 +165,114 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
     }
   };
 
+  const handleDownloadQrImage = () => {
+    try {
+      const link = document.createElement('a');
+      if (appConfig.companyPaymentQrImage) {
+        link.href = appConfig.companyPaymentQrImage;
+        link.download = `Udaan-Payment-QR-${feeAmount}.png`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setQrSavedMsg(
+          t(
+            'QR Saved ✓ Open PhonePe / GPay / Paytm -> Scan QR -> Select from Gallery.',
+            'QR सेव हो गया ✓ अब PhonePe / GPay / Paytm में "Scan -> Gallery" से पेमेंट करें।'
+          )
+        );
+        setTimeout(() => setQrSavedMsg(null), 5000);
+        return;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 480;
+      canvas.height = 560;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(companyUpiName.slice(0, 34), 240, 42);
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 18px monospace';
+      ctx.fillText(`Pay ${formatINR(feeAmount)} · ${companyUpiId}`, 240, 74);
+
+      const gridX = 75;
+      const gridY = 98;
+      const cellSize = Math.floor(330 / 9);
+      qrCells.forEach((on, i) => {
+        if (!on) return;
+        const x = gridX + (i % 9) * cellSize;
+        const y = gridY + Math.floor(i / 9) * cellSize;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x + 2, y + 2, cellSize - 4, cellSize - 4);
+      });
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '14px sans-serif';
+      ctx.fillText(`File ID: ${app.id} · Official Company QR`, 240, 495);
+      link.href = canvas.toDataURL('image/png');
+      link.download = `Udaan-Payment-QR-${feeAmount}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setQrSavedMsg(
+        t(
+          'QR Saved ✓ Open PhonePe / GPay / Paytm -> Scan QR -> Select from Gallery.',
+          'QR सेव हो गया ✓ अब PhonePe / GPay / Paytm में "Scan -> Gallery" से पेमेंट करें।'
+        )
+      );
+      setTimeout(() => setQrSavedMsg(null), 5000);
+    } catch {
+      setDocFeeError(t('Could not download QR image. Copy UPI ID to pay directly.', 'QR डाउनलोड नहीं हो सका। ऊपर से UPI ID कॉपी करके पेमेंट करें।'));
+    }
+  };
+
+  const handleUploadPaymentScreenshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDocFeeError(null);
+    setReceiptBusy(true);
+    try {
+      const res = await prepareDocumentPreviewDataUrl(file);
+      if (!res.fileDataUrl) {
+        setDocFeeError(
+          res.skippedReason ||
+            t(
+              'Please select a payment screenshot photo from Gallery.',
+              'कृपया Gallery से पेमेंट का स्क्रीनशॉट चुनें।'
+            )
+        );
+        return;
+      }
+      setReceiptDataUrl(res.fileDataUrl);
+    } catch {
+      setDocFeeError(t('Unable to read screenshot. Please enter 12-digit UTR.', 'स्क्रीनशॉट लोड नहीं हो सका। कृपया 12-अंक का UTR नंबर डालें।'));
+    } finally {
+      setReceiptBusy(false);
+    }
+  };
+
   const handleSubmitDocFeeUtr = (e: React.FormEvent) => {
     e.preventDefault();
     setDocFeeError(null);
-    const cleanUtr = docFeeUtrInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleanUtr.length < 8) {
-      setDocFeeError('Please enter your valid 12-digit UPI UTR / Bank Reference number.');
+    const cleanUtrRaw = docFeeUtrInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanUtrRaw.length < 8 && !receiptDataUrl) {
+      setDocFeeError(
+        t(
+          'Please enter your 12-digit UPI UTR / Ref number OR upload your payment screenshot.',
+          'कृपया पेमेंट करने के बाद 12-अंक का UTR नंबर डालें या पेमेंट स्क्रीनशॉट अपलोड करें।'
+        )
+      );
       return;
     }
+    const cleanUtr =
+      cleanUtrRaw.length >= 8
+        ? cleanUtrRaw
+        : `SCREENSHOT-${Date.now().toString().slice(-6)}`;
     setSubmitting(true);
     setTimeout(() => {
       const paidAt = new Date().toISOString();
@@ -151,11 +281,13 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
         docFeeAmount: feeAmount,
         docFeeStatus: 'Under Verification',
         docFeeUtr: cleanUtr,
+        docFeePaymentApp: paymentAppUsed,
+        ...(receiptDataUrl ? { docFeeReceiptDataUrl: receiptDataUrl } : {}),
         docFeePayerUpi: docFeePayerUpiInput.trim() || undefined,
         docFeePaidAt: paidAt,
       };
-      const title = `₹${feeAmount} Documentation Fee Payment Submitted (UTR: ${cleanUtr})`;
-      const description = `Borrower submitted ₹${feeAmount} official Company QR payment UTR ${cleanUtr} for documentation & stamp execution. Forwarded to Accounts Desk for instant clearance.`;
+      const title = `₹${feeAmount} Documentation Fee Payment Submitted (${paymentAppUsed} · UTR: ${cleanUtr})`;
+      const description = `Borrower submitted ₹${feeAmount} official Company QR payment via ${paymentAppUsed} (UTR: ${cleanUtr}${receiptDataUrl ? ' + Screenshot Attached' : ''}) for documentation & stamp execution. Forwarded to Accounts Desk for instant clearance.`;
       const newEvent = {
         id: `tl-${Date.now()}`,
         timestamp: paidAt,
@@ -193,15 +325,16 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
         applicationId: app.id,
         partnerName: app.assignedPartner,
         status: app.status,
-        summary: `Customer submitted ₹${feeAmount} QR payment UTR ${cleanUtr}`,
-        payload: { feeAmount, utr: cleanUtr },
+        summary: `Customer submitted ₹${feeAmount} QR payment UTR ${cleanUtr} (${paymentAppUsed})`,
+        payload: { feeAmount, utr: cleanUtr, paymentApp: paymentAppUsed },
       });
       setSubmitting(false);
-    }, 300);
+    }, 250);
   };
 
   return (
     <div
+      id="company-doc-fee-payment-desk"
       className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
         checklist.docFeeStatus === 'Verified Paid'
           ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
@@ -304,14 +437,28 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
             <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
               {companyBankLabel}
             </span>
-            <div className="pt-1.5">
+            <div className="pt-1.5 flex flex-wrap items-center justify-center gap-2">
               <a
-                href={`upi://pay?pa=${encodeURIComponent(companyUpiId)}&pn=${encodeURIComponent(companyUpiName)}&am=${encodeURIComponent(String(feeAmount))}&cu=INR&tn=${encodeURIComponent(`DocFee-${app.id}`)}`}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-slate-950 font-extrabold text-[11px] transition-colors shadow-2xs"
+                href={upiPayUri}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-slate-950 font-extrabold text-[11px] transition-colors shadow-2xs"
               >
-                <span>Pay {formatINR(feeAmount)} via UPI App →</span>
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>{t(`Pay ${formatINR(feeAmount)} via UPI App`, `UPI ऐप से ₹${feeAmount} भरें`)}</span>
               </a>
+              <button
+                type="button"
+                onClick={handleDownloadQrImage}
+                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-amber-400/80 dark:border-slate-600 text-slate-900 dark:text-amber-300 font-extrabold text-[11px] transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t('Save QR for Gallery', 'QR डाउनलोड करें')}</span>
+              </button>
             </div>
+            {qrSavedMsg && (
+              <p className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/60 rounded-lg px-2 py-1 mt-1">
+                {qrSavedMsg}
+              </p>
+            )}
           </div>
         </div>
 
@@ -366,36 +513,53 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
               onSubmit={handleSubmitDocFeeUtr}
               className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-3"
             >
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 <strong className="text-slate-900 dark:text-white block">
                   {checklist.docFeeStatus === 'Under Verification'
-                    ? t('UTR Submitted — Update Reference If Needed', 'UTR जमा हो गया है — जांच जारी है')
+                    ? t('Payment Submitted — Accounts Desk Verification Active ✓', 'पेमेंट जमा हो गया है — जांच जारी है ✓')
                     : t(
-                        'Scan & Pay via Any UPI App, Then Enter UTR',
-                        'PhonePe / GPay / Paytm से पेमेंट करके 12-अंक का UTR डालें'
+                        'Easy 2-Step Payment: 1) Pay on QR / UPI App · 2) Enter UTR or Screenshot',
+                        'आसान पेमेंट: 1) QR पर ₹' + feeAmount + ' भरें · 2) UTR डालें या स्क्रीनशॉट अपलोड करें'
                       )}
                 </strong>
+                {checklist.docFeeAdminRemark && (
+                  <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-lg px-2.5 py-1.5">
+                    {t('Admin Message:', 'एडमिन संदेश:')} {checklist.docFeeAdminRemark}
+                  </p>
+                )}
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                  {standalonePreApproval
-                    ? t(
-                        'Submit your 12-digit UTR right after paying ₹' +
-                          feeAmount +
-                          ' so our Accounts & Credit Desk prioritizes your file immediately.',
-                        '₹' +
-                          feeAmount +
-                          ' भुगतान के बाद 12-अंक का UTR नंबर सबमिट करें ताकि आपकी फाइल तुरंत प्रोसेस हो सके।'
-                      )
-                    : t(
-                        'After submitting UTR, you can immediately complete Steps 2, 3 & 4 below.',
-                        'UTR डालने के तुरंत बाद आप नीचे स्टेप 2, 3 और 4 भी पूरे कर सकते हैं।'
-                      )}
+                  {t(
+                    'Same phone tip: Tap "Save QR for Gallery" -> Open PhonePe / GPay / Paytm -> Scan QR -> Choose from Gallery. Then enter 12-digit UTR (or upload payment screenshot).',
+                    'एक ही फ़ोन से पेमेंट करने के लिए: "QR डाउनलोड करें" दबाएं -> PhonePe/GPay/Paytm में "Scan from Gallery" चुनकर पेमेंट करें -> फिर नीचे UTR डालें या स्क्रीनशॉट अपलोड करें।'
+                  )}
                 </span>
+              </div>
+
+              {/* Quick UPI App Selector */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mr-1">
+                  {t('Paid via:', 'किस ऐप से भरा:')}
+                </span>
+                {['PhonePe', 'Google Pay', 'Paytm', 'BHIM / Bank'].map((appLabel) => (
+                  <button
+                    key={appLabel}
+                    type="button"
+                    onClick={() => setPaymentAppUsed(appLabel)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                      paymentAppUsed === appLabel
+                        ? 'bg-amber-400 text-slate-950 border-amber-500'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {appLabel}
+                  </button>
+                ))}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                    12-Digit UPI UTR / Ref Number *
+                    {t('12-Digit UPI UTR / Ref Number', '12-अंक का UTR / Ref नंबर (या नीचे स्क्रीनशॉट)')}
                   </label>
                   <input
                     type="text"
@@ -403,12 +567,11 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
                     onChange={(e) => setDocFeeUtrInput(e.target.value.toUpperCase())}
                     placeholder="e.g. 631948201942"
                     className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-sm font-bold text-slate-900 dark:text-white"
-                    required
                   />
                 </div>
                 <div>
                   <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                    Your UPI ID / Payer Name (Optional)
+                    {t('Your UPI ID / Payer Name (Optional)', 'आपकी UPI ID / नाम (वैकल्पिक)')}
                   </label>
                   <input
                     type="text"
@@ -420,6 +583,54 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
                 </div>
               </div>
 
+              {/* Payment Screenshot Upload (Makes Payment Proof Zero-Friction) */}
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-dashed border-amber-300 dark:border-amber-700/70 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {receiptDataUrl ? (
+                    <img
+                      src={receiptDataUrl}
+                      alt="Payment Screenshot"
+                      className="w-10 h-10 rounded-lg object-cover border border-emerald-400 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+                      <Upload className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <strong className="text-[11px] text-slate-900 dark:text-white block truncate">
+                      {receiptDataUrl
+                        ? t('Payment Screenshot Attached ✓', 'पेमेंट स्क्रीनशॉट जुड़ गया ✓')
+                        : t('Upload Payment Screenshot (Optional / Easy)', 'पेमेंट का स्क्रीनशॉट अपलोड करें (आसान विकल्प)')}
+                    </strong>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                      {t('UTR nahi mil rha to PhonePe/GPay screenshot daalein', 'UTR नंबर न मिले तो सीधे पेमेंट स्क्रीनशॉट चुनें')}
+                    </span>
+                  </div>
+                </div>
+                <label className="relative overflow-hidden min-h-[36px] px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-400 text-slate-900 dark:text-amber-300 text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+                  {receiptBusy ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {receiptBusy
+                      ? t('Wait...', 'रुकें...')
+                      : receiptDataUrl
+                      ? t('Change Photo', 'बदलें')
+                      : t('Choose Screenshot', 'स्क्रीनशॉट चुनें')}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={receiptBusy}
+                    onChange={handleUploadPaymentScreenshot}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
+                </label>
+              </div>
+
               {docFeeError && (
                 <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 font-semibold text-[11px]">
                   {docFeeError}
@@ -428,16 +639,16 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || receiptBusy}
                 className="w-full min-h-[44px] py-2.5 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2 transition-colors"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
                   {submitting
-                    ? 'Submitting UTR...'
+                    ? t('Submitting Payment...', 'जमा हो रहा है...')
                     : checklist.docFeeStatus === 'Under Verification'
-                    ? `Update ₹${feeAmount} Payment UTR (${checklist.docFeeUtr})`
-                    : `Confirm ₹${feeAmount} Payment & Submit UTR ✓`}
+                    ? t(`Update ₹${feeAmount} Payment Proof (${checklist.docFeeUtr})`, `₹${feeAmount} पेमेंट अपडेट करें (${checklist.docFeeUtr})`)
+                    : t(`Confirm ₹${feeAmount} Payment & Submit ✓`, `₹${feeAmount} पेमेंट सबमिट करें ✓`)}
                 </span>
               </button>
             </form>
@@ -573,8 +784,13 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
   const handleVerifyOtpAndAcceptSanction = (e: React.FormEvent) => {
     e.preventDefault();
     setESignError(null);
+    const showRbi = shouldShowRbi(cms);
     if (!kfsConsentChecked) {
-      setESignError('Please check the consent box to confirm RBI KFS & Final Approval terms.');
+      setESignError(
+        showRbi
+          ? 'Please check the consent box to confirm RBI KFS & Final Approval terms.'
+          : 'Please check the consent box to confirm KFS & Final Approval terms.'
+      );
       return;
     }
     if (!generatedOtp) {
@@ -597,7 +813,9 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
           eSignReference: eSignRef,
           eSignDeviceSummary: 'Verified OTP e-Sign (Mobile/Web)',
         },
-        'Final Approval & RBI KFS Digitally e-Signed via OTP',
+        showRbi
+          ? 'Final Approval & RBI KFS Digitally e-Signed via OTP'
+          : 'Final Approval & KFS Digitally e-Signed via OTP',
         `Borrower ${app.customer.fullName} completed 4-digit OTP KFS acceptance (${eSignRef}) for ${formatINR(kfsSummary.principal)} @ ${kfsSummary.roi}% p.a.`
       );
       void emitFinTechWebhookEvent({
@@ -779,7 +997,9 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
             )}
           </div>
           <h4 className="font-extrabold text-slate-900 dark:text-white">
-            {t('Final Approval & RBI KFS e-Sign', 'फाइनल अप्रूवल व KFS OTP साइन')}
+            {shouldShowRbi(cms)
+              ? t('Final Approval & RBI KFS e-Sign', 'फाइनल अप्रूवल व RBI KFS OTP साइन')
+              : t('Final Approval & KFS e-Sign', 'फाइनल अप्रूवल व KFS OTP साइन')}
           </h4>
           <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
             {t(
@@ -1005,7 +1225,9 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
                 <FileCheck2 className="w-5 h-5 text-amber-700 dark:text-amber-400" />
                 <div>
                   <span className="text-[10px] font-mono uppercase tracking-wider text-amber-900 dark:text-amber-300 block">
-                    RBI KFS Consent &amp; Final Approval e-Sign
+                    {shouldShowRbi(cms)
+                      ? 'RBI KFS Consent & Final Approval e-Sign'
+                      : 'KFS Consent & Final Approval e-Sign'}
                   </span>
                   <h4 className="text-sm font-extrabold text-slate-950 dark:text-white">
                     Sanction Agreement e-Sign ({app.id}) · {deriveLoanAccountId(app)}
@@ -1045,7 +1267,9 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
                   </div>
                 </div>
                 <p className="text-[11px] text-amber-900 dark:text-amber-300 font-medium">
-                  Net Bank Credit: <strong className="font-mono">{formatINR(kfsSummary.netDisbursalAmount)}</strong> · 3-Day RBI Cooling-Off Period active.
+                  Net Bank Credit: <strong className="font-mono">{formatINR(kfsSummary.netDisbursalAmount)}</strong>
+                  {isZeroProcessingFeeActive(cms) ? ' · ₹0 Zero Processing Fee' : ''}
+                  {shouldShowRbi(cms) ? ' · 3-Day RBI Cooling-Off Period active.' : ' · 3-Day Cooling-Off Period active.'}
                 </p>
               </div>
 
@@ -1057,7 +1281,13 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
                   className="mt-0.5 w-4 h-4 accent-amber-400 shrink-0"
                 />
                 <span className="text-slate-700 dark:text-slate-300 leading-relaxed">
-                  I, <strong>{app.customer.fullName}</strong>, confirm receipt of the Official Sanction Letter &amp; RBI KFS and authorize NACH setup with <strong>{app.assignedPartner}</strong>.
+                  I, <strong>{app.customer.fullName}</strong>, confirm receipt of the Official Sanction Letter &amp;{' '}
+                  {shouldShowRbi(cms) ? 'RBI KFS' : 'Key Fact Statement (KFS)'} and authorize NACH setup with{' '}
+                  <strong>
+                    {shouldShowPartners(cms) && app.assignedPartner !== 'Unassigned'
+                      ? app.assignedPartner
+                      : cms.companyLegalName}
+                  </strong>.
                 </span>
               </label>
 

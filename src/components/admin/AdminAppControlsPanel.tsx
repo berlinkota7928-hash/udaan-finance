@@ -13,12 +13,18 @@ import {
   updateLoanProductConfig,
   getRegisteredClients,
   getApplications,
+  updateApplication,
   addClientNotification,
+  buildNotificationForApplication,
+  formatFormalEmailText,
+  buildPremiumBankingEmailHtml,
 } from '../../utils/storage';
+import { emitFinTechWebhookEvent, sendTransactionalEmailApi } from '../../utils/webhookClient';
 import { buildQrMatrixCells } from '../../utils/hdDocumentGenerator';
 import { formatINR, formatDate } from '../../utils/formatters';
 import {
   Check,
+  CheckCircle2,
   Megaphone,
   Gift,
   Sliders,
@@ -36,6 +42,8 @@ import {
   MapPin,
   Send,
   Bell,
+  Unlock,
+  X,
 } from 'lucide-react';
 
 export const AdminAppControlsPanel: React.FC = () => {
@@ -51,6 +59,11 @@ export const AdminAppControlsPanel: React.FC = () => {
   const [alsoUpdateBanner, setAlsoUpdateBanner] = useState<boolean>(false);
   const [triggerDevicePush, setTriggerDevicePush] = useState<boolean>(true);
   const [clientsTick, setClientsTick] = useState<number>(0);
+  const [previewReceiptModal, setPreviewReceiptModal] = useState<{
+    url: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
 
   useEffect(() => {
     const onSync = () => {
@@ -277,6 +290,131 @@ export const AdminAppControlsPanel: React.FC = () => {
     setConfig(next);
     saveAppConfig(next);
     flashNotice('Company QR, UPI ID & ₹' + (next.documentationFeeAmount ?? 999) + ' Documentation Fee published live!');
+  };
+
+  const handleBulkDocFeeVisibility = (enable: boolean) => {
+    const feeAmt = config.documentationFeeAmount ?? 999;
+    const nowIso = new Date().toISOString();
+    const allApps = getApplications();
+    let count = 0;
+    allApps.forEach((app) => {
+      if (app.status === 'rejected' || app.status === 'disbursed') return;
+      const dc = app.disbursalChecklist || {
+        pennyDropVerified: false,
+        eMandateStatus: 'Not Started' as const,
+      };
+      if (dc.docFeeStatus === 'Verified Paid') return;
+      if (enable && app.status !== 'approved') return;
+      if (Boolean(dc.docFeeEnabledByAdmin) === enable) return;
+      updateApplication(app.id, {
+        disbursalChecklist: {
+          ...dc,
+          docFeeEnabledByAdmin: enable,
+          docFeeEnabledAt: enable ? nowIso : undefined,
+          docFeeAmount: dc.docFeeAmount || feeAmt,
+          docFeeStatus: dc.docFeeStatus || 'Pending Payment',
+        },
+      });
+      count += 1;
+    });
+    if (!enable && config.enableDocFeePaymentPage === true) {
+      const next = { ...config, enableDocFeePaymentPage: false };
+      setConfig(next);
+      saveAppConfig(next);
+    }
+    setClientsTick((n) => n + 1);
+    flashNotice(
+      enable
+        ? `Enabled ₹${feeAmt} QR Payment option on ${count} approved unpaid file(s)!`
+        : `Hidden ₹${feeAmt} QR Payment option on ${count} unpaid file(s) & paused Global Pre-Approval QR.`
+    );
+  };
+
+  const handleVerifyOrResetDocFeeInDesk = (appId: string, action: 'verify' | 'reset') => {
+    const targetApp = getApplications().find((a) => a.id === appId);
+    if (!targetApp) return;
+    const dc = targetApp.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const nowIso = new Date().toISOString();
+    const feeAmt = dc.docFeeAmount || config.documentationFeeAmount || 999;
+    const utrNote = dc.docFeeUtr ? ` (UTR: ${dc.docFeeUtr})` : '';
+
+    if (action === 'verify') {
+      const updated = updateApplication(targetApp.id, {
+        disbursalChecklist: {
+          ...dc,
+          docFeeEnabledByAdmin: true,
+          docFeeAmount: feeAmt,
+          docFeeStatus: 'Verified Paid',
+          docFeeVerifiedAt: nowIso,
+          docFeeAdminRemark: undefined,
+        },
+        timeline: [
+          {
+            id: `tl-${Date.now()}`,
+            timestamp: nowIso,
+            title: `₹${feeAmt} Documentation Fee Verified Paid`,
+            description: `Admin accounts desk confirmed receipt of ₹${feeAmt} payment${utrNote}.`,
+            actor: 'Udaan Finance Accounts Desk',
+            stage: targetApp.status,
+            isClientVisible: true,
+          },
+          ...targetApp.timeline,
+        ],
+      });
+      if (updated) {
+        const notif = buildNotificationForApplication(
+          updated,
+          `₹${feeAmt} Documentation Fee Verified ✓ (${updated.id})`,
+          `Your ₹${feeAmt} documentation payment${utrNote} is confirmed by Udaan Finance.`,
+          'Udaan Finance Accounts Desk'
+        );
+        addClientNotification(notif);
+        void sendTransactionalEmailApi({
+          toEmail: notif.clientEmail,
+          toName: notif.clientName,
+          subject: notif.emailSubject,
+          textBody: formatFormalEmailText(notif, updated),
+          htmlBody: buildPremiumBankingEmailHtml(notif, updated),
+          applicationId: updated.id,
+        });
+        void emitFinTechWebhookEvent({
+          eventType: 'documentation_fee.verified',
+          applicationId: updated.id,
+          partnerName: updated.assignedPartner,
+          status: updated.status,
+          summary: `Admin verified ₹${feeAmt} documentation fee${utrNote}`,
+        });
+      }
+      flashNotice(`₹${feeAmt} marked Verified Paid for ${targetApp.customer.fullName} (${targetApp.id})!`);
+    } else {
+      updateApplication(targetApp.id, {
+        disbursalChecklist: {
+          ...dc,
+          docFeeEnabledByAdmin: true,
+          docFeeAmount: feeAmt,
+          docFeeStatus: 'Pending Payment',
+          docFeeAdminRemark:
+            'Please upload a clear payment screenshot or valid 12-digit UTR after paying ₹' + feeAmt + '.',
+        },
+        timeline: [
+          {
+            id: `tl-${Date.now()}`,
+            timestamp: nowIso,
+            title: `₹${feeAmt} Payment Proof Re-upload Requested`,
+            description: `Admin requested customer to re-submit valid UTR / payment screenshot for ₹${feeAmt} fee.`,
+            actor: 'Udaan Finance Accounts Desk',
+            stage: targetApp.status,
+            isClientVisible: true,
+          },
+          ...targetApp.timeline,
+        ],
+      });
+      flashNotice(`Reset ₹${feeAmt} status to Pending Payment for ${targetApp.customer.fullName}.`);
+    }
+    setClientsTick((n) => n + 1);
   };
 
   const clientFeatureToggles: {
@@ -591,25 +729,33 @@ export const AdminAppControlsPanel: React.FC = () => {
                   )}
                 </div>
 
-                {/* Admin Control Toggles (Optional Pre-Approval Override; default OFF — ₹999 unlocks per client on Approval) */}
-                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {/* Admin Control Toggles */}
+                <div className="sm:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                   {[
                     {
-                      key: 'redirectToDocFeeAfterSubmit' as const,
-                      title: 'Pre-Approval Redirect (Optional)',
-                      desc: `Default OFF. Enable only if you want unapproved Step 5 submissions to redirect to ₹${feeAmt} QR before sanction.`,
+                      key: 'autoEnableDocFeeOnApprove' as const,
+                      value: config.autoEnableDocFeeOnApprove !== false,
+                      title: 'Auto-Enable on Approval',
+                      desc: `ON: Every loan you Approve unlocks ₹${feeAmt} QR automatically.`,
                     },
                     {
                       key: 'enableDocFeePaymentPage' as const,
-                      title: `Allow Pre-Approval ₹${feeAmt} Access (Optional)`,
-                      desc: `Default OFF. ₹${feeAmt} payment unlocks automatically per client only after you Approve their loan in Applications Desk.`,
+                      value: config.enableDocFeePaymentPage === true,
+                      title: `Global ₹${feeAmt} Pre-Approval QR`,
+                      desc: `ON: Show ₹${feeAmt} Pay Card on Home & Tracker for ALL active files.`,
+                    },
+                    {
+                      key: 'redirectToDocFeeAfterSubmit' as const,
+                      value: config.redirectToDocFeeAfterSubmit === true,
+                      title: 'Auto-Open QR After Apply',
+                      desc: `ON: Immediately open ₹${feeAmt} QR screen right after customer submits loan.`,
                     },
                   ].map((ctrl) => {
-                    const isOn = config[ctrl.key] === true;
+                    const isOn = ctrl.value;
                     return (
                       <div
                         key={ctrl.key}
-                        className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
                           isOn
                             ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60'
                             : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
@@ -625,7 +771,17 @@ export const AdminAppControlsPanel: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleQuickToggle(ctrl.key, ctrl.title)}
+                          onClick={() => {
+                            if (ctrl.key === 'autoEnableDocFeeOnApprove') {
+                              const nextVal = !(config.autoEnableDocFeeOnApprove !== false);
+                              const next = { ...config, autoEnableDocFeeOnApprove: nextVal };
+                              setConfig(next);
+                              saveAppConfig(next);
+                              flashNotice(`${ctrl.title}: ${nextVal ? 'ON' : 'OFF'}`);
+                            } else {
+                              handleQuickToggle(ctrl.key, ctrl.title);
+                            }
+                          }}
                           className={`px-3 py-1.5 rounded-lg font-black text-[11px] shrink-0 transition-colors ${
                             isOn
                               ? 'bg-emerald-600 text-white hover:bg-emerald-500'
@@ -682,9 +838,180 @@ export const AdminAppControlsPanel: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Bulk QR Controls & Live Customer Payment Screenshot / UTR Queue */}
+            {(() => {
+              void clientsTick;
+              const allApps = getApplications().filter(
+                (a) => a.status !== 'rejected' && a.status !== 'disbursed'
+              );
+              const underReviewApps = allApps.filter(
+                (a) => a.disbursalChecklist?.docFeeStatus === 'Under Verification'
+              );
+              const verifiedPaidApps = getApplications().filter(
+                (a) => a.disbursalChecklist?.docFeeStatus === 'Verified Paid'
+              );
+              const approvedUnpaidApps = allApps.filter(
+                (a) =>
+                  a.status === 'approved' &&
+                  a.disbursalChecklist?.docFeeStatus !== 'Verified Paid'
+              );
+              return (
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <strong className="text-slate-900 dark:text-white">
+                        Live ₹{feeAmt} Collection &amp; Verification Queue:
+                      </strong>
+                      <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 font-bold text-[11px]">
+                        {underReviewApps.length} Under Review
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[11px]">
+                        {approvedUnpaidApps.length} Approved Unpaid
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold text-[11px]">
+                        {verifiedPaidApps.length} Verified Paid
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleBulkDocFeeVisibility(true)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        <span>Enable ₹{feeAmt} QR for All Approved Unpaid</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBulkDocFeeVisibility(false)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-700 dark:text-slate-200 hover:text-rose-700 border border-slate-200 dark:border-slate-700 font-bold text-[11px] inline-flex items-center gap-1"
+                      >
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>Hide Unpaid Everywhere</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {underReviewApps.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      No ₹{feeAmt} payment UTR / screenshots awaiting verification right now. As soon as any client pays and uploads their screenshot or UTR, it appears right here for 1-click approval.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {underReviewApps.map((appItem) => {
+                        const dc = appItem.disbursalChecklist!;
+                        return (
+                          <div
+                            key={appItem.id}
+                            className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/70 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {dc.docFeeReceiptDataUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewReceiptModal({
+                                      url: dc.docFeeReceiptDataUrl!,
+                                      title: `${appItem.customer.fullName} — ₹${dc.docFeeAmount || feeAmt} Payment Screenshot`,
+                                      subtitle: `App #${appItem.id} · ${dc.docFeePaymentApp || 'UPI'} · UTR ${dc.docFeeUtr || 'Attached'}`,
+                                    })
+                                  }
+                                  className="w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-500 shrink-0 hover:opacity-90"
+                                  title="Inspect Payment Screenshot"
+                                >
+                                  <img
+                                    src={dc.docFeeReceiptDataUrl}
+                                    alt="Payment Screenshot"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ) : (
+                                <div className="w-10 h-10 rounded-lg bg-amber-200/70 dark:bg-amber-900/50 text-amber-900 dark:text-amber-300 flex items-center justify-center shrink-0">
+                                  <QrCode className="w-5 h-5" />
+                                </div>
+                              )}
+                              <div className="min-w-0 space-y-0.5">
+                                <strong className="text-slate-900 dark:text-white block truncate">
+                                  {appItem.customer.fullName} ({appItem.customer.mobile})
+                                </strong>
+                                <span className="font-mono text-[10px] text-amber-900 dark:text-amber-200 block truncate">
+                                  App #{appItem.id} · {dc.docFeePaymentApp || 'UPI'} · UTR: {dc.docFeeUtr || 'Screenshot'}
+                                </span>
+                                {dc.docFeePayerUpi && (
+                                  <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                                    UPI: {dc.docFeePayerUpi}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyOrResetDocFeeInDesk(appItem.id, 'verify')}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] inline-flex items-center gap-1"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Verify Paid ✓</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyOrResetDocFeeInDesk(appItem.id, 'reset')}
+                                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 font-bold text-[11px]"
+                              >
+                                Re-submit
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         );
       })()}
+
+      {previewReceiptModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewReceiptModal(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-lg w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <strong className="text-xs sm:text-sm font-black text-slate-900 dark:text-white block truncate">
+                  {previewReceiptModal.title}
+                </strong>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 block truncate">
+                  {previewReceiptModal.subtitle}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptModal(null)}
+                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-950 flex items-center justify-center max-h-[75vh]">
+              <img
+                src={previewReceiptModal.url}
+                alt={previewReceiptModal.title}
+                className="max-h-[68vh] w-auto object-contain rounded-xl"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Section 1: Master Client Feature Visibility Matrix */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200/80 dark:border-slate-800 shadow-xs p-5 space-y-4">

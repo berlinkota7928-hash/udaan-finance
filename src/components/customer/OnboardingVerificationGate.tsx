@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RegisteredClient } from '../../types/loan';
-import { updateRegisteredClient } from '../../utils/storage';
+import { getWebsiteConfig, updateRegisteredClient } from '../../utils/storage';
+import { shouldShowRbi } from '../../utils/presentationFilter';
 import { recordClientSecurityEvent } from '../../utils/fraudTelemetry';
 import { useLanguage } from '../../utils/i18n';
 import {
@@ -77,12 +78,18 @@ export const OnboardingVerificationGate: React.FC<OnboardingVerificationGateProp
 
   const handleCaptureGps = async () => {
     if (isGpsLocked) return;
+    const showRbi = shouldShowRbi(getWebsiteConfig());
     if (!consentChecked) {
       setGpsNotice(
-        t(
-          'Please confirm RBI verification consent above first.',
-          'कृपया पहले ऊपर RBI सत्यापन सहमति चेकबॉक्स चुनें।'
-        )
+        showRbi
+          ? t(
+              'Please confirm RBI verification consent above first.',
+              'कृपया पहले ऊपर RBI सत्यापन सहमति चेकबॉक्स चुनें।'
+            )
+          : t(
+              'Please confirm digital verification consent above first.',
+              'कृपया पहले ऊपर डिजिटल सत्यापन सहमति चेकबॉक्स चुनें।'
+            )
       );
       return;
     }
@@ -130,12 +137,14 @@ export const OnboardingVerificationGate: React.FC<OnboardingVerificationGateProp
 
   if (!shouldShowModal) return null;
 
+  const showRbi = shouldShowRbi(getWebsiteConfig());
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="RBI Live GPS Verification Gate"
+      aria-label={showRbi ? 'RBI Live GPS Verification Gate' : 'Live GPS Verification Gate'}
     >
       <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
         {/* Header */}
@@ -146,7 +155,9 @@ export const OnboardingVerificationGate: React.FC<OnboardingVerificationGateProp
             </div>
             <div className="min-w-0">
               <strong className="text-sm sm:text-base font-black block truncate">
-                {t('RBI Anti-Fraud GPS Verification', 'RBI एंटी-फ्रॉड GPS सत्यापन')}
+                {showRbi
+                  ? t('RBI Anti-Fraud GPS Verification', 'RBI एंटी-फ्रॉड GPS सत्यापन')
+                  : t('Anti-Fraud Live GPS Verification', 'एंटी-फ्रॉड लाइव GPS सत्यापन')}
               </strong>
               <span className="text-[11px] text-slate-300 block">
                 {completedCount}/1 {t('Step Completed · Zero SMS/Contacts Access', 'चरण पूरा · कोई SMS या कॉन्टैक्ट एक्सेस नहीं')}
@@ -192,7 +203,9 @@ export const OnboardingVerificationGate: React.FC<OnboardingVerificationGateProp
             />
             <span className="text-slate-700 dark:text-slate-200 leading-relaxed">
               <strong className="text-emerald-900 dark:text-emerald-300 block mb-0.5">
-                {t('Explicit RBI Digital Lending Consent', 'RBI डिजिटल लेंडिंग सहमति')}
+                {showRbi
+                  ? t('Explicit RBI Digital Lending Consent', 'RBI डिजिटल लेंडिंग सहमति')
+                  : t('Explicit Digital Lending Consent', 'डिजिटल लोन सत्यापन सहमति')}
               </strong>
               {t(
                 'I voluntarily allow one-time Live GPS Location verification for Udaan Finance loan underwriting & fraud prevention. My personal SMS inbox, Contacts, and Call Logs are NEVER accessed.',

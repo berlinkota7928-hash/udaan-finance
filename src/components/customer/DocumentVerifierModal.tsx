@@ -3,6 +3,7 @@ import { VerificationRecord } from '../../types/loan';
 import { fetchVerificationRecordFromCloud } from '../../utils/cloudSync';
 import { verifyDocumentOnServerApi } from '../../utils/webhookClient';
 import { findLocalVerificationRecord, getWebsiteConfig } from '../../utils/storage';
+import { shouldShowPartners, shouldShowRbi } from '../../utils/presentationFilter';
 import { UdaanQrPassSvg } from '../common/UdaanQrPassSvg';
 import { formatINR } from '../../utils/formatters';
 import { useLanguage } from '../../utils/i18n';
@@ -194,9 +195,15 @@ export const DocumentVerifierModal: React.FC<DocumentVerifierModalProps> = ({
                 </div>
                 <div>
                   <span className="text-slate-400 text-[10px] block uppercase">
-                    {isBorrowerPass ? 'Matched Partner Desk' : 'Lending Partner'}
+                    {shouldShowPartners(cms)
+                      ? isBorrowerPass
+                        ? 'Matched Partner Desk'
+                        : 'Lending Partner'
+                      : 'Credit Desk'}
                   </span>
-                  <strong className="text-slate-900 dark:text-white font-bold">{result.partnerName}</strong>
+                  <strong className="text-slate-900 dark:text-white font-bold">
+                    {shouldShowPartners(cms) ? result.partnerName : cms.companyLegalName}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-slate-400 text-[10px] block uppercase">Status</span>
@@ -233,10 +240,15 @@ export const DocumentVerifierModal: React.FC<DocumentVerifierModalProps> = ({
               <div className="flex items-center gap-2 text-[11px] text-emerald-900 dark:text-emerald-200 bg-emerald-100/70 dark:bg-emerald-950/60 px-3 py-2 rounded-xl border border-transparent dark:border-emerald-800/60">
                 <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span>
-                  {t(
-                    'Borrower PII is privacy-masked per RBI Digital Lending norms. Authorized DSA Code:',
-                    'RBI डिजिटल लेंडिंग नियमों के तहत ग्राहक का नाम सुरक्षित रखा गया है। अधिकृत DSA कोड:'
-                  )}{' '}
+                  {shouldShowRbi(cms)
+                    ? t(
+                        'Borrower PII is privacy-masked per RBI Digital Lending norms. Authorized DSA Code:',
+                        'RBI डिजिटल लेंडिंग नियमों के तहत ग्राहक का नाम सुरक्षित रखा गया है। अधिकृत DSA कोड:'
+                      )
+                    : t(
+                        'Borrower PII is privacy-masked under verified data protection norms. Authorized DSA Code:',
+                        'डेटा सुरक्षा नियमों के तहत ग्राहक की जानकारी सुरक्षित रखी गई है। अधिकृत DSA कोड:'
+                      )}{' '}
                   <strong className="font-mono">{cms.dsaCode}</strong>
                 </span>
               </div>

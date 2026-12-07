@@ -13,6 +13,7 @@ import {
   UserCheck,
   Landmark,
   AlertTriangle,
+  Upload,
 } from 'lucide-react';
 
 export interface LightboxDocumentInput {
@@ -58,6 +59,11 @@ interface AdminDocumentLightboxProps {
   onClose: () => void;
   onVerifyAndLock?: (reviewNote?: string) => void;
   onEnableReupload?: (reviewNote?: string) => void;
+  onAdminUploadReplacement?: (
+    file: File,
+    markVerified: boolean,
+    reviewNote?: string
+  ) => Promise<void> | void;
 }
 
 export const AdminDocumentLightbox: React.FC<AdminDocumentLightboxProps> = ({
@@ -66,10 +72,25 @@ export const AdminDocumentLightbox: React.FC<AdminDocumentLightboxProps> = ({
   onClose,
   onVerifyAndLock,
   onEnableReupload,
+  onAdminUploadReplacement,
 }) => {
   const [zoom, setZoom] = useState<number>(1);
   const [rotation, setRotation] = useState<number>(0);
   const [note, setNote] = useState<string>(doc.reviewNote || '');
+  const [verifyOnUpload, setVerifyOnUpload] = useState<boolean>(true);
+  const [uploadingFile, setUploadingFile] = useState<boolean>(false);
+
+  const handleFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onAdminUploadReplacement) return;
+    setUploadingFile(true);
+    try {
+      await onAdminUploadReplacement(file, verifyOnUpload, note.trim() || undefined);
+    } finally {
+      setUploadingFile(false);
+    }
+  };
 
   const dataUrl = doc.fileDataUrl;
   const isPdf =
@@ -210,9 +231,22 @@ export const AdminDocumentLightbox: React.FC<AdminDocumentLightboxProps> = ({
                 </strong>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {doc.status === 'Not Uploaded'
-                    ? 'Send the "Ask Docs" WhatsApp template to request Aadhaar / PAN / Bank Statement upload.'
-                    : `File "${doc.fileName}" (${doc.fileSize || 'File'}) was recorded without an inline preview (e.g. PDF larger than 520 KB or legacy upload). Click "Enable Re-upload" below if you need the client to re-upload a clear Aadhaar/PAN photo.`}
+                    ? 'You can upload this document directly from Admin Desk right now, or ask the client via WhatsApp.'
+                    : `File "${doc.fileName}" (${doc.fileSize || 'File'}) was recorded without an inline preview (e.g. PDF larger than 330 KB or legacy upload). You can upload a compressed photo/PDF here as Admin or click "Enable Re-upload".`}
                 </p>
+                {onAdminUploadReplacement && (
+                  <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer shadow-sm">
+                    <Upload className="w-4 h-4" />
+                    <span>{uploadingFile ? 'Uploading & Syncing...' : `Upload ${doc.name} as Admin`}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      className="hidden"
+                      disabled={uploadingFile}
+                      onChange={handleFileChosen}
+                    />
+                  </label>
+                )}
               </div>
             )}
           </div>
@@ -341,9 +375,9 @@ export const AdminDocumentLightbox: React.FC<AdminDocumentLightboxProps> = ({
               </div>
             </div>
 
-            {(onVerifyAndLock || onEnableReupload) && (
+            {(onVerifyAndLock || onEnableReupload || onAdminUploadReplacement) && (
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                {onVerifyAndLock && (
+                {onVerifyAndLock && doc.status !== 'Not Uploaded' && (
                   <button
                     type="button"
                     onClick={() => onVerifyAndLock(note.trim() || undefined)}
@@ -362,7 +396,38 @@ export const AdminDocumentLightbox: React.FC<AdminDocumentLightboxProps> = ({
                   </button>
                 )}
 
-                {onEnableReupload && (
+                {onAdminUploadReplacement && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-amber-300 dark:border-amber-700/70 space-y-2">
+                    <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={verifyOnUpload}
+                        onChange={(e) => setVerifyOnUpload(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded accent-emerald-600"
+                      />
+                      <span>Mark Verified &amp; Locked immediately 🔒</span>
+                    </label>
+                    <label className="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-400 dark:text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingFile
+                          ? 'Uploading & Syncing...'
+                          : doc.status === 'Not Uploaded'
+                          ? 'Upload File as Admin'
+                          : 'Upload / Replace File as Admin'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*,.pdf"
+                        className="hidden"
+                        disabled={uploadingFile}
+                        onChange={handleFileChosen}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {onEnableReupload && doc.status !== 'Not Uploaded' && (
                   <button
                     type="button"
                     onClick={() => onEnableReupload(note.trim() || undefined)}

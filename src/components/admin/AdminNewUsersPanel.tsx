@@ -38,6 +38,10 @@ import {
   LightboxDocumentInput,
 } from './AdminDocumentLightbox';
 import {
+  adminUploadClientDocument,
+} from '../../utils/adminDocUpload';
+import { DocumentItem } from '../../types/loan';
+import {
   Ban,
   Calendar,
   CalendarDays,
@@ -62,6 +66,7 @@ import {
   Sparkles,
   StickyNote,
   Unlock,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
@@ -178,14 +183,29 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
           fromClient: true,
         })),
       ];
-      const aadhaarEntry =
+      const aadhaarFrontEntry =
         allAppDocs.find(
-          (d) => /aadhaar|uid/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded' && Boolean(d.doc.fileDataUrl)
+          (d) => /aadhaar.*front|front.*aadhaar/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded' && Boolean(d.doc.fileDataUrl)
         ) ||
         allAppDocs.find(
-          (d) => /aadhaar|uid/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
+          (d) =>
+            (/aadhaar.*front|front.*aadhaar/i.test(d.doc.name) ||
+              (/aadhaar|uid/i.test(d.doc.name) && !/back/i.test(d.doc.name))) &&
+            d.doc.status !== 'Not Uploaded'
         ) ||
-        allAppDocs.find((d) => /aadhaar|uid/i.test(d.doc.name));
+        allAppDocs.find(
+          (d) =>
+            /aadhaar.*front|front.*aadhaar/i.test(d.doc.name) ||
+            (/aadhaar|uid/i.test(d.doc.name) && !/back/i.test(d.doc.name))
+        );
+      const aadhaarBackEntry =
+        allAppDocs.find(
+          (d) => /aadhaar.*back|back.*aadhaar/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded' && Boolean(d.doc.fileDataUrl)
+        ) ||
+        allAppDocs.find(
+          (d) => /aadhaar.*back|back.*aadhaar/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded'
+        ) ||
+        allAppDocs.find((d) => /aadhaar.*back|back.*aadhaar/i.test(d.doc.name));
       const panEntry =
         allAppDocs.find(
           (d) => /\bpan\b/i.test(d.doc.name) && d.doc.status !== 'Not Uploaded' && Boolean(d.doc.fileDataUrl)
@@ -208,7 +228,8 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
           (d) => (d.doc.category === 'Banking' || /bank statement/i.test(d.doc.name)) && d.doc.status !== 'Not Uploaded'
         );
 
-      const hasAadhaarDoc = Boolean(aadhaarEntry && aadhaarEntry.doc.status !== 'Not Uploaded');
+      const hasAadhaarFrontDoc = Boolean(aadhaarFrontEntry && aadhaarFrontEntry.doc.status !== 'Not Uploaded');
+      const hasAadhaarBackDoc = Boolean(aadhaarBackEntry && aadhaarBackEntry.doc.status !== 'Not Uploaded');
       const hasPanDoc = Boolean(panEntry && panEntry.doc.status !== 'Not Uploaded');
       const hasSelfieDoc = Boolean(client.kycSelfieDataUrl || selfieEntry?.doc.fileDataUrl || client.kycSelfieCapturedAt);
       const hasBankDoc = Boolean(
@@ -217,14 +238,21 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
           (bankEntry && bankEntry.doc.status !== 'Not Uploaded')
       );
       const hasAnyPreview = Boolean(
-        aadhaarEntry?.doc.fileDataUrl ||
+        aadhaarFrontEntry?.doc.fileDataUrl ||
+          aadhaarBackEntry?.doc.fileDataUrl ||
           panEntry?.doc.fileDataUrl ||
           client.kycSelfieDataUrl ||
           selfieEntry?.doc.fileDataUrl ||
           client.bankStatementFileDataUrl ||
           bankEntry?.doc.fileDataUrl
       );
-      const docsUploadedCount = [hasAadhaarDoc, hasPanDoc, hasSelfieDoc, hasBankDoc].filter(Boolean).length;
+      const docsUploadedCount = [
+        hasAadhaarFrontDoc,
+        hasAadhaarBackDoc,
+        hasPanDoc,
+        hasSelfieDoc,
+        hasBankDoc,
+      ].filter(Boolean).length;
 
       const dupMeta = latestApp
         ? getDuplicateColumnMeta(latestApp, applications, duplicateAttempts)
@@ -253,11 +281,13 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
         linkedApps,
         latestApp,
         latestLog,
-        aadhaarEntry,
+        aadhaarFrontEntry,
+        aadhaarBackEntry,
         panEntry,
         selfieEntry,
         bankEntry,
-        hasAadhaarDoc,
+        hasAadhaarFrontDoc,
+        hasAadhaarBackDoc,
         hasPanDoc,
         hasSelfieDoc,
         hasBankDoc,
@@ -360,76 +390,82 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
 
   const handleOpenDocLightbox = (
     u: (typeof enrichedUsers)[number],
-    docType: 'aadhaar' | 'pan' | 'selfie' | 'bank'
+    docType: 'aadhaar_front' | 'aadhaar_back' | 'pan' | 'selfie' | 'bank'
   ) => {
     const borrower = buildBorrowerCtx(u);
-    if (docType === 'aadhaar') {
-      const entry = u.aadhaarEntry;
-      if (!entry) return;
+    if (docType === 'aadhaar_front' || docType === 'aadhaar_back') {
+      const isFront = docType === 'aadhaar_front';
+      const entry = isFront ? u.aadhaarFrontEntry : u.aadhaarBackEntry;
       setLightboxState({
         doc: {
-          id: entry.doc.id,
-          name: entry.doc.name,
-          category: entry.doc.category,
-          fileName: entry.doc.fileName,
-          fileSize: entry.doc.fileSize,
-          uploadedAt: entry.doc.uploadedAt,
-          status: entry.doc.status,
-          fileDataUrl: entry.doc.fileDataUrl,
-          mimeType: entry.doc.mimeType,
-          reviewNote: entry.doc.reviewNote,
+          id: entry?.doc.id || `${docType}-${u.client.id}`,
+          name:
+            entry?.doc.name ||
+            (isFront ? 'Aadhaar Card (Front Side)' : 'Aadhaar Card (Back Side)'),
+          category: entry?.doc.category || 'Identity Proof',
+          fileName:
+            entry?.doc.fileName ||
+            (isFront ? 'Aadhaar_Front.jpg' : 'Aadhaar_Back.jpg'),
+          fileSize: entry?.doc.fileSize,
+          uploadedAt: entry?.doc.uploadedAt || u.client.createdAt,
+          status: entry?.doc.status || 'Not Uploaded',
+          fileDataUrl: entry?.doc.fileDataUrl,
+          mimeType: entry?.doc.mimeType,
+          reviewNote: entry?.doc.reviewNote,
         },
         borrower,
-        sourceApp: entry.app,
-        sourceDocId: entry.doc.id,
+        sourceApp: entry?.app || u.latestApp,
+        sourceDocId: entry?.doc.id,
         sourceClient: u.client,
-        clientGate: entry.fromClient ? 'kyc_doc' : undefined,
+        clientGate: 'kyc_doc',
       });
       return;
     }
 
     if (docType === 'pan') {
       const entry = u.panEntry;
-      if (!entry) return;
       setLightboxState({
         doc: {
-          id: entry.doc.id,
-          name: entry.doc.name,
-          category: entry.doc.category,
-          fileName: entry.doc.fileName,
-          fileSize: entry.doc.fileSize,
-          uploadedAt: entry.doc.uploadedAt,
-          status: entry.doc.status,
-          fileDataUrl: entry.doc.fileDataUrl,
-          mimeType: entry.doc.mimeType,
-          reviewNote: entry.doc.reviewNote,
+          id: entry?.doc.id || `pan-${u.client.id}`,
+          name: entry?.doc.name || 'PAN Card Copy',
+          category: entry?.doc.category || 'Identity Proof',
+          fileName: entry?.doc.fileName || 'PAN_Card.jpg',
+          fileSize: entry?.doc.fileSize,
+          uploadedAt: entry?.doc.uploadedAt || u.client.createdAt,
+          status: entry?.doc.status || 'Not Uploaded',
+          fileDataUrl: entry?.doc.fileDataUrl,
+          mimeType: entry?.doc.mimeType,
+          reviewNote: entry?.doc.reviewNote,
         },
         borrower,
-        sourceApp: entry.app,
-        sourceDocId: entry.doc.id,
+        sourceApp: entry?.app || u.latestApp,
+        sourceDocId: entry?.doc.id,
         sourceClient: u.client,
-        clientGate: entry.fromClient ? 'kyc_doc' : undefined,
+        clientGate: 'kyc_doc',
       });
       return;
     }
 
     if (docType === 'selfie') {
       const entry = u.selfieEntry;
+      const hasAnySelfie = Boolean(u.client.kycSelfieDataUrl || entry?.doc.fileDataUrl);
       setLightboxState({
         doc: {
           id: entry?.doc.id || `selfie-${u.client.id}`,
           name: 'Live Selfie / Face Liveness KYC',
           category: 'Identity Proof',
           fileName: entry?.doc.fileName || `Selfie_${u.client.id}.jpg`,
-          fileSize: entry?.doc.fileSize || 'Compressed Photo',
+          fileSize: entry?.doc.fileSize || (hasAnySelfie ? 'Compressed Photo' : undefined),
           uploadedAt: u.client.kycSelfieCapturedAt || entry?.doc.uploadedAt || u.client.createdAt,
-          status: u.client.selfieStatus || entry?.doc.status || 'Pending Review',
+          status: hasAnySelfie
+            ? u.client.selfieStatus || entry?.doc.status || 'Pending Review'
+            : 'Not Uploaded',
           fileDataUrl: u.client.kycSelfieDataUrl || entry?.doc.fileDataUrl,
           mimeType: 'image/jpeg',
           reviewNote: entry?.doc.reviewNote,
         },
         borrower,
-        sourceApp: entry?.app,
+        sourceApp: entry?.app || u.latestApp,
         sourceDocId: entry?.doc.id,
         sourceClient: u.client,
         clientGate: 'selfie',
@@ -438,21 +474,29 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
     }
 
     const entry = u.bankEntry;
+    const hasAnyBank = Boolean(
+      u.client.bankStatementUploadedAt ||
+        u.client.bankStatementFileDataUrl ||
+        (entry && entry.doc.status !== 'Not Uploaded')
+    );
     setLightboxState({
       doc: {
         id: entry?.doc.id || `bank-${u.client.id}`,
-        name: u.client.bankStatementPeriod || entry?.doc.name || 'Bank Account Statement PDF',
+        name:
+          u.client.bankStatementPeriod || entry?.doc.name || '6 Months Bank Account Statement',
         category: 'Banking',
         fileName: u.client.bankStatementFileName || entry?.doc.fileName || 'Bank_Statement.pdf',
-        fileSize: u.client.bankStatementFileSize || entry?.doc.fileSize || 'PDF / Image',
+        fileSize: u.client.bankStatementFileSize || entry?.doc.fileSize,
         uploadedAt: u.client.bankStatementUploadedAt || entry?.doc.uploadedAt || u.client.createdAt,
-        status: u.client.bankStatementStatus || entry?.doc.status || 'Pending Review',
+        status: hasAnyBank
+          ? u.client.bankStatementStatus || entry?.doc.status || 'Pending Review'
+          : 'Not Uploaded',
         fileDataUrl: u.client.bankStatementFileDataUrl || entry?.doc.fileDataUrl,
         mimeType: u.client.bankStatementMimeType || entry?.doc.mimeType,
         reviewNote: entry?.doc.reviewNote,
       },
       borrower,
-      sourceApp: entry?.app,
+      sourceApp: entry?.app || u.latestApp,
       sourceDocId: entry?.doc.id,
       sourceClient: u.client,
       clientGate: 'bank',
@@ -1118,85 +1162,88 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Row 2: Client Documents Quick View (Aadhaar / PAN / Selfie / Bank Statement) */}
+                {/* Row 2: Client Documents Quick View & 1-Tap Admin Upload (Aadhaar Front/Back / PAN / Selfie / Bank) */}
                 <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 mr-1">
                       <FileCheck2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>Uploaded Docs ({u.docsUploadedCount}/4):</span>
+                      <span>Docs ({u.docsUploadedCount}/5):</span>
                     </span>
 
-                    <button
-                      type="button"
-                      disabled={!u.aadhaarEntry}
-                      onClick={() => handleOpenDocLightbox(u, 'aadhaar')}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
-                        u.aadhaarEntry?.doc.fileDataUrl
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100'
-                          : u.hasAadhaarDoc
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-900 dark:text-amber-200'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      <ImageIcon className="w-3.5 h-3.5" />
-                      <span>
-                        Aadhaar {u.aadhaarEntry?.doc.fileDataUrl ? '· View Photo ✓' : u.hasAadhaarDoc ? '· Metadata' : '· Pending'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!u.panEntry}
-                      onClick={() => handleOpenDocLightbox(u, 'pan')}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
-                        u.panEntry?.doc.fileDataUrl
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100'
-                          : u.hasPanDoc
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-900 dark:text-amber-200'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>
-                        PAN {u.panEntry?.doc.fileDataUrl ? '· View ✓' : u.hasPanDoc ? '· Uploaded' : '· Pending'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!u.hasSelfieDoc}
-                      onClick={() => handleOpenDocLightbox(u, 'selfie')}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
-                        client.kycSelfieDataUrl || u.selfieEntry?.doc.fileDataUrl
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100'
-                          : u.hasSelfieDoc
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-900 dark:text-amber-200'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>
-                        Selfie {client.kycSelfieDataUrl || u.selfieEntry?.doc.fileDataUrl ? '· View ✓' : '· Pending'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!u.hasBankDoc}
-                      onClick={() => handleOpenDocLightbox(u, 'bank')}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors ${
-                        client.bankStatementFileDataUrl || u.bankEntry?.doc.fileDataUrl
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100'
-                          : u.hasBankDoc
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-900 dark:text-amber-200'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      <Landmark className="w-3.5 h-3.5" />
-                      <span>
-                        Bank Stmt {client.bankStatementFileDataUrl || u.bankEntry?.doc.fileDataUrl ? '· View ✓' : u.hasBankDoc ? '· Metadata' : '· Pending'}
-                      </span>
-                    </button>
+                    {[
+                      {
+                        key: 'aadhaar_front' as const,
+                        label: 'Aadhaar Front',
+                        hasPreview: Boolean(u.aadhaarFrontEntry?.doc.fileDataUrl),
+                        hasDoc: u.hasAadhaarFrontDoc,
+                        icon: ImageIcon,
+                      },
+                      {
+                        key: 'aadhaar_back' as const,
+                        label: 'Aadhaar Back',
+                        hasPreview: Boolean(u.aadhaarBackEntry?.doc.fileDataUrl),
+                        hasDoc: u.hasAadhaarBackDoc,
+                        icon: ImageIcon,
+                      },
+                      {
+                        key: 'pan' as const,
+                        label: 'PAN',
+                        hasPreview: Boolean(u.panEntry?.doc.fileDataUrl),
+                        hasDoc: u.hasPanDoc,
+                        icon: FileText,
+                      },
+                      {
+                        key: 'selfie' as const,
+                        label: 'Selfie',
+                        hasPreview: Boolean(client.kycSelfieDataUrl || u.selfieEntry?.doc.fileDataUrl),
+                        hasDoc: u.hasSelfieDoc,
+                        icon: UserCheck,
+                      },
+                      {
+                        key: 'bank' as const,
+                        label: 'Bank Stmt',
+                        hasPreview: Boolean(
+                          client.bankStatementFileDataUrl || u.bankEntry?.doc.fileDataUrl
+                        ),
+                        hasDoc: u.hasBankDoc,
+                        icon: Landmark,
+                      },
+                    ].map((chip) => {
+                      const IconComp = chip.icon;
+                      return (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          onClick={() => handleOpenDocLightbox(u, chip.key)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            chip.hasPreview
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100'
+                              : chip.hasDoc
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-900 dark:text-amber-200 hover:bg-amber-100'
+                              : 'bg-white dark:bg-slate-900 border-dashed border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-400 hover:text-amber-800 dark:hover:text-amber-300'
+                          }`}
+                          title={
+                            chip.hasPreview || chip.hasDoc
+                              ? `Click to View / Replace ${chip.label}`
+                              : `Click to Upload ${chip.label} as Admin`
+                          }
+                        >
+                          {chip.hasPreview || chip.hasDoc ? (
+                            <IconComp className="w-3.5 h-3.5" />
+                          ) : (
+                            <Upload className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                          )}
+                          <span>
+                            {chip.label}{' '}
+                            {chip.hasPreview
+                              ? '· View ✓'
+                              : chip.hasDoc
+                              ? '· Metadata'
+                              : '· Upload'}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1507,6 +1554,26 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
             onRefresh();
             setLightboxState(null);
             showToast('Re-upload enabled for client — synced live.');
+          }}
+          onAdminUploadReplacement={async (file, markVerified, reviewNote) => {
+            const client = lightboxState.sourceClient;
+            const res = await adminUploadClientDocument({
+              file,
+              docName: lightboxState.doc.name,
+              category: (lightboxState.doc.category as DocumentItem['category']) || 'Identity Proof',
+              markVerified,
+              reviewNote,
+              existingDocId: lightboxState.sourceDocId,
+              client,
+              targetApp: lightboxState.sourceApp,
+            });
+            onRefresh();
+            setLightboxState(null);
+            showToast(
+              res.skippedReason
+                ? `✓ ${res.savedDoc.name} recorded (${res.skippedReason})`
+                : `✓ ${res.savedDoc.name} uploaded & synced live to client!`
+            );
           }}
         />
       )}

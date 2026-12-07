@@ -1,26 +1,45 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { calculateEMI, formatINR } from '../../utils/formatters';
+import { getWebsiteConfig } from '../../utils/storage';
+import { WebsiteCmsConfig } from '../../types/loan';
+import {
+  isZeroProcessingFeeActive,
+  shouldShowPartners,
+} from '../../utils/presentationFilter';
 import { PartnerLogo } from '../common/BankLogos';
-import { Calculator, ArrowRight, CheckCircle2, Award } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 
 interface EmiCalculatorProps {
   onProceedWithLoan: (amount: number, tenure: number) => void;
 }
 
 export const EmiCalculator: React.FC<EmiCalculatorProps> = ({ onProceedWithLoan }) => {
-  const [loanAmount, setLoanAmount] = useState<number>(1000000); // 10 Lakhs
-  const [interestRate, setInterestRate] = useState<number>(11.5); // 11.5%
-  const [tenureMonths, setTenureMonths] = useState<number>(48); // 4 years
+  const [cms, setCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
+  const [loanAmount, setLoanAmount] = useState<number>(1000000);
+  const [interestRate, setInterestRate] = useState<number>(11.5);
+  const [tenureMonths, setTenureMonths] = useState<number>(48);
+
+  useEffect(() => {
+    const sync = () => setCms(getWebsiteConfig());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
+
+  const showPartners = shouldShowPartners(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
 
   const emi = calculateEMI(loanAmount, interestRate, tenureMonths);
   const totalAmount = emi * tenureMonths;
   const totalInterest = Math.max(0, totalAmount - loanAmount);
-  const interestPercentage = Math.round((totalInterest / totalAmount) * 100) || 0;
 
-  // Comparison across partners for this loan amount
-  const axisEstimate = calculateEMI(loanAmount, 10.49, tenureMonths);
-  const adityaBirlaEstimate = calculateEMI(loanAmount, 10.99, tenureMonths);
-  const siCrevaEstimate = calculateEMI(loanAmount, 14.50, Math.min(36, tenureMonths));
+  // Comparison estimates
+  const primeEstimate = calculateEMI(loanAmount, cms.kfsPrimeRoi || 10.5, tenureMonths);
+  const standardEstimate = calculateEMI(loanAmount, cms.kfsStandardRoi || 12.5, tenureMonths);
+  const inclusionEstimate = calculateEMI(
+    loanAmount,
+    cms.kfsInclusionRoi || 16.5,
+    Math.min(36, tenureMonths)
+  );
 
   return (
     <section className="py-16 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
@@ -28,13 +47,17 @@ export const EmiCalculator: React.FC<EmiCalculatorProps> = ({ onProceedWithLoan 
         {/* Section Title */}
         <div className="text-center max-w-2xl mx-auto space-y-2">
           <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400 uppercase tracking-wider">
-            Loan Planning Tool
+            Loan Planning Tool{zeroFee ? ' · ₹0 Processing Fee' : ''}
           </span>
           <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Interactive Loan EMI & Partner Repayment Calculator
+            {showPartners
+              ? 'Interactive Loan EMI & Partner Repayment Calculator'
+              : 'Interactive Loan EMI & Repayment Calculator'}
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Simulate your monthly installment and compare estimated EMIs across Axis Bank, Aditya Birla, Bajaj Finserv, Muthoot Finance, Piramal &amp; Si Creva NBFC.
+            {showPartners
+              ? 'Simulate your monthly installment and compare estimated EMIs across Axis Bank, Aditya Birla, Bajaj Finserv, Muthoot Finance, Piramal & Si Creva NBFC.'
+              : `Simulate your monthly installment, interest breakdown, and exact repayment schedule${zeroFee ? ' with Zero Processing Fee (₹0).' : '.'}`}
           </p>
         </div>
 
@@ -85,7 +108,7 @@ export const EmiCalculator: React.FC<EmiCalculatorProps> = ({ onProceedWithLoan 
               <div className="flex justify-between text-[11px] text-slate-400 font-mono">
                 <span>9.5% (Prime)</span>
                 <span>15.0%</span>
-                <span>24.0% (NBFC Sub-prime)</span>
+                <span>24.0% (Standard)</span>
               </div>
             </div>
 
@@ -126,27 +149,35 @@ export const EmiCalculator: React.FC<EmiCalculatorProps> = ({ onProceedWithLoan 
                 onClick={() => { setLoanAmount(1500000); setTenureMonths(48); setInterestRate(10.75); }}
                 className="min-h-[40px] text-xs bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
               >
-                ₹15L / 4 Yrs (Aditya Birla)
+                {showPartners ? '₹15L / 4 Yrs (Aditya Birla)' : '₹15L / 4 Yrs (Prime Salaried)'}
               </button>
               <button
                 onClick={() => { setLoanAmount(3000000); setTenureMonths(60); setInterestRate(11.0); }}
                 className="min-h-[40px] text-xs bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
               >
-                ₹30L / 5 Yrs (Axis SME)
+                {showPartners ? '₹30L / 5 Yrs (Axis SME)' : '₹30L / 5 Yrs (Business Growth)'}
               </button>
             </div>
           </div>
 
           {/* Result Card (5 cols) */}
           <div className="lg:col-span-5 bg-gradient-to-br from-[#FFFDF7] via-[#FFF8E2] to-[#FEF3C7]/80 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-amber-300 dark:border-slate-800 text-slate-900 dark:text-white p-6 sm:p-8 rounded-2xl space-y-6 shadow-sm">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-slate-400 block mb-1">
-                Estimated Monthly Repayment
-              </span>
-              <div className="text-3xl sm:text-4xl font-black font-mono text-slate-950 dark:text-white tabular-nums tracking-tight">
-                {formatINR(emi)}
-                <span className="text-sm font-normal text-amber-900/75 dark:text-slate-400 font-sans ml-2">/ month</span>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-slate-400 block mb-1">
+                  Estimated Monthly Repayment
+                </span>
+                <div className="text-3xl sm:text-4xl font-black font-mono text-slate-950 dark:text-white tabular-nums tracking-tight">
+                  {formatINR(emi)}
+                  <span className="text-sm font-normal text-amber-900/75 dark:text-slate-400 font-sans ml-2">/ month</span>
+                </div>
               </div>
+              {zeroFee && (
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shrink-0 inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>₹0 Processing Fee</span>
+                </span>
+              )}
             </div>
 
             {/* Breakdown */}
@@ -163,62 +194,77 @@ export const EmiCalculator: React.FC<EmiCalculatorProps> = ({ onProceedWithLoan 
                   {formatINR(totalInterest)}
                 </span>
               </div>
-              <div className="col-span-2">
-                <span className="text-amber-900/75 dark:text-slate-400 block text-[11px] font-semibold">Total Repayable (Principal + Interest)</span>
-                <span className="text-lg font-bold font-mono text-slate-950 dark:text-white tabular-nums">
+              <div>
+                <span className="text-amber-900/75 dark:text-slate-400 block text-[11px] font-semibold">Total Repayable</span>
+                <span className="text-base font-bold font-mono text-slate-950 dark:text-white tabular-nums">
                   {formatINR(totalAmount)}
                 </span>
               </div>
+              {zeroFee && (
+                <div>
+                  <span className="text-emerald-800 dark:text-emerald-400 block text-[11px] font-semibold">Processing Fee</span>
+                  <span className="text-base font-black font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    ₹0 (Zero Fee)
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Partner Rate Benchmark Table */}
+            {/* Benchmark Table (Partner names only when showPartners === true, generic Credit Tiers otherwise) */}
             <div className="space-y-2 text-xs">
               <span className="text-[11px] font-bold text-amber-900/80 dark:text-slate-400 uppercase tracking-wider block">
-                Partner Desk Rate Comparison
+                {showPartners ? 'Partner Desk Rate Comparison' : 'Credit Slab EMI Comparison'}
               </span>
               <div className="space-y-2">
                 <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/95 dark:bg-slate-800/90 border border-amber-200 dark:border-slate-700">
                   <div className="flex items-center gap-2">
-                    <PartnerLogo partner="Axis Bank" size="sm" variant="icon" />
+                    {showPartners && <PartnerLogo partner="Axis Bank" size="sm" variant="icon" />}
                     <div>
-                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">Axis Bank</span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">10.25% p.a. (Prime 720+)</span>
+                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">
+                        {showPartners ? 'Axis Bank' : 'Prime Credit Tier (720+ CIBIL)'}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                        {(cms.kfsPrimeRoi || 10.5).toFixed(2)}% p.a.{zeroFee ? ' · ₹0 Proc. Fee' : ''}
+                      </span>
                     </div>
                   </div>
-                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">{formatINR(axisEstimate)}/mo</span>
+                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">
+                    {formatINR(primeEstimate)}/mo
+                  </span>
                 </div>
 
                 <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/95 dark:bg-slate-800/90 border border-amber-200 dark:border-slate-700">
                   <div className="flex items-center gap-2">
-                    <PartnerLogo partner="Aditya Birla Capital" size="sm" variant="icon" />
+                    {showPartners && <PartnerLogo partner="Aditya Birla Capital" size="sm" variant="icon" />}
                     <div>
-                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">Aditya Birla Capital</span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">10.99% p.a. (Salaried / SME)</span>
+                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">
+                        {showPartners ? 'Aditya Birla Capital' : 'Standard Tier (625+ CIBIL)'}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                        {(cms.kfsStandardRoi || 12.5).toFixed(2)}% p.a.{zeroFee ? ' · ₹0 Proc. Fee' : ''}
+                      </span>
                     </div>
                   </div>
-                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">{formatINR(adityaBirlaEstimate)}/mo</span>
+                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">
+                    {formatINR(standardEstimate)}/mo
+                  </span>
                 </div>
 
                 <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/95 dark:bg-slate-800/90 border border-amber-200 dark:border-slate-700">
                   <div className="flex items-center gap-2">
-                    <PartnerLogo partner="Muthoot Finance" size="sm" variant="icon" />
+                    {showPartners && <PartnerLogo partner="Si Creva Capital" size="sm" variant="icon" />}
                     <div>
-                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">Muthoot Finance / Piramal</span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">12.00% (500–650 CIBIL Inclusion)</span>
+                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">
+                        {showPartners ? 'Si Creva / Home Credit / TVS' : '500+ CIBIL Inclusion Tier'}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                        {(cms.kfsInclusionRoi || 16.5).toFixed(2)}% p.a. (Fast 2–12h)
+                      </span>
                     </div>
                   </div>
-                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">{formatINR(calculateEMI(loanAmount, 12.0, tenureMonths))}/mo</span>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/95 dark:bg-slate-800/90 border border-amber-200 dark:border-slate-700">
-                  <div className="flex items-center gap-2">
-                    <PartnerLogo partner="Si Creva Capital" size="sm" variant="icon" />
-                    <div>
-                      <span className="text-slate-900 dark:text-slate-200 font-semibold block">Si Creva / Home Credit / TVS</span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">14.50% (500+ Fast Track 2–12h)</span>
-                    </div>
-                  </div>
-                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">{formatINR(siCrevaEstimate)}/mo</span>
+                  <span className="font-mono font-bold text-slate-950 dark:text-white tabular-nums text-sm">
+                    {formatINR(inclusionEstimate)}/mo
+                  </span>
                 </div>
               </div>
             </div>

@@ -6,7 +6,8 @@ import {
   LoanType,
   RegisteredClient,
 } from '../../types/loan';
-import { getPartnersConfig, updateRegisteredClient, getShowLendingPartners } from '../../utils/storage';
+import { getPartnersConfig, updateRegisteredClient, getShowLendingPartners, getWebsiteConfig } from '../../utils/storage';
+import { shouldShowRbi } from '../../utils/presentationFilter';
 import { submitEligibilityToUnderReview } from '../../utils/quickEligibilitySubmit';
 import { formatINR } from '../../utils/formatters';
 import { useLanguage } from '../../utils/i18n';
@@ -271,10 +272,15 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {showPartners
-                    ? t(
-                        'Adjust income, existing EMIs or score posture to calculate instant loan eligibility across 8 RBI banks.',
-                        'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत 8 बैंकों में अपनी पात्रता देखें।'
-                      )
+                    ? shouldShowRbi(getWebsiteConfig())
+                      ? t(
+                          'Adjust income, existing EMIs or score posture to calculate instant loan eligibility across 8 RBI banks.',
+                          'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत 8 RBI बैंकों में अपनी पात्रता देखें।'
+                        )
+                      : t(
+                          'Adjust income, existing EMIs or score posture to calculate instant loan eligibility across 8 banks.',
+                          'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत 8 बैंकों में अपनी पात्रता देखें।'
+                        )
                     : t(
                         'Adjust income, existing EMIs or score posture to calculate your instant loan eligibility.',
                         'मासिक आय, वर्तमान EMI और PAN अपडेट करके तुरंत अपनी लोन पात्रता देखें।'
@@ -421,7 +427,9 @@ export const EligibilityJourneyView: React.FC<EligibilityJourneyViewProps> = ({
                 {showPartners ? (
                   <>
                     <span className="text-[11px] text-amber-800 dark:text-amber-300 block">
-                      {t('RBI Partners Matched', 'उपलब्ध RBI बैंक')}
+                      {shouldShowRbi(getWebsiteConfig())
+                        ? t('RBI Partners Matched', 'उपलब्ध RBI बैंक')
+                        : t('Partners Matched', 'उपलब्ध पार्टनर')}
                     </span>
                     <strong className="font-mono text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 tabular-nums block">
                       {matchedPartners.length} / {partners.length}

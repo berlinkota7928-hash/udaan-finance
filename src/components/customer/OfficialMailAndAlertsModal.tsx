@@ -7,6 +7,11 @@ import {
   markNotificationRead,
   updateApplication,
 } from '../../utils/storage';
+import {
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import { formatDate, formatINR } from '../../utils/formatters';
 import {
   computeInterestScheduleMeta,
@@ -41,11 +46,17 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
   onOpenHdPdf,
   onClose,
 }) => {
-  const [cms] = useState(() => getWebsiteConfig());
+  const [cms, setCms] = useState(() => getWebsiteConfig());
   const [copiedMail, setCopiedMail] = useState<boolean>(false);
   const [acknowledgedAt, setAcknowledgedAt] = useState<string | undefined>(
     notification.acknowledgedAt
   );
+
+  useEffect(() => {
+    const sync = () => setCms(getWebsiteConfig());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
 
   useEffect(() => {
     if (!notification.isRead) {
@@ -53,6 +64,8 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
     }
   }, [notification.id, notification.isRead]);
 
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
   const kfs = application ? computeKfsAndSchedule(application, cms) : null;
   const scheduleMeta = application ? computeInterestScheduleMeta(application) : null;
   const loanAccountId = application ? deriveLoanAccountId(application) : notification.applicationId;
@@ -168,7 +181,7 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
                   <span className="text-[11px] text-amber-800 dark:text-amber-300 font-semibold block">{cms.brandTagline}</span>
                 </div>
               </div>
-              {application && application.assignedPartner !== 'Unassigned' && (
+              {showPartners && application && application.assignedPartner !== 'Unassigned' && (
                 <div className="bg-white px-2.5 py-1.5 rounded-lg border border-amber-200">
                   <PartnerLogo partner={application.assignedPartner} size="sm" variant="full" />
                 </div>
@@ -178,12 +191,14 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
             <div className="p-5 sm:p-6 space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1.5">
-                  {notification.title}
+                  {sanitizeCustomerCopy(notification.title, cms)}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
                   Dear <strong className="text-slate-900 dark:text-white">{notification.clientName}</strong>,
                 </p>
-                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 mt-2">{notification.message}</p>
+                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 mt-2">
+                  {sanitizeCustomerCopy(notification.message, cms)}
+                </p>
               </div>
 
               {/* Highlights Box */}
@@ -195,7 +210,7 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
                   {notification.emailHighlights.map((hl, idx) => (
                     <li key={idx} className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-200 font-medium">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{hl}</span>
+                      <span>{sanitizeCustomerCopy(hl, cms)}</span>
                     </li>
                   ))}
                 </ul>
@@ -250,10 +265,16 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
                     </div>
                     <div>
                       <strong className="text-xs sm:text-sm text-slate-950 dark:text-white block">
-                        Attached: Official {application.status === 'disbursed' ? 'Sanction, KFS & Disbursal' : 'Sanction & RBI KFS'} PDF ({loanAccountId})
+                        Attached: Official{' '}
+                        {application.status === 'disbursed'
+                          ? 'Sanction, KFS & Disbursal'
+                          : showRbi
+                          ? 'Sanction & RBI KFS'
+                          : 'Sanction & KFS'}{' '}
+                        PDF ({loanAccountId})
                       </strong>
                       <span className="text-[11px] text-slate-700 dark:text-slate-300">
-                        Includes Partner Logo, Unique QR Seal ({qrToken}), Interest Schedule &amp; EMI Amortization
+                        Includes {showPartners ? 'Partner Seal, ' : ''}Unique QR Seal ({qrToken}), Interest Schedule &amp; EMI Amortization
                       </span>
                     </div>
                   </div>

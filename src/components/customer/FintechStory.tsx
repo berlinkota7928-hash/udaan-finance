@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { ArrowRight, ShieldCheck, Building2, FileCheck2, Banknote } from 'lucide-react';
 import { getWebsiteConfig } from '../../utils/storage';
 import { WebsiteCmsConfig } from '../../types/loan';
+import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+} from '../../utils/presentationFilter';
 import paperlessKycImg from '../../assets/images/feature_paperless_kyc_1794483213771.jpg';
 import instantDisbursalImg from '../../assets/images/feature_instant_disbursal_1794483212989.jpg';
 import clientTrustImg from '../../assets/images/client_trust_partnership_1794483214242.jpg';
@@ -23,6 +28,9 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
 
+  const showPartners = shouldShowPartners(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
+
   return (
     <section className="py-16 sm:py-20 bg-slate-950 text-white relative overflow-hidden border-b border-amber-500/20">
       {/* Subtle architectural glow */}
@@ -36,12 +44,27 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
           </div>
 
           <h2 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight text-balance">
-            The Speed of Modern FinTech. The Institutional Strength of Tier-1 Banking.
+            {showPartners
+              ? 'The Speed of Modern FinTech. The Institutional Strength of Tier-1 Banking.'
+              : 'The Speed of Modern FinTech. Instant Paperless Digital Underwriting.'}
           </h2>
 
           <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl mx-auto">
-            Combining mobile-first convenience with direct credit underwriting desks at{' '}
-            <strong className="text-amber-400 font-semibold">Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit &amp; TVS Credit</strong>.
+            {showPartners ? (
+              <>
+                Combining mobile-first convenience with direct credit underwriting desks at{' '}
+                <strong className="text-amber-400 font-semibold">
+                  Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit &amp; TVS Credit
+                </strong>
+                .
+              </>
+            ) : (
+              <>
+                Combining mobile-first convenience with direct institutional credit underwriting{zeroFee ? ' and ' : '.'}
+                {zeroFee && <strong className="text-emerald-400 font-semibold">Zero Processing Fee (₹0)</strong>}
+                {zeroFee && ' across all verified loan profiles.'}
+              </>
+            )}
           </p>
         </div>
 
@@ -76,7 +99,9 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
 
             <div className="p-6 sm:p-8 space-y-5">
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Skip physical branch queues and paperwork stacks. Submit PAN, salary slips, and bank statements digitally for rapid agency underwriting and partner matching.
+                {showPartners
+                  ? 'Skip physical branch queues and paperwork stacks. Submit PAN, salary slips, and bank statements digitally for rapid agency underwriting and partner matching.'
+                  : 'Skip physical branch queues and paperwork stacks. Submit PAN, salary slips, and bank statements digitally for rapid single-desk credit underwriting.'}
               </p>
 
               <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-800 text-xs">
@@ -125,7 +150,12 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
 
             <div className="p-6 space-y-5 flex-1 flex flex-col justify-between">
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Once sanctioned by Muthoot Finance, Piramal Finance, Home Credit, TVS Credit, Bajaj Finserv, Aditya Birla, Axis Bank, or Si Creva, sign your NPCI NACH e-mandate and receive direct NEFT/RTGS credit.
+                {showPartners
+                  ? sanitizeCustomerCopy(
+                      'Once sanctioned by Muthoot Finance, Piramal Finance, Home Credit, TVS Credit, Bajaj Finserv, Aditya Birla, Axis Bank, or Si Creva, sign your NPCI NACH e-mandate and receive direct NEFT/RTGS credit.',
+                      cms
+                    )
+                  : `Once your dossier is sanctioned${zeroFee ? ' with ₹0 Processing Fee' : ''}, verify your NPCI NACH e-mandate and receive direct NEFT/RTGS transfer straight to your bank account.`}
               </p>
 
               <button
@@ -164,11 +194,18 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
               </div>
 
               <h3 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight text-balance">
-                Direct Credit Desks Across 8 Tier-1 Banks &amp; Inclusion NBFCs
+                {showPartners
+                  ? 'Direct Credit Desks Across 8 Tier-1 Banks & Inclusion NBFCs'
+                  : 'Dedicated Digital Underwriting & Inclusion Credit Desk'}
               </h3>
 
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                For CIBIL scores starting at 500+, our credit underwriting division structures alternate-income, banking-cashflow, and collateral-backed files across Muthoot Finance, Home Credit, Si Creva Capital, TVS Credit, Piramal Finance, Bajaj Finserv, Aditya Birla Capital, and Axis Bank.
+                {showPartners
+                  ? sanitizeCustomerCopy(
+                      'For CIBIL scores starting at 500+, our credit underwriting division structures alternate-income, banking-cashflow, and collateral-backed files across Muthoot Finance, Home Credit, Si Creva Capital, TVS Credit, Piramal Finance, Bajaj Finserv, Aditya Birla Capital, and Axis Bank.',
+                      cms
+                    )
+                  : `For CIBIL scores starting at 500+, our credit underwriting division structures alternate-income, banking-cashflow, and collateral-backed dossiers cleanly${zeroFee ? ' with Zero Processing Fee (₹0)' : ''}.`}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">

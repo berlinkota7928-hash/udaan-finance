@@ -60,6 +60,12 @@ import {
   isPushNotificationStage,
   queuePushForApplicationStatusChange,
 } from './pushNotificationService';
+import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+  shouldShowRbi,
+} from './presentationFilter';
 
 const STORAGE_KEY = 'vittriddhi_loan_applications_v1';
 const ACTIVE_USER_KEY = 'vittriddhi_active_customer_id';
@@ -132,19 +138,6 @@ function purgeLegacyDemoDataOnce(): void {
     const activeClientSession = localStorage.getItem(ACTIVE_CLIENT_SESSION_KEY);
     if (activeClientSession && SAMPLE_CLIENT_IDS.has(activeClientSession)) {
       localStorage.removeItem(ACTIVE_CLIENT_SESSION_KEY);
-    }
-
-    const rawCfg = localStorage.getItem(APP_CONFIG_KEY);
-    if (rawCfg) {
-      const parsedCfg = JSON.parse(rawCfg) as Partial<AppAdminConfig>;
-      localStorage.setItem(
-        APP_CONFIG_KEY,
-        JSON.stringify({
-          ...parsedCfg,
-          redirectToDocFeeAfterSubmit: false,
-          enableDocFeePaymentPage: false,
-        })
-      );
     }
 
     localStorage.setItem(DEMO_PURGE_FLAG_KEY, 'true');
@@ -1280,6 +1273,18 @@ function normalizeCmsPolicy(cfg: WebsiteCmsConfig): WebsiteCmsConfig {
       partnersVisibilityPolicyVersion: 1,
     };
   }
+  if (next.rbiAndZeroFeePolicyVersion !== 1) {
+    next = {
+      ...next,
+      showLendingPartners: false,
+      showRbiMentions: false,
+      zeroProcessingFeeMode: true,
+      kfsPrimeFeePct: 0,
+      kfsStandardFeePct: 0,
+      statAdvanceFee: '₹0 Proc. Fee',
+      rbiAndZeroFeePolicyVersion: 1,
+    };
+  }
   return next;
 }
 
@@ -1307,7 +1312,8 @@ export function getWebsiteConfig(): WebsiteCmsConfig {
     if (
       merged.feePolicyVersion !== 3 ||
       merged.contactPolicyVersion !== 2 ||
-      merged.partnersVisibilityPolicyVersion !== 1
+      merged.partnersVisibilityPolicyVersion !== 1 ||
+      merged.rbiAndZeroFeePolicyVersion !== 1
     ) {
       localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(normalized));
     }
@@ -1323,6 +1329,7 @@ export function saveWebsiteConfig(config: WebsiteCmsConfig): void {
     feePolicyVersion: 3,
     contactPolicyVersion: 2,
     partnersVisibilityPolicyVersion: 1,
+    rbiAndZeroFeePolicyVersion: 1,
   };
   localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(payload));
   emitUpdate();
@@ -1351,6 +1358,31 @@ export function setShowLendingPartnersMaster(visible: boolean): WebsiteCmsConfig
     showLendingPartnersBar: visible,
   };
   saveAppConfig(nextApp);
+  return nextCms;
+}
+
+export function setShowRbiMentionsMaster(visible: boolean): WebsiteCmsConfig {
+  const currentCms = getWebsiteConfig();
+  const nextCms: WebsiteCmsConfig = {
+    ...currentCms,
+    showRbiMentions: visible,
+    rbiAndZeroFeePolicyVersion: 1,
+  };
+  saveWebsiteConfig(nextCms);
+  return nextCms;
+}
+
+export function setZeroProcessingFeeMaster(enabled: boolean): WebsiteCmsConfig {
+  const currentCms = getWebsiteConfig();
+  const nextCms: WebsiteCmsConfig = {
+    ...currentCms,
+    zeroProcessingFeeMode: enabled,
+    kfsPrimeFeePct: enabled ? 0 : currentCms.kfsPrimeFeePct === 0 ? 3 : currentCms.kfsPrimeFeePct,
+    kfsStandardFeePct: enabled ? 0 : currentCms.kfsStandardFeePct === 0 ? 3 : currentCms.kfsStandardFeePct,
+    statAdvanceFee: enabled ? '₹0 Proc. Fee' : '₹0 Adv. Fee',
+    rbiAndZeroFeePolicyVersion: 1,
+  };
+  saveWebsiteConfig(nextCms);
   return nextCms;
 }
 
@@ -1598,10 +1630,31 @@ export function buildWelcomeNotificationForClient(client: RegisteredClient): Cli
   const fullName = `${client.firstName} ${client.lastName}`.trim();
   const qrToken = deriveUniqueQrToken(`${client.id}-${client.phone}`);
   const cms = getWebsiteConfig();
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const matchedPartnerLabel: ClientNotification['partnerName'] =
-    client.preferredPartner && client.preferredPartner !== 'Best Match'
+    showPartners && client.preferredPartner && client.preferredPartner !== 'Best Match'
       ? client.preferredPartner
       : 'Udaan Finance Desk';
+
+  const rawTitle = `Welcome to Udaan Finance — Profile Verified & Pre-Approved Cap ${formatINR(client.preApprovedLimit)}`;
+  const rawMessage = `Dear ${fullName}, your borrower profile is active with Udaan Finance & Advisors (DSA Code: ${cms.dsaCode}). Your unique Client ID (${client.id}) and Digital QR Verification Pass (${qrToken}) are ready. You are pre-matched for up to ${formatINR(client.preApprovedLimit)}${
+    showPartners
+      ? ` across our 8 ${showRbi ? 'RBI-regulated ' : ''}lending partners.`
+      : zeroFee
+      ? ' with Zero Processing Fee (₹0).'
+      : ' for instant digital credit approval.'
+  }`;
+  const rawHighlights = [
+    `Unique Client Profile ID: ${client.id} · Unique QR Pass: ${qrToken}`,
+    `Pre-Approved Eligibility Cap: ${formatINR(client.preApprovedLimit)} (Subject to KYC & Income Verification)`,
+    showPartners
+      ? `Matched Primary Partner Desk: ${client.preferredPartner === 'Best Match' ? `Best Match (Auto-Route across 8 ${showRbi ? 'RBI ' : ''}Partners)` : client.preferredPartner}`
+      : `Underwriting Desk: ${cms.companyLegalName} Direct Credit Desk${zeroFee ? ' · ₹0 Processing Fee' : ''}`,
+    `Registered City & Profile: ${client.city} · ${client.employmentType} (${formatINR(client.monthlySalary)}/mo)`,
+    `Official Sanction PDFs unlock automatically inside your portal upon credit approval`,
+  ];
 
   return {
     id: `NTF-WELCOME-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
@@ -1611,16 +1664,10 @@ export function buildWelcomeNotificationForClient(client: RegisteredClient): Cli
     clientEmail: client.email,
     clientPhone: client.phone,
     partnerName: matchedPartnerLabel,
-    title: `Welcome to Udaan Finance — Profile Verified & Pre-Approved Cap ${formatINR(client.preApprovedLimit)}`,
-    message: `Dear ${fullName}, your borrower profile is active with Udaan Finance & Advisors (DSA Code: ${cms.dsaCode}). Your unique Client ID (${client.id}) and Digital QR Verification Pass (${qrToken}) are ready. You are pre-matched for up to ${formatINR(client.preApprovedLimit)} across our 8 RBI-regulated lending partners.`,
-    emailSubject: `Welcome to Udaan Finance — Profile ${client.id} Active`,
-    emailHighlights: [
-      `Unique Client Profile ID: ${client.id} · Unique QR Pass: ${qrToken}`,
-      `Pre-Approved Eligibility Cap: ${formatINR(client.preApprovedLimit)} (Subject to KYC & Income Verification)`,
-      `Matched Primary Partner Desk: ${client.preferredPartner === 'Best Match' ? 'Best Match (Auto-Route across 8 RBI Partners)' : client.preferredPartner}`,
-      `Registered City & Profile: ${client.city} · ${client.employmentType} (${formatINR(client.monthlySalary)}/mo)`,
-      `Official Sanction PDFs unlock automatically inside your portal upon credit approval`,
-    ],
+    title: sanitizeCustomerCopy(rawTitle, cms),
+    message: sanitizeCustomerCopy(rawMessage, cms),
+    emailSubject: sanitizeCustomerCopy(`Welcome to Udaan Finance — Profile ${client.id} Active`, cms),
+    emailHighlights: rawHighlights.map((h) => sanitizeCustomerCopy(h, cms)),
     channel: 'Portal + Official Email + SMS',
     stage: 'submitted',
     createdAt: new Date().toISOString(),
@@ -1637,8 +1684,15 @@ export function buildNotificationForApplication(
   sentBy: string = 'Udaan Finance Senior Credit Desk'
 ): ClientNotification {
   const cms = getWebsiteConfig();
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const partnerLabel =
-    app.assignedPartner === 'Unassigned' ? 'Udaan Finance Desk' : app.assignedPartner;
+    !showPartners || app.assignedPartner === 'Unassigned'
+      ? 'Udaan Finance Desk'
+      : app.assignedPartner;
+  const kfsName = showRbi ? 'RBI Key Fact Statement (KFS)' : 'Key Fact Statement (KFS)';
+  const kfsShort = showRbi ? 'RBI KFS' : 'KFS';
   const loanAccountId = deriveLoanAccountId(app);
   const qrToken = deriveUniqueQrToken(`${app.id}-${loanAccountId}`);
   const checksum = buildVerificationChecksum(app);
@@ -1663,9 +1717,12 @@ export function buildNotificationForApplication(
   const highlights: string[] = [
     `Application No: ${app.id} · Unique Loan Account ID: ${loanAccountId}`,
     `QR Verification Pass: ${qrToken} · Digital Checksum: ${checksum}`,
-    `Assigned RBI Lending Desk: ${partnerLabel}${app.partnerRefNumber ? ` (Bank LAN: ${app.partnerRefNumber})` : ''}`,
+    showPartners
+      ? `Assigned ${showRbi ? 'RBI ' : ''}Lending Desk: ${partnerLabel}${app.partnerRefNumber ? ` (Bank LAN: ${app.partnerRefNumber})` : ''}`
+      : `Assigned Credit Desk: ${cms.companyLegalName}${app.partnerRefNumber ? ` (File Ref: ${app.partnerRefNumber})` : ''}`,
     `Loan Facility: ${app.loanRequest.loanType} · ${isApprovedOrDisbursed ? 'Sanctioned' : 'Assessed'} ${formatINR(kfs.principal)}`,
     `Interest Rate & EMI: ${kfs.roi.toFixed(2)}% p.a. (APR ${kfs.aprPercent}%) · ${kfs.tenureMonths} Months · EMI ${formatINR(kfs.monthlyEmi)}/mo`,
+    `Processing Fee: ${zeroFee ? '₹0 (Zero Processing Fee)' : `${formatINR(kfs.totalUpfrontDeduction)} (${kfs.processingFeePct}% + ${cms.kfsGstPct}% GST)`}`,
     `Total Interest Payable: ${formatINR(kfs.totalInterestPayable)} · Interest & EMI Due Date: ${scheduleMeta.firstEmiDueDate} (${scheduleMeta.monthlyDueDayLabel})`,
     `Disbursal Target Account: ${targetBank} (${targetAcct}${targetIfsc})`,
   ];
@@ -1673,11 +1730,11 @@ export function buildNotificationForApplication(
   if (app.status === 'approved' && app.sanctionDetails) {
     channel = 'Sanction Dispatch';
     defaultTitle = `Loan Sanctioned: ${formatINR(app.sanctionDetails.sanctionedAmount)} Approved (${loanAccountId})`;
-    defaultMessage = `We are pleased to inform you that ${partnerLabel} has approved and sanctioned your ${app.loanRequest.loanType} facility of ${formatINR(app.sanctionDetails.sanctionedAmount)} at ${kfs.roi.toFixed(2)}% p.a. (Monthly EMI ${formatINR(kfs.monthlyEmi)} starting ${scheduleMeta.firstEmiDueDate}). Your official Sanction Letter and RBI Key Fact Statement (KFS) PDFs are now available inside My Loan.`;
+    defaultMessage = `We are pleased to inform you that ${partnerLabel} has approved and sanctioned your ${app.loanRequest.loanType} facility of ${formatINR(app.sanctionDetails.sanctionedAmount)} at ${kfs.roi.toFixed(2)}% p.a. (Monthly EMI ${formatINR(kfs.monthlyEmi)} starting ${scheduleMeta.firstEmiDueDate})${zeroFee ? ' with ₹0 Zero Processing Fee' : ''}. Your official Sanction Letter and ${kfsName} PDFs are now available inside My Loan.`;
     emailSubject = `Loan Sanction Letter Ready — Application ${app.id} (${loanAccountId})`;
     highlights.push(
       `Sanction Letter Ref: ${app.sanctionDetails.sanctionLetterNo}${app.sanctionDetails.validUntil ? ` (Valid till ${formatDateOnly(app.sanctionDetails.validUntil)})` : ''}`,
-      `Net Bank Disbursal Estimate: ${formatINR(kfs.netDisbursalAmount)} · Sanction Letter & RBI KFS PDF Ready`
+      `Net Bank Disbursal Estimate: ${formatINR(kfs.netDisbursalAmount)} · Sanction Letter & ${kfsShort} PDF Ready`
     );
   } else if (app.status === 'disbursed' && app.sanctionDetails) {
     channel = 'Disbursal Alert';
@@ -1688,20 +1745,25 @@ export function buildNotificationForApplication(
     highlights.push(
       `NEFT / RTGS Bank UTR: ${app.sanctionDetails.disbursementUtr || 'CONFIRMED'} · Net Credited: ${formatINR(netAmt)}`,
       `Loan Account ID: ${loanAccountId} · Maturity Date: ${scheduleMeta.maturityDate}`,
-      `Complete Loan PDFs (Sanction Letter, RBI KFS Schedule, Disbursal Advice & SOA) available in My Loan`
+      `Complete Loan PDFs (Sanction Letter, ${kfsShort} Schedule, Disbursal Advice & SOA) available in My Loan`
     );
   } else if (app.status === 'underwriting' || app.status === 'sent_to_partner') {
     channel = 'Underwriting Update';
     defaultTitle = `File Actively in ${partnerLabel} Credit Desk (${app.id})`;
-    defaultMessage = `Your KYC & financial dossier is verified and logged with ${partnerLabel}. Our credit officer is reviewing your file for sanction approval. Official Sanction Letter & RBI KFS PDFs will be available in your portal once sanction is issued.`;
+    defaultMessage = `Your KYC & financial dossier is verified and logged with ${partnerLabel}. Our credit officer is reviewing your file for sanction approval. Official Sanction Letter & ${kfsName} PDFs will be available in your portal once sanction is issued.`;
     emailSubject = `Credit Review Update — File ${app.id} (${partnerLabel})`;
     highlights.push('Official Sanction Letter PDFs unlock automatically upon credit approval');
   } else if (app.status === 'rejected' && app.rejectionDetails) {
-    defaultTitle = `Alternative Lending Option Available via ${app.rejectionDetails.suggestedPartner || 'Si Creva Capital'}`;
-    defaultMessage = app.rejectionDetails.agencyRecommendation;
-    emailSubject = `Alternative Lending Option Available — File ${app.id}`;
+    const suggested = showPartners
+      ? app.rejectionDetails.suggestedPartner || 'Alternate Lending Desk'
+      : 'Alternate Credit Desk';
+    defaultTitle = showPartners
+      ? `Alternative Lending Option Available via ${suggested}`
+      : `Alternative Credit Evaluation Option Ready (${app.id})`;
+    defaultMessage = sanitizeCustomerCopy(app.rejectionDetails.agencyRecommendation, cms);
+    emailSubject = `Alternative Credit Option Available — File ${app.id}`;
     highlights.push(
-      `Suggested Pre-Matched Desk: ${app.rejectionDetails.suggestedPartner || 'Si Creva Capital'}`,
+      `Suggested Pre-Matched Desk: ${suggested}`,
       `No fresh external CIBIL inquiry needed for internal re-routing`
     );
   } else if (app.status === 'docs_verified') {
@@ -1723,15 +1785,15 @@ export function buildNotificationForApplication(
     clientEmail: app.customer.email,
     clientPhone: app.customer.mobile,
     partnerName: partnerLabel,
-    title: customTitle?.trim() || defaultTitle,
-    message: customMessage?.trim() || defaultMessage,
-    emailSubject,
-    emailHighlights: highlights.slice(0, 15),
+    title: sanitizeCustomerCopy(customTitle?.trim() || defaultTitle, cms),
+    message: sanitizeCustomerCopy(customMessage?.trim() || defaultMessage, cms),
+    emailSubject: sanitizeCustomerCopy(emailSubject, cms),
+    emailHighlights: highlights.slice(0, 15).map((h) => sanitizeCustomerCopy(h, cms)),
     channel,
     stage: app.status,
     createdAt: new Date().toISOString(),
     isRead: false,
-    sentBy,
+    sentBy: sanitizeCustomerCopy(sentBy, cms),
     hasPdfAttachment: isApprovedOrDisbursed,
   };
 }
@@ -1741,6 +1803,9 @@ export function formatFormalEmailText(
   app?: LoanApplication
 ): string {
   const cms = getWebsiteConfig();
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const kfs = app ? computeKfsAndSchedule(app, cms) : null;
   const loanAccountId = app ? deriveLoanAccountId(app) : notif.applicationId;
   const qrToken = app
@@ -1752,11 +1817,11 @@ export function formatFormalEmailText(
     app?.status === 'approved' || app?.status === 'disbursed';
 
   const lines: string[] = [
-    notif.message,
+    sanitizeCustomerCopy(notif.message, cms),
     ``,
     ...notif.emailHighlights
       .filter((h) => !app || !h.toLowerCase().startsWith('application no:'))
-      .map((h) => `• ${h}`),
+      .map((h) => `• ${sanitizeCustomerCopy(h, cms)}`),
   ];
 
   if (app && kfs && scheduleMeta) {
@@ -1777,7 +1842,13 @@ export function formatFormalEmailText(
       `• Application Number : ${app.id}`,
       `• Loan Account ID : ${loanAccountId}`,
       `• Verification QR Pass : ${qrToken} (Checksum: ${checksum})`,
-      `• Lending Partner Desk : ${app.assignedPartner === 'Unassigned' ? cms.companyLegalName : app.assignedPartner}${app.partnerRefNumber ? ` (Bank LAN: ${app.partnerRefNumber})` : ''}`,
+      ...(showPartners
+        ? [
+            `• Lending Partner Desk : ${app.assignedPartner === 'Unassigned' ? cms.companyLegalName : app.assignedPartner}${app.partnerRefNumber ? ` (Bank LAN: ${app.partnerRefNumber})` : ''}`,
+          ]
+        : [
+            `• Underwriting Desk : ${cms.companyLegalName}${app.partnerRefNumber ? ` (File Ref: ${app.partnerRefNumber})` : ''}`,
+          ]),
       ...(app.sanctionDetails?.sanctionLetterNo
         ? [`• Sanction Letter Ref : ${app.sanctionDetails.sanctionLetterNo}`]
         : []),
@@ -1790,7 +1861,9 @@ export function formatFormalEmailText(
       `• Total Repayment Amount : ${formatINR(kfs.totalRepaymentAmount)}`,
       `• ${isApprovedOrDisbursed ? 'First EMI Due Date' : 'Indicative First EMI Date'} : ${scheduleMeta.firstEmiDueDate}`,
       `• Repayment Cycle : ${scheduleMeta.monthlyDueDayLabel}`,
-      `• Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST : ${formatINR(kfs.processingFeeAmount)} + ${formatINR(kfs.gstAmount)} = ${formatINR(kfs.totalUpfrontDeduction)}`,
+      zeroFee
+        ? `• Processing Fee : ₹0 (Zero Processing Fee)`
+        : `• Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST : ${formatINR(kfs.processingFeeAmount)} + ${formatINR(kfs.gstAmount)} = ${formatINR(kfs.totalUpfrontDeduction)}`,
       `• ${isApprovedOrDisbursed ? 'Net Disbursal to Bank' : 'Estimated Net Disbursal'} : ${formatINR(app.sanctionDetails?.disbursedAmount || kfs.netDisbursalAmount)}`,
       `• Receiving Bank Account : ${targetBank} · ${targetAcct} (${targetIfsc})`,
       ...(app.sanctionDetails?.disbursementUtr
@@ -1800,7 +1873,7 @@ export function formatFormalEmailText(
         app.status === 'disbursed'
           ? 'Unlocked in My Loan (Sanction Letter, KFS, Disbursal Advice, Statement)'
           : app.status === 'approved'
-          ? 'Official Sanction Letter & RBI KFS PDF unlocked inside My Loan'
+          ? `Official Sanction Letter & ${showRbi ? 'RBI ' : ''}KFS PDF unlocked inside My Loan`
           : 'Unlocks automatically upon formal credit sanction approval'
       }`
     );
@@ -1808,10 +1881,10 @@ export function formatFormalEmailText(
 
   lines.push(
     ``,
-    `RBI Fair Practice Notice: Please review all updates and complete verification steps directly inside your Udaan Finance portal. Never share your OTP with anyone.`,
+    `${showRbi ? 'RBI Fair Practice Notice' : 'Fair Practice & Security Notice'}: Please review all updates and complete verification steps directly inside your Udaan Finance portal. Never share your OTP with anyone.`,
     ``,
     `Regards,`,
-    `${notif.sentBy}`,
+    `${sanitizeCustomerCopy(notif.sentBy, cms)}`,
     `${cms.companyLegalName} (DSA ${cms.dsaCode} | CIN ${cms.cinNumber})`,
     `Helpline: ${cms.helplinePhone} | Support: ${cms.supportEmail}`,
     `Grievance Officer (GRO): ${cms.groName} (${cms.groEmail} · ${cms.groSla})`
@@ -1834,6 +1907,9 @@ export function buildPremiumBankingEmailHtml(
   app?: LoanApplication
 ): string {
   const cms = getWebsiteConfig();
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const kfs = app ? computeKfsAndSchedule(app, cms) : null;
   const loanAccountId = app ? deriveLoanAccountId(app) : notif.applicationId;
   const qrToken = app
@@ -1844,10 +1920,11 @@ export function buildPremiumBankingEmailHtml(
   const isApproved = app?.status === 'approved' || notif.stage === 'approved';
   const isDisbursed = app?.status === 'disbursed' || notif.stage === 'disbursed';
   const isApprovedOrDisbursed = isApproved || isDisbursed;
-  const partnerLabel =
-    app && app.assignedPartner !== 'Unassigned'
-      ? app.assignedPartner
-      : notif.partnerName || cms.companyLegalName;
+  const partnerLabel = !showPartners
+    ? cms.companyLegalName
+    : app && app.assignedPartner !== 'Unassigned'
+    ? app.assignedPartner
+    : notif.partnerName || cms.companyLegalName;
 
   const badge = isDisbursed
     ? { text: 'Funds Disbursed', bg: '#047857', fg: '#ffffff' }
@@ -1966,7 +2043,7 @@ export function buildPremiumBankingEmailHtml(
       ? [
           { label: 'Application Reference', value: app.id },
           {
-            label: 'Lending Institution / NBFC',
+            label: showPartners ? 'Lending Institution / NBFC' : 'Authorized Underwriting Desk',
             value: `${partnerLabel}${app.partnerRefNumber ? ` (LAN: ${app.partnerRefNumber})` : ''}`,
           },
           ...(app.sanctionDetails?.sanctionLetterNo
@@ -1986,12 +2063,17 @@ export function buildPremiumBankingEmailHtml(
             label: 'Annual Percentage Rate (APR)',
             value: `${kfs.aprPercent}% (Reducing ROI ${kfs.roi.toFixed(2)}% p.a.)`,
           },
-          {
-            label: `Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST`,
-            value: `${formatINR(kfs.processingFeeAmount)} + ${formatINR(kfs.gstAmount)} = ${formatINR(
-              kfs.totalUpfrontDeduction
-            )}`,
-          },
+          zeroFee
+            ? {
+                label: 'Processing Fee (Zero Fee Offer)',
+                value: '₹0 (Zero Processing Fee)',
+              }
+            : {
+                label: `Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST`,
+                value: `${formatINR(kfs.processingFeeAmount)} + ${formatINR(kfs.gstAmount)} = ${formatINR(
+                  kfs.totalUpfrontDeduction
+                )}`,
+              },
           {
             label: isApprovedOrDisbursed ? 'Net Bank Disbursal' : 'Est. Net Bank Disbursal',
             value: formatINR(app.sanctionDetails?.disbursedAmount || kfs.netDisbursalAmount),
@@ -2063,7 +2145,7 @@ export function buildPremiumBankingEmailHtml(
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:12px;color:#334155;line-height:1.55;">
             <tr>
               <td style="padding:3px 0;vertical-align:top;width:22px;font-weight:800;color:#059669;">1.</td>
-              <td style="padding:3px 0;"><strong>Review &amp; e-Sign Sanction PDF:</strong> Open <em>My Loan</em> to verify your RBI KFS and complete OTP e-Sign.</td>
+              <td style="padding:3px 0;"><strong>Review &amp; e-Sign Sanction PDF:</strong> Open <em>My Loan</em> to verify your ${showRbi ? 'RBI ' : ''}KFS and complete OTP e-Sign.</td>
             </tr>
             <tr>
               <td style="padding:3px 0;vertical-align:top;font-weight:800;color:#059669;">2.</td>
@@ -2096,12 +2178,15 @@ export function buildPremiumBankingEmailHtml(
     : `<div style="margin:18px 0 6px 0;padding:11px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;color:#334155;line-height:1.5;">
         ${
           isApprovedOrDisbursed
-            ? 'Please sign in to your <strong>Udaan Finance</strong> client portal and open <strong>My Loan</strong> to view and download your signed Sanction Letter &amp; RBI KFS PDFs.'
+            ? `Please sign in to your <strong>Udaan Finance</strong> client portal and open <strong>My Loan</strong> to view and download your signed Sanction Letter &amp; ${showRbi ? 'RBI ' : ''}KFS PDFs.`
             : 'Please sign in to your <strong>Udaan Finance</strong> client portal to track live underwriting progress and download your documents.'
         }
       </div>`;
 
-  const preheaderSummary = escapeMailHtml(notif.message || notif.title).slice(0, 145);
+  const displayTitle = sanitizeCustomerCopy(notif.title, cms);
+  const displayMessage = sanitizeCustomerCopy(notif.message, cms);
+  const displaySentBy = sanitizeCustomerCopy(notif.sentBy, cms);
+  const preheaderSummary = escapeMailHtml(displayMessage || displayTitle).slice(0, 145);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -2158,7 +2243,7 @@ export function buildPremiumBankingEmailHtml(
                 </tr>
                 <tr>
                   <td colspan="2" style="padding-top:4px;font-size:16px;font-weight:800;color:#0f172a;line-height:1.35;">
-                    ${escapeMailHtml(notif.title)}
+                    ${escapeMailHtml(displayTitle)}
                   </td>
                 </tr>
               </table>
@@ -2171,16 +2256,16 @@ export function buildPremiumBankingEmailHtml(
               <p style="margin:0 0 12px 0;color:#0f172a;">Dear <strong>${escapeMailHtml(
                 notif.clientName
               )}</strong>,</p>
-              <p style="margin:0 0 12px 0;color:#334155;">${escapeMailHtml(notif.message)}</p>
+              <p style="margin:0 0 12px 0;color:#334155;">${escapeMailHtml(displayMessage)}</p>
 
               ${heroSanctionHtml}
               ${kfsTableHtml}
               ${approvalNextStepsHtml}
               ${ctaButtonHtml}
 
-              <!-- RBI Fair Practice Notice -->
+              <!-- Fair Practice Notice -->
               <div style="margin:18px 0 0 0;padding:12px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;color:#475569;line-height:1.5;">
-                <strong>RBI Fair Practice Notice:</strong> ${escapeMailHtml(
+                <strong>${showRbi ? 'RBI Fair Practice Notice:' : 'Fair Practice Notice:'}</strong> ${escapeMailHtml(
                   cms.companyLegalName
                 )} processes all loan approvals and updates strictly through the official portal. Never share your OTP with anyone. Support Helpline: ${escapeMailHtml(
     cms.helplinePhone
@@ -2190,7 +2275,7 @@ export function buildPremiumBankingEmailHtml(
               <!-- Authorised Credit Desk Sign-Off -->
               <div style="margin-top:18px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.55;">
                 <strong style="color:#0f172a;">Regards,</strong><br/>
-                <strong style="color:#0f172a;">${escapeMailHtml(notif.sentBy)}</strong><br/>
+                <strong style="color:#0f172a;">${escapeMailHtml(displaySentBy)}</strong><br/>
                 ${escapeMailHtml(cms.companyLegalName)} · DSA ${escapeMailHtml(
     cms.dsaCode
   )} · CIN ${escapeMailHtml(cms.cinNumber)}<br/>
@@ -2405,14 +2490,41 @@ export function mergeCloudApplications(cloudApps: LoanApplication[]): void {
       return;
     }
     const prevDocs = prev.documents || [];
-    const mergedDocs = (incoming.documents || []).map((incDoc) => {
-      if (incDoc.fileDataUrl) return incDoc;
+    const incomingDocs = incoming.documents || [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+
+    const mergedDocs = incomingDocs.map((incDoc) => {
+      seenIds.add(incDoc.id);
+      seenNames.add(incDoc.name.trim().toLowerCase());
       const matchedPrev = prevDocs.find(
         (pd) =>
           pd.id === incDoc.id ||
           pd.name.trim().toLowerCase() === incDoc.name.trim().toLowerCase()
       );
-      if (matchedPrev?.fileDataUrl && matchedPrev.fileName === incDoc.fileName) {
+      if (!matchedPrev) return incDoc;
+
+      // Admin authoritative Verified or Re-upload Requested always wins unless client just uploaded newer fileDataUrl
+      const prevTs = new Date(matchedPrev.uploadedAt || 0).getTime() || 0;
+      const incTs = new Date(incDoc.uploadedAt || 0).getTime() || 0;
+      if (
+        matchedPrev.status !== 'Not Uploaded' &&
+        incDoc.status === 'Not Uploaded' &&
+        prevTs >= incTs
+      ) {
+        return matchedPrev;
+      }
+
+      if (
+        incDoc.status !== 'Verified' &&
+        incDoc.status !== 'Re-upload Requested' &&
+        matchedPrev.fileDataUrl &&
+        prevTs > incTs
+      ) {
+        return matchedPrev;
+      }
+
+      if (!incDoc.fileDataUrl && matchedPrev.fileDataUrl && matchedPrev.fileName === incDoc.fileName) {
         return {
           ...incDoc,
           fileDataUrl: matchedPrev.fileDataUrl,
@@ -2421,6 +2533,14 @@ export function mergeCloudApplications(cloudApps: LoanApplication[]): void {
       }
       return incDoc;
     });
+
+    // Preserve any newly created local doc not yet present in incoming poll snapshot
+    prevDocs.forEach((pd) => {
+      if (!seenIds.has(pd.id) && !seenNames.has(pd.name.trim().toLowerCase()) && pd.status !== 'Not Uploaded') {
+        mergedDocs.push(pd);
+      }
+    });
+
     map.set(incoming.id, {
       ...incoming,
       documents: mergedDocs.length > 0 ? mergedDocs : prevDocs,
@@ -2459,15 +2579,29 @@ export function mergeCloudClients(cloudClients: RegisteredClient[]): void {
       return;
     }
     const prevKycDocs = prev.kycDocuments || [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
     const mergedKycDocs = Array.isArray(incoming.kycDocuments)
       ? incoming.kycDocuments.map((incDoc) => {
-          if (incDoc.fileDataUrl) return incDoc;
+          seenIds.add(incDoc.id);
+          seenNames.add(incDoc.name.trim().toLowerCase());
           const matchPrev = prevKycDocs.find(
             (pd) =>
               pd.id === incDoc.id ||
               pd.name.trim().toLowerCase() === incDoc.name.trim().toLowerCase()
           );
-          if (matchPrev?.fileDataUrl && matchPrev.fileName === incDoc.fileName) {
+          if (!matchPrev) return incDoc;
+          const prevTs = new Date(matchPrev.uploadedAt || 0).getTime() || 0;
+          const incTs = new Date(incDoc.uploadedAt || 0).getTime() || 0;
+          if (
+            incDoc.status !== 'Verified' &&
+            incDoc.status !== 'Re-upload Requested' &&
+            matchPrev.fileDataUrl &&
+            prevTs > incTs
+          ) {
+            return matchPrev;
+          }
+          if (!incDoc.fileDataUrl && matchPrev.fileDataUrl && matchPrev.fileName === incDoc.fileName) {
             return {
               ...incDoc,
               fileDataUrl: matchPrev.fileDataUrl,
@@ -2476,7 +2610,16 @@ export function mergeCloudClients(cloudClients: RegisteredClient[]): void {
           }
           return incDoc;
         })
-      : prevKycDocs;
+      : [...prevKycDocs];
+
+    if (Array.isArray(incoming.kycDocuments)) {
+      prevKycDocs.forEach((pd) => {
+        if (!seenIds.has(pd.id) && !seenNames.has(pd.name.trim().toLowerCase()) && pd.status !== 'Not Uploaded') {
+          mergedKycDocs.push(pd);
+        }
+      });
+    }
+
     map.set(incoming.id, {
       ...incoming,
       kycSelfieDataUrl: incoming.kycSelfieDataUrl || prev.kycSelfieDataUrl,

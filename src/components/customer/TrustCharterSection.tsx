@@ -5,6 +5,12 @@ import { getWebsiteConfig, addCallbackRequest } from '../../utils/storage';
 import { calculateEMI, formatINR } from '../../utils/formatters';
 import { CallbackRequest, LendingPartnerName, WebsiteCmsConfig } from '../../types/loan';
 import {
+  getEffectiveFeePcts,
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
+import {
   ShieldCheck,
   Ban,
   FileCheck2,
@@ -92,8 +98,11 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
   }, []);
 
   const showPartners = cms.showLendingPartners === true;
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
+  const effFees = getEffectiveFeePcts(cms);
 
-  // RBI KFS Live Calculator State
+  // KFS Live Calculator State
   const [kfsAmount, setKfsAmount] = useState<number>(300000);
   const [kfsTenure, setKfsTenure] = useState<number>(36);
   const [selectedKfsTier, setSelectedKfsTier] = useState<'prime' | 'standard' | 'inclusion'>('standard');
@@ -131,10 +140,10 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
   const [cbError, setCbError] = useState<string | null>(null);
   const [cbSuccessId, setCbSuccessId] = useState<string | null>(null);
 
-  // KFS Math (Admin-Controlled RBI Digital Lending Format)
-  const processingFeePct = selectedKfsTier === 'prime' ? cms.kfsPrimeFeePct : cms.kfsStandardFeePct;
+  // KFS Math (Zero Processing Fee when zeroFee is ON)
+  const processingFeePct = selectedKfsTier === 'prime' ? effFees.primeFeePct : effFees.standardFeePct;
   const processingFee = Math.round((kfsAmount * processingFeePct) / 100);
-  const gstOnFee = Math.round((processingFee * cms.kfsGstPct) / 100);
+  const gstOnFee = Math.round((processingFee * effFees.gstPct) / 100);
   const totalDeductedCharges = processingFee + gstOnFee;
   const netBankCredit = Math.max(0, kfsAmount - totalDeductedCharges);
   const monthlyEmi = calculateEMI(kfsAmount, kfsRoi, kfsTenure);
@@ -183,10 +192,10 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               <div className="space-y-2 max-w-3xl">
                 <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-400">
                   <HeartHandshake className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span>{cms.brandTagline}</span>
+                  <span>{sanitizeCustomerCopy(cms.brandTagline, cms)}</span>
                 </div>
                 <h2 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
-                  {cms.customerAdvantageHeadline}
+                  {sanitizeCustomerCopy(cms.customerAdvantageHeadline, cms)}
                 </h2>
               </div>
               <button
@@ -213,14 +222,16 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black uppercase tracking-wider text-amber-900 dark:text-amber-400">
-                      0{idx + 1} · {adv.taglineNote}
+                      0{idx + 1} · {sanitizeCustomerCopy(adv.taglineNote, cms)}
                     </span>
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   </div>
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
-                    {adv.title}
+                    {sanitizeCustomerCopy(adv.title, cms)}
                   </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{adv.description}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {sanitizeCustomerCopy(adv.description, cms)}
+                  </p>
                 </div>
               ))}
             </MobileSlideTrack>
@@ -234,13 +245,17 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
             <div className="lg:col-span-8 space-y-3">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400 text-xs font-black uppercase tracking-wider">
                 <Ban className="w-4 h-4 shrink-0" />
-                <span>₹0 Agent Commission &amp; Anti-Fraud Charter</span>
+                <span>{zeroFee ? '₹0 Zero Processing Fee & Anti-Fraud Charter' : '₹0 Agent Commission & Anti-Fraud Charter'}</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
-                {cms.charterHeadline}
+                {zeroFee
+                  ? 'Zero Processing Fee (₹0) & ₹0 Advance Charges — Complete Transparency'
+                  : sanitizeCustomerCopy(cms.charterHeadline, cms)}
               </h2>
               <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-2xl">
-                {cms.charterDescription}
+                {zeroFee
+                  ? 'Apply with ₹0 Processing Fee and ₹0 upfront charges. Your Key Fact Statement (KFS) guarantees clear monthly EMI, zero hidden deductions, and 100% principal credit directly to your verified bank account.'
+                  : sanitizeCustomerCopy(cms.charterDescription, cms)}
               </p>
               <div className="flex flex-wrap gap-3 pt-1 text-xs">
                 <span className="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900 border border-emerald-300 dark:border-slate-700 text-emerald-800 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
@@ -312,7 +327,11 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
             <div className="space-y-1">
               <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
                 <FileCheck2 className="w-4 h-4" />
-                <span>RBI Digital Lending Format · Key Fact Statement (KFS) Preview</span>
+                <span>
+                  {showRbi
+                    ? 'RBI Digital Lending Format · Key Fact Statement (KFS) Preview'
+                    : 'Transparent Loan Cost · Key Fact Statement (KFS) Preview'}
+                </span>
               </span>
               <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                 See Exact Net Bank Credit &amp; Total Cost Before You Apply
@@ -394,7 +413,10 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               </div>
 
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-slate-800/70 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
-                Active Tier: <strong className="text-slate-900 dark:text-white">{kfsProfileLabel}</strong> · Zero hidden foreclosure surprises after standard lock-in. Final KFS is issued directly by your matched Bank/NBFC prior to e-Sign.
+                Active Tier: <strong className="text-slate-900 dark:text-white">{kfsProfileLabel}</strong> ·{' '}
+                {zeroFee
+                  ? 'Zero Processing Fee (₹0) active — 100% of sanctioned principal is credited to your bank.'
+                  : 'Zero hidden foreclosure surprises after standard lock-in. Final KFS is issued prior to e-Sign.'}
               </p>
             </div>
 
@@ -426,9 +448,17 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                 </div>
                 <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
                   <span className="text-slate-400 block text-[11px]">
-                    Processing Fee ({processingFeePct}%) + {cms.kfsGstPct}% GST
+                    {zeroFee
+                      ? 'Processing Fee (Zero Fee Offer)'
+                      : `Processing Fee (${processingFeePct}%) + ${effFees.gstPct}% GST`}
                   </span>
-                  <strong className="font-mono text-rose-700 dark:text-rose-400">-{formatINR(totalDeductedCharges)}</strong>
+                  <strong
+                    className={`font-mono ${
+                      zeroFee ? 'text-emerald-700 dark:text-emerald-400 font-black' : 'text-rose-700 dark:text-rose-400'
+                    }`}
+                  >
+                    {zeroFee ? '₹0 (Zero Processing Fee)' : `-${formatINR(totalDeductedCharges)}`}
+                  </strong>
                 </div>
                 <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
                   <span className="text-slate-400 block text-[11px]">Annualized APR</span>
@@ -601,7 +631,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                 </div>
                 <p className="text-slate-700 dark:text-slate-200 font-medium">{matchedRm.role} · {matchedRm.hub}</p>
                 <p className="text-slate-600 dark:text-slate-300">
-                  <strong>Desk:</strong> {matchedRm.specialization}
+                  <strong>Desk:</strong> {sanitizeCustomerCopy(matchedRm.specialization, cms)}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">
                   Code: {matchedRm.code} · Languages: {matchedRm.languages} · Active Since {matchedRm.verifiedSince}

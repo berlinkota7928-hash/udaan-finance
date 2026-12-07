@@ -144,6 +144,31 @@ service cloud.firestore {
         data.serverUpdatedAt == request.time;
     }
 
+    function isValidClientKycDocument(data) {
+      return data.keys().hasAll([
+          'id', 'clientId', 'ownerUid', 'name', 'category',
+          'fileName', 'uploadedAt', 'status', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'clientId', 'ownerUid', 'name', 'category',
+          'fileName', 'fileSize', 'uploadedAt', 'status', 'fileDataUrl',
+          'mimeType', 'reviewNote', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.clientId) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedStr(data.name, 1, 160) &&
+        data.category in ['Identity Proof', 'Income Proof', 'Banking', 'Business Proof', 'Property'] &&
+        isValidBoundedStr(data.fileName, 1, 200) &&
+        (!('fileSize' in data) || isValidBoundedStr(data.fileSize, 0, 40)) &&
+        isValidBoundedStr(data.uploadedAt, 1, 64) &&
+        data.status in ['Verified', 'Pending Review', 'Re-upload Requested', 'Not Uploaded'] &&
+        (!('fileDataUrl' in data) || isValidBoundedStr(data.fileDataUrl, 0, 450000)) &&
+        (!('mimeType' in data) || isValidBoundedStr(data.mimeType, 0, 100)) &&
+        (!('reviewNote' in data) || isValidBoundedStr(data.reviewNote, 0, 500)) &&
+        data.serverUpdatedAt == request.time;
+    }
+
     function isValidLoanRepayment(data) {
       return data.keys().hasAll([
           'id', 'applicationId', 'ownerUid', 'loanAccountId', 'amountInr',
@@ -746,6 +771,38 @@ service cloud.firestore {
                 ('referralPayoutRequestedAt' in incoming()) && isValidBoundedStr(incoming().referralPayoutRequestedAt, 10, 64))))
         );
       allow delete: if isAdmin() && isValidId(clientId);
+
+      // Per-Document Profile KYC Subcollection (Aadhaar Front, Aadhaar Back, PAN, Bank Statement, Selfie)
+      match /kyc_documents/{docId} {
+        allow get: if isSignedIn() && isValidId(clientId) && isValidId(docId) && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && isValidId(clientId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
+        allow create: if isVerifiedUser() && isValidId(clientId) && isValidId(docId) && isValidClientKycDocument(incoming()) &&
+          incoming().id == docId &&
+          incoming().clientId == clientId &&
+          incoming().serverCreatedAt == request.time &&
+          (
+            isAdmin() ||
+            (incoming().ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/registered_clients/$(clientId)).data.ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/registered_clients/$(clientId)).data.accountStatus == 'Active' &&
+              incoming().status in ['Not Uploaded', 'Pending Review'] &&
+              !('reviewNote' in incoming()))
+          );
+        allow update: if isVerifiedUser() && isValidId(clientId) && isValidId(docId) && isValidClientKycDocument(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().clientId == existing().clientId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid &&
+              get(/databases/$(database)/documents/registered_clients/$(clientId)).data.accountStatus == 'Active' &&
+              existing().status != 'Verified' &&
+              incoming().status in ['Not Uploaded', 'Pending Review'] &&
+              (!('reviewNote' in incoming()) || (('reviewNote' in existing()) && incoming().reviewNote == existing().reviewNote)))
+          );
+        allow delete: if isAdmin() && isValidId(clientId) && isValidId(docId);
+      }
     }
 
     // Client Notifications & Official Mail Receipts

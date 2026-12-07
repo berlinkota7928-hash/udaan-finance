@@ -20,16 +20,18 @@ import {
 } from '../../utils/hdDocumentGenerator';
 import { dispatchEmiDueReminderPush } from '../../utils/pushNotificationService';
 import {
+  getAppConfig,
   getLoanRepayments,
   getRegisteredClients,
   getWebsiteConfig,
   mergeLoanRepayments,
 } from '../../utils/storage';
+import { shouldShowRbi } from '../../utils/presentationFilter';
 import { subscribeApplicationRepaymentsFromCloud } from '../../utils/cloudSync';
 import { fetchVerifiedPaymentsApi } from '../../utils/webhookClient';
 import { useLanguage } from '../../utils/i18n';
 import { PartnerLogo } from '../common/BankLogos';
-import { ActiveLoanServicingVault } from './LoanReadinessAndServicing';
+import { ActiveLoanServicingVault, CompanyDocFeePaymentCard } from './LoanReadinessAndServicing';
 import { RepayNowModal } from './RepayNowModal';
 import {
   AlertTriangle,
@@ -232,6 +234,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
   // Disbursal readiness checks (when approved, awaiting final release)
   const docFeeEnabled = Boolean(
     checklist?.docFeeEnabledByAdmin === true ||
+      getAppConfig().enableDocFeePaymentPage === true ||
       checklist?.docFeeStatus === 'Verified Paid' ||
       checklist?.docFeeStatus === 'Under Verification'
   );
@@ -753,7 +756,9 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                   ]
                 : []),
               {
-                label: t(docFeeEnabled ? '2. RBI KFS e-Sign' : '1. RBI KFS e-Sign', docFeeEnabled ? '2. RBI KFS ई-साइन' : '1. RBI KFS ई-साइन'),
+                label: shouldShowRbi(getWebsiteConfig())
+                  ? t(docFeeEnabled ? '2. RBI KFS e-Sign' : '1. RBI KFS e-Sign', docFeeEnabled ? '2. RBI KFS ई-साइन' : '1. RBI KFS ई-साइन')
+                  : t(docFeeEnabled ? '2. KFS Agreement e-Sign' : '1. KFS Agreement e-Sign', docFeeEnabled ? '2. KFS ई-साइन' : '1. KFS ई-साइन'),
                 status: kfsSigned ? t('Signed ✓', 'साइन हुआ ✓') : t('Pending', 'बाकी'),
                 done: kfsSigned,
                 warn: false,
@@ -798,6 +803,16 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
               </div>
             ))}
           </div>
+
+          {docFeeEnabled && !docFeeDone && (
+            <div className="pt-2">
+              <CompanyDocFeePaymentCard
+                app={selectedApp}
+                onUpdated={(updated) => onAppUpdated?.(updated)}
+                onToast={onToast}
+              />
+            </div>
+          )}
         </div>
       )}
 

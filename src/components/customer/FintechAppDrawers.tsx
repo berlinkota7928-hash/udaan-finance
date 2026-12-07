@@ -22,6 +22,12 @@ import {
   buildPremiumBankingEmailHtml,
   clearClientSession,
 } from '../../utils/storage';
+import {
+  getEffectiveFeePcts,
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import { getOrCreateDeviceFingerprint, recordClientSecurityEvent } from '../../utils/fraudTelemetry';
 import { formatDate, formatINR } from '../../utils/formatters';
 import {
@@ -44,6 +50,7 @@ import { MobileSlideTrack } from '../common/MobileSlideTrack';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { LiveSyncStatusIndicator } from '../common/LiveSyncStatusIndicator';
 import {
+  CompanyDocFeePaymentCard,
   PostSanctionDisbursalFlow,
   RmDigitalIdAndGrievanceDesk,
 } from './LoanReadinessAndServicing';
@@ -449,7 +456,9 @@ export const CreditHealthSemicircleCard: React.FC<CreditHealthSemicircleProps> =
               </h2>
               <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                 {showPartners
-                  ? `${matchedCount} of ${totalPartners} RBI partners match score ${clamped}. Adjust slider below to simulate approval power immediately.`
+                  ? shouldShowRbi(getWebsiteConfig())
+                    ? `${matchedCount} of ${totalPartners} RBI partners match score ${clamped}. Adjust slider below to simulate approval power immediately.`
+                    : `${matchedCount} of ${totalPartners} lending partners match score ${clamped}. Adjust slider below to simulate approval power immediately.`
                   : `Score ${clamped} unlocks matched credit offers. Adjust slider below to simulate your approval power immediately.`}
               </p>
             </div>
@@ -839,6 +848,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   const [cms, setCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
   const [appCfg, setAppCfg] = useState<AppAdminConfig>(() => getAppConfig());
   const showPartners = cms.showLendingPartners === true && appCfg.showLendingPartnersBar !== false;
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const [partners, setPartners] = useState(() => getPartnersConfig().filter((p) => p.isActive !== false));
   const [cloudAuth, setCloudAuth] = useState<CloudAuthState>(() => getCloudAuthState());
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -883,7 +894,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   const [showBiometricDetails, setShowBiometricDetails] = useState<boolean>(false);
   const [showCloudSyncDetails, setShowCloudSyncDetails] = useState<boolean>(false);
   const [showUtilitiesDetails, setShowUtilitiesDetails] = useState<boolean>(false);
-  const [showInlineKycWizard, setShowInlineKycWizard] = useState<boolean>(false);
+  const [showInlineKycWizard, setShowInlineKycWizard] = useState<boolean>(() =>
+    buildRequiredKycChecklist(client, clientApps[0]).some(
+      (s) => s.status === 'Not Uploaded' || s.status === 'Re-upload Requested'
+    )
+  );
   const [showInlineRmDesk, setShowInlineRmDesk] = useState<boolean>(false);
 
   // My Loan Balance (Approved/Disbursed Sanctioned Balance + 3% + 18% GST QR Payment & Transfer to Bank)
@@ -1269,8 +1284,35 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     const activeApprovedApp =
       clientApps.find((a) => a.status === 'approved' && Boolean(a.sanctionDetails)) ||
       clientApps.find((a) => a.status === 'disbursed' && Boolean(a.sanctionDetails));
+    const preApprovalFeeApp = !activeApprovedApp
+      ? clientApps.find(
+          (a) =>
+            a.status !== 'rejected' &&
+            a.status !== 'disbursed' &&
+            (a.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+              appCfg.enableDocFeePaymentPage === true)
+        )
+      : null;
 
     if (!activeApprovedApp || !activeApprovedApp.sanctionDetails) {
+      if (preApprovalFeeApp) {
+        return (
+          <div className="max-w-3xl mx-auto space-y-4">
+            {renderSubHeader(
+              t(
+                `₹${preApprovalFeeApp.disbursalChecklist?.docFeeAmount ?? appCfg.documentationFeeAmount ?? 999} Company QR Payment Desk`,
+                `₹${preApprovalFeeApp.disbursalChecklist?.docFeeAmount ?? appCfg.documentationFeeAmount ?? 999} कंपनी QR पेमेंट डेस्क`
+              ),
+              'account'
+            )}
+            <CompanyDocFeePaymentCard
+              app={preApprovalFeeApp}
+              onUpdated={() => onAppUpdated?.()}
+              standalonePreApproval
+            />
+          </div>
+        );
+      }
       return (
         <div className="max-w-2xl mx-auto space-y-4">
           {renderSubHeader(t('Post-Approval Disbursal Desk', 'बैंक डिस्बर्सल डेस्क'), 'account')}
@@ -1283,10 +1325,15 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 {t('Disbursal Desk Activates After Sanction', 'अप्रूवल के बाद डिस्बर्सल डेस्क सक्रिय होगा')}
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
-                {t(
-                  'Once Admin approves your loan file, post-approval disbursal steps (RBI KFS OTP e-Sign, Bank A/C Verification, and NPCI e-Mandate) unlock right here.',
-                  'लोन अप्रूव होते ही RBI KFS e-Sign, बैंक खाता लिंक व NPCI e-Mandate के चरण यहाँ खुल जाएंगे।'
-                )}
+                {showRbi
+                  ? t(
+                      'Once Admin approves your loan file, post-approval disbursal steps (RBI KFS OTP e-Sign, Bank A/C Verification, and NPCI e-Mandate) unlock right here.',
+                      'लोन अप्रूव होते ही RBI KFS e-Sign, बैंक खाता लिंक व NPCI e-Mandate के चरण यहाँ खुल जाएंगे।'
+                    )
+                  : t(
+                      'Once Admin approves your loan file, post-approval disbursal steps (KFS OTP e-Sign, Bank A/C Verification, and NPCI e-Mandate) unlock right here.',
+                      'लोन अप्रूव होते ही KFS e-Sign, बैंक खाता लिंक व NPCI e-Mandate के चरण यहाँ खुल जाएंगे।'
+                    )}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1405,7 +1452,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left text-xs">
               {[
                 { step: '01', title: t('Admin Sanction', 'लोन अप्रूवल'), sub: t('Approved balance unlocks here', 'अप्रूव राशि वॉलेट में दिखती है') },
-                { step: '02', title: t('3% + 18% GST Fee', '3% + 18% GST फीस'), sub: t('Verify via Company QR', 'कंपनी QR पर जमा करें') },
+                zeroFee
+                  ? { step: '02', title: t('₹0 Processing Fee', '₹0 प्रोसेसिंग फीस'), sub: t('Zero fee — 100% waived', 'कोई प्रोसेसिंग चार्ज नहीं') }
+                  : { step: '02', title: t('3% + 18% GST Fee', '3% + 18% GST फीस'), sub: t('Verify via Company QR', 'कंपनी QR पर जमा करें') },
                 { step: '03', title: t('Direct Bank Credit', 'सीधा बैंक ट्रांसफर'), sub: t('Instant NEFT/IMPS release', 'तुरंत बैंक खाते में क्रेडिट') },
               ].map((item) => (
                 <div
@@ -1448,8 +1497,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     };
     const sanctionedAmt = activeBalanceApp.sanctionDetails.sanctionedAmount;
     const isDisbursed = activeBalanceApp.status === 'disbursed';
-    const procFeeBase = Math.round(sanctionedAmt * 0.03);
-    const procFeeGst = Math.round(procFeeBase * 0.18);
+    const effFees = getEffectiveFeePcts(cms);
+    const procFeeBase = zeroFee ? 0 : Math.round((sanctionedAmt * effFees.standardFeePct) / 100);
+    const procFeeGst = zeroFee ? 0 : Math.round((procFeeBase * effFees.gstPct) / 100);
     const procFeeTotal = procFeeBase + procFeeGst;
 
     const qrCellsBalance = buildQrMatrixCells(
@@ -1748,7 +1798,10 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                   {t('Udaan Reserve Escrow Wallet', 'उड़ान रिज़र्व एस्क्रो वॉलेट')}
                 </span>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block">
-                  {activeBalanceApp.assignedPartner} · {activeBalanceApp.id}
+                  {showPartners && activeBalanceApp.assignedPartner !== 'Unassigned'
+                    ? activeBalanceApp.assignedPartner
+                    : 'Udaan Credit Desk'}{' '}
+                  · {activeBalanceApp.id}
                 </span>
               </div>
             </div>
@@ -1773,6 +1826,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 ? t('Credited to Bank ✓', 'बैंक में जमा ✓')
                 : transferEnabled
                 ? t('Transfer Unlocked ✓', 'ट्रांसफर चालू है ✓')
+                : zeroFee || procFeeTotal === 0
+                ? t('₹0 Processing Fee ✓', '₹0 प्रोसेसिंग फीस ✓')
                 : checklist.processingFeeStatus === 'Under Verification'
                 ? t('UTR Under Review', 'UTR सत्यापन में')
                 : t('3% + 18% GST Escrow', '3% + 18% GST बाकी')}
@@ -2004,8 +2059,48 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           </div>
         )}
 
-        {/* 3. Processing Fee (3% + 18% GST) Breakup + Company QR + UTR Submission */}
-        {!isDisbursed && (
+        {/* 3. Processing Fee Card OR ₹0 Zero Processing Fee Waiver Card */}
+        {!isDisbursed && (zeroFee || procFeeTotal === 0) ? (
+          <div className="bg-emerald-50/90 dark:bg-emerald-950/35 rounded-3xl border border-emerald-300 dark:border-emerald-700/70 p-5 sm:p-6 space-y-4 text-xs shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200 dark:border-emerald-800/60 pb-3">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-800 dark:text-emerald-400 block">
+                  {t('Step 02 · Zero Processing Fee Offer', 'चरण 02 · ₹0 प्रोसेसिंग फीस')}
+                </span>
+                <h3 className="text-sm sm:text-base font-extrabold text-emerald-950 dark:text-white">
+                  {t('₹0 Zero Processing Fee — 100% Waived', '₹0 प्रोसेसिंग फीस — कोई चार्ज नहीं')}
+                </h3>
+              </div>
+              <span className="px-3 py-1 rounded-full text-[11px] font-black bg-emerald-600 text-white self-start sm:self-auto shrink-0">
+                ₹0 Fee Waived ✓
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800">
+              <div>
+                <span className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">Loan Balance</span>
+                <strong className="font-mono font-bold text-sm text-slate-900 dark:text-white tabular-nums">{formatINR(sanctionedAmt)}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">Processing Fee</span>
+                <strong className="font-mono font-bold text-sm text-emerald-700 dark:text-emerald-400">₹0 (0%)</strong>
+              </div>
+              <div>
+                <span className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">GST</span>
+                <strong className="font-mono font-bold text-sm text-emerald-700 dark:text-emerald-400">₹0 (0%)</strong>
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase text-emerald-800 dark:text-emerald-300 block">Payable Fee</span>
+                <strong className="font-mono font-black text-base text-emerald-700 dark:text-emerald-400">₹0</strong>
+              </div>
+            </div>
+            <p className="text-[11px] text-emerald-900 dark:text-emerald-200 font-medium leading-relaxed">
+              {t(
+                'No processing fee payment is needed on QR. Once your receiving bank account is confirmed in Step 01 and Admin enables release, transfer directly in Step 03.',
+                'QR पर किसी प्रोसेसिंग फीस भुगतान की आवश्यकता नहीं है। स्टेप 01 में बैंक खाता जोड़ें और स्टेप 03 से सीधे ट्रांसफर करें।'
+              )}
+            </p>
+          </div>
+        ) : !isDisbursed && (
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-amber-300/90 dark:border-amber-500/45 p-5 sm:p-6 space-y-5 text-xs shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3.5">
               <div>
@@ -2273,6 +2368,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                           `Unlocked by Admin! Release ${formatINR(sanctionedAmt)} directly to ${targetBank} (${targetAcct}).`,
                           `एडमिन द्वारा चालू किया गया! अब आप ${formatINR(sanctionedAmt)} सीधे ${targetBank} (${targetAcct}) में ट्रांसफर कर सकते हैं।`
                         )
+                      : zeroFee || procFeeTotal === 0
+                      ? t(
+                          'Button stays locked until Admin enables Transfer to Bank Account from Admin Panel.',
+                          'एडमिन पैनल से "Transfer to Bank Account" बटन चालू होने के बाद आप राशि बैंक में ट्रांसफर कर सकते हैं।'
+                        )
                       : t(
                           'Button stays locked until you pay 3% + 18% GST processing fee on Company QR and Admin enables Transfer from Admin Panel.',
                           'जब आप 3% + 18% GST प्रोसेसिंग फीस कंपनी QR पर जमा करेंगे, तब एडमिन पैनल से यह "Transfer to Bank Account" बटन चालू किया जाएगा।'
@@ -2389,6 +2489,21 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     const headerBalApp = approvedBalApp || balanceEligibleApps[0];
     const headerBalanceAmt = headerBalApp?.sanctionDetails?.sanctionedAmount || 0;
     const headerBalanceIsDisbursed = headerBalApp?.status === 'disbursed';
+    const preApprovalFeeRowApp = !headerBalApp
+      ? clientApps.find(
+          (a) =>
+            a.status !== 'rejected' &&
+            a.status !== 'disbursed' &&
+            (a.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+              appCfg.enableDocFeePaymentPage === true)
+        )
+      : null;
+    const effectiveFeeRowApp = headerBalApp || preApprovalFeeRowApp;
+    const effectiveFeeRowEnabled = Boolean(
+      effectiveFeeRowApp &&
+        (effectiveFeeRowApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+          appCfg.enableDocFeePaymentPage === true)
+    );
 
     const accountRows: {
       id: HubScreen | 'cibil' | 'refer';
@@ -2423,23 +2538,22 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       },
       {
         id: 'disbursal_desk',
-        label:
-          headerBalApp?.disbursalChecklist?.docFeeEnabledByAdmin === true
-            ? t('Stamp Fee & Disbursal', 'स्टांप फीस व डिस्बर्सल')
-            : t('Disbursal & Bank Steps', 'डिस्बर्सल व बैंक चरण'),
-        rightNote: headerBalApp
+        label: effectiveFeeRowEnabled
+          ? t('₹999 Stamp QR & Disbursal', '₹999 स्टांप QR व डिस्बर्सल')
+          : t('Disbursal & Bank Steps', 'डिस्बर्सल व बैंक चरण'),
+        rightNote: effectiveFeeRowApp
           ? headerBalanceIsDisbursed
             ? t('Completed ✓', 'पूर्ण ✓')
-            : headerBalApp.disbursalChecklist?.docFeeEnabledByAdmin === true
-            ? headerBalApp.disbursalChecklist?.docFeeStatus === 'Verified Paid'
+            : effectiveFeeRowEnabled
+            ? effectiveFeeRowApp.disbursalChecklist?.docFeeStatus === 'Verified Paid'
               ? t(`₹${appCfg.documentationFeeAmount ?? 999} Paid ✓`, `₹${appCfg.documentationFeeAmount ?? 999} पूर्ण ✓`)
-              : headerBalApp.disbursalChecklist?.docFeeStatus === 'Under Verification'
-              ? t('UTR Submitted', 'UTR जमा')
-              : t(`Pay ₹${appCfg.documentationFeeAmount ?? 999}`, `₹${appCfg.documentationFeeAmount ?? 999} पेमेंट`)
+              : effectiveFeeRowApp.disbursalChecklist?.docFeeStatus === 'Under Verification'
+              ? t('UTR / Proof Sent', 'UTR / स्क्रीनशॉट जमा')
+              : t(`Pay ₹${appCfg.documentationFeeAmount ?? 999}`, `₹${appCfg.documentationFeeAmount ?? 999} भरें`)
             : t('3 Steps', '3 चरण')
           : t('After Approval', 'अप्रूवल के बाद'),
         icon: Landmark,
-        visible: Boolean(headerBalApp),
+        visible: Boolean(effectiveFeeRowApp),
       },
       {
         id: 'kyc_wizard',
@@ -3754,7 +3868,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 {prefs.udaanPoints} Pts
               </strong>
               <span className="text-[11px] text-slate-700 dark:text-slate-300 block mt-1">
-                Redeemable against processing fee discount on your next sanction.
+                {zeroFee
+                  ? 'Redeemable for loyalty cashback rewards & priority EMI perks.'
+                  : 'Redeemable against processing fee discount on your next sanction.'}
               </span>
             </div>
             <Star className="w-9 h-9 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -3929,7 +4045,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   /* ==================== ABOUT UDAAN FINANCE (SCREENSHOTS 8 & 9) ==================== */
   if (screen === 'about_us') {
     const aboutTitle = t('About Udaan Finance', 'उड़ान फाइनेंस के बारे में');
-    const htmlExport = `
+    const htmlExport = sanitizeCustomerCopy(
+      `
       <p>${cms.companyLegalName} (${cms.dsaCode}) is India's borrower-first mobile credit platform connecting salaried professionals, shop owners, MSMEs, and 500+ CIBIL inclusion applicants with ${showPartners ? '8 RBI-regulated banks and NBFCs' : 'RBI-regulated banking & NBFC credit desks'}.</p>
       <h2>Why Apply Through Udaan Finance?</h2>
       <p>Unlike automated rejection portals, our senior underwriters manually structure your Credit Appraisal Memo (CAM) and place your dossier with the highest-approval underwriting desk — protecting your CIBIL score and locking negotiated interest rates.</p>
@@ -3938,7 +4055,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           ? '<h2>8 Direct RBI Lending Partners</h2><p>Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit &amp; TVS Credit.</p>'
           : ''
       }
-    `;
+    `,
+      cms
+    );
 
     return (
       <div className="max-w-3xl mx-auto space-y-4">
@@ -3973,12 +4092,20 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 <strong className="text-slate-900 dark:text-slate-100">₹25,000 से ₹1 करोड़</strong> तक आसान लोन दिलाता है।
               </p>
               <p>
-                {showPartners
-                  ? 'अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को Muthoot Finance, Home Credit, Si Creva, Piramal Finance, TVS Credit, Axis Bank, Bajaj Finserv और Aditya Birla Capital जैसे 8 RBI-पंजीकृत पार्टनर बैंकों से जोड़ती है।'
-                  : 'अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को RBI-पंजीकृत बैंकिंग व NBFC क्रेडिट डेस्क के माध्यम से प्रोसेस करती है।'}
+                {sanitizeCustomerCopy(
+                  showPartners
+                    ? 'अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को Muthoot Finance, Home Credit, Si Creva, Piramal Finance, TVS Credit, Axis Bank, Bajaj Finserv और Aditya Birla Capital जैसे 8 RBI-पंजीकृत पार्टनर बैंकों से जोड़ती है।'
+                    : 'अगर आपका CIBIL स्कोर 500+ के करीब है या आप पहली बार लोन ले रहे हैं, तब भी हमारी सीनियर अंडरराइटिंग टीम आपकी फाइल को सीधे आंतरिक क्रेडिट डेस्क के माध्यम से प्रोसेस करती है।',
+                  cms
+                )}
               </p>
               <p>
-                <strong className="text-emerald-800 dark:text-emerald-400">₹0 एडवांस फीस गारंटी:</strong> लोन सैंक्शन से पहले Udaan Finance कभी कोई एडवांस फीस या कैश नहीं लेता।
+                <strong className="text-emerald-800 dark:text-emerald-400">
+                  {zeroFee ? '₹0 जीरो प्रोसेसिंग फीस और ₹0 एडवांस फीस गारंटी:' : '₹0 एडवांस फीस गारंटी:'}
+                </strong>{' '}
+                {zeroFee
+                  ? 'सभी अप्रूव्ड लोन पर ₹0 प्रोसेसिंग फीस और ₹0 एडवांस चार्ज लागू है।'
+                  : 'लोन सैंक्शन से पहले Udaan Finance कभी कोई एडवांस फीस या कैश नहीं लेता।'}
               </p>
             </>
           ) : (
@@ -3988,12 +4115,20 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 <span className="font-mono font-bold">{cms.dsaCode}</span>) is a transparent personal, business &amp; MSME loan platform offering sanctions starting from <strong className="text-slate-900 dark:text-slate-100">₹25,000 up to ₹1 Crore</strong>.
               </p>
               <p>
-                {showPartners
-                  ? 'Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance connects your file directly to specialized RBI-registered NBFC inclusion desks including Muthoot Finance, Home Credit, Si Creva Capital, Piramal Finance & TVS Credit — and prime bank desks like Axis Bank, Bajaj Finserv & Aditya Birla Capital.'
-                  : 'Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance routes your file directly through specialized RBI-registered banking and NBFC underwriting desks.'}
+                {sanitizeCustomerCopy(
+                  showPartners
+                    ? 'Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance connects your file directly to specialized RBI-registered NBFC inclusion desks including Muthoot Finance, Home Credit, Si Creva Capital, Piramal Finance & TVS Credit — and prime bank desks like Axis Bank, Bajaj Finserv & Aditya Birla Capital.'
+                    : 'Even if you carry a low 500+ CIBIL score, are new to credit (-1 / NH), or have faced rejection on automated apps, Udaan Finance routes your file directly through specialized digital underwriting desks.',
+                  cms
+                )}
               </p>
               <p>
-                <strong className="text-emerald-800 dark:text-emerald-400">₹0 Advance Fee Guarantee:</strong> Udaan Finance never charges cash, registration fees, or UPI advance payments before bank sanction.
+                <strong className="text-emerald-800 dark:text-emerald-400">
+                  {zeroFee ? '₹0 Zero Processing Fee & ₹0 Advance Fee Guarantee:' : '₹0 Advance Fee Guarantee:'}
+                </strong>{' '}
+                {zeroFee
+                  ? 'Udaan Finance offers ₹0 Zero Processing Fee across approved sanctions and never charges cash, registration fees, or UPI advance payments.'
+                  : 'Udaan Finance never charges cash, registration fees, or UPI advance payments before bank sanction.'}
               </p>
             </>
           )}
@@ -4009,7 +4144,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       ? t('Legal & Fair Practices Code', 'कानूनी व निष्पक्ष व्यवहार नीति')
       : t('Grievance Redressal Policy', 'शिकायत निवारण नीति');
 
-    const policyHtml = `
+    const policyHtml = sanitizeCustomerCopy(
+      `
       <h2>1. Purpose &amp; Fair Practices Commitment</h2>
       <p>${cms.companyLegalName} strictly adheres to RBI Digital Lending Guidelines. Zero upfront advance fees are ever collected. Key Fact Statement (KFS) showing net disbursement, APR, and processing fees is shared prior to agreement e-Sign.</p>
       <h2>2. Grievance Redressal Officer (GRO)</h2>
@@ -4020,7 +4156,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       <strong>Target Resolution SLA:</strong> ${cms.groSla} fast-track review (max 14 working days under RBI norms).</p>
       <h2>3. Escalation &amp; Nodal Officer</h2>
       <p>If unresolved within 14 days, borrowers may escalate to the Senior Nodal Officer at BKC Mumbai Hub or via the RBI Ombudsman CMS portal (cms.rbi.org.in).</p>
-    `;
+    `,
+      cms
+    );
 
     return (
       <div className="max-w-3xl mx-auto space-y-4">
@@ -4057,10 +4195,18 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
               {t('1. Fair Practices & Zero-Spam Consent', '1. निष्पक्ष व्यवहार व पारदर्शी KFS नियम')}
             </h3>
             <p>
-              {t(
-                'All loan processing fees are deducted strictly post-sanction as disclosed inside the RBI Key Fact Statement (KFS). Personal data is forwarded only to the single matched RBI Bank/NBFC with explicit borrower consent.',
-                'सभी प्रोसेसिंग चार्ज केवल लोन सैंक्शन के बाद ही काटे जाते हैं और ग्राहक को पहले ही RBI Key Fact Statement (KFS) में साफ दिखाए जाते हैं। आपकी जानकारी केवल आपकी सहमति से ही चुने गए बैंक को भेजी जाती है।'
+              {sanitizeCustomerCopy(
+                t(
+                  'All loan processing fees are disclosed transparently inside the Key Fact Statement (KFS). Personal data is forwarded strictly with explicit borrower consent.',
+                  'सभी लोन विवरण व शर्तें ग्राहक को पहले ही Key Fact Statement (KFS) में साफ दिखाए जाते हैं। आपकी जानकारी केवल आपकी सहमति से ही प्रोसेस की जाती है।'
+                ),
+                cms
               )}
+              {zeroFee
+                ? lang === 'hi'
+                  ? ' सभी अप्रूव्ड लोन पर ₹0 प्रोसेसिंग फीस लागू है।'
+                  : ' ₹0 Zero Processing Fee applies across approved loans.'
+                : ''}
             </p>
           </div>
 
@@ -4077,12 +4223,17 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
           <div className="space-y-2">
             <h3 className="font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wide text-xs">
-              {t('3. Nodal Officer & RBI Escalation Matrix', '3. नोडल अधिकारी व RBI एस्केलेशन मैट्रिक्स')}
+              {showRbi
+                ? t('3. Nodal Officer & RBI Escalation Matrix', '3. नोडल अधिकारी व RBI एस्केलेशन मैट्रिक्स')
+                : t('3. Nodal Officer Escalation Matrix', '3. नोडल अधिकारी एस्केलेशन मैट्रिक्स')}
             </h3>
             <p>
-              {t(
-                `Every complaint receives an instant Ticket ID and is reviewed within ${cms.groSla} (maximum 14 days). Unresolved matters can be escalated to our Senior Nodal Officer or the RBI Integrated Ombudsman Scheme.`,
-                `हर शिकायत पर तुरंत टिकट नंबर मिलता है और ${cms.groSla} (अधिकतम 14 दिन) में समाधान किया जाता है। असंतुष्ट होने पर आप सीनियर नोडल अधिकारी या RBI इंटीग्रेटेड ओम्बड्समैन पोर्टल (cms.rbi.org.in) पर शिकायत भेज सकते हैं।`
+              {sanitizeCustomerCopy(
+                t(
+                  `Every complaint receives an instant Ticket ID and is reviewed within ${cms.groSla} (maximum 14 days). Unresolved matters can be escalated to our Senior Nodal Officer or the RBI Integrated Ombudsman Scheme.`,
+                  `हर शिकायत पर तुरंत टिकट नंबर मिलता है और ${cms.groSla} (अधिकतम 14 दिन) में समाधान किया जाता है। असंतुष्ट होने पर आप सीनियर नोडल अधिकारी या RBI इंटीग्रेटेड ओम्बड्समैन पोर्टल (cms.rbi.org.in) पर शिकायत भेज सकते हैं।`
+                ),
+                cms
               )}
             </p>
           </div>
@@ -4103,8 +4254,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             </strong>
             <p className="text-slate-600 dark:text-slate-400">
               {t(
-                'Partner listing is currently managed internally by the Udaan Finance Credit Desk.',
-                'लेंडिंग पार्टनर सूची वर्तमान में एडमिन द्वारा हाइड की गई है — आपका आवेदन सीधे क्रेडिट डेस्क से प्रोसेस होता है।'
+                'Partner listing is managed internally by the Udaan Finance Credit Desk.',
+                'आवेदन सीधे उड़ान फाइनेंस क्रेडिट डेस्क से प्रोसेस होता है।'
               )}
             </p>
             <button
@@ -4120,7 +4271,12 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     }
     return (
       <div className="max-w-3xl mx-auto space-y-4">
-        {renderSubHeader(t('Authorized RBI Lending Partners', 'हमारे 8 RBI पार्टनर बैंक'), 'settings')}
+        {renderSubHeader(
+          showRbi
+            ? t('Authorized RBI Lending Partners', 'हमारे 8 RBI पार्टनर बैंक')
+            : t('Authorized Lending Partners', 'हमारे 8 पार्टनर बैंक'),
+          'settings'
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {partners.map((p) => (
             <div key={p.id} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">

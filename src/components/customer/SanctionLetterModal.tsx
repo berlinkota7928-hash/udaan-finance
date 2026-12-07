@@ -4,6 +4,12 @@ import { LoanApplication } from '../../types/loan';
 import { formatINR, formatDateOnly, getPartnerBrandMeta } from '../../utils/formatters';
 import { getWebsiteConfig } from '../../utils/storage';
 import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
+import {
   buildVerificationChecksum,
   computeInterestScheduleMeta,
   computeKfsAndSchedule,
@@ -103,7 +109,15 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
   }, [cms, application.id, application.status]);
 
   const { customer, loanRequest, assignedPartner, partnerRefNumber, sanctionDetails } = application;
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const brandMeta = getPartnerBrandMeta(assignedPartner);
+  const deskDisplayName =
+    !showPartners || assignedPartner === 'Unassigned' ? cms.companyLegalName : brandMeta.name;
+  const deskDisplayTag = !showPartners
+    ? cms.companyLegalName
+    : sanitizeCustomerCopy(brandMeta.tag, cms);
   const kfs = computeKfsAndSchedule(application, cms);
 
   const isSanctioned = Boolean(
@@ -155,7 +169,7 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
           </div>
           <div className="p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             <p>
-              Official <strong>Sanction Letter, RBI Key Fact Statement (KFS) &amp; Agreement PDFs</strong> for application <strong className="font-mono text-slate-900 dark:text-white">{application.id}</strong> are issued exclusively after final credit underwriting approval.
+              Official <strong>Sanction Letter, {showRbi ? 'RBI Key Fact Statement (KFS)' : 'Key Fact Statement (KFS)'} &amp; Agreement PDFs</strong> for application <strong className="font-mono text-slate-900 dark:text-white">{application.id}</strong> are issued exclusively after final credit underwriting approval.
             </p>
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-200 font-semibold">
               Current Stage: {application.status.replace(/_/g, ' ').toUpperCase()} — You will receive an automatic email and My Loan unlock notification as soon as approved.
@@ -185,7 +199,9 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
               <span className="text-xs sm:text-sm font-bold text-slate-950 dark:text-white block truncate">
                 {isDisbursed
                   ? 'HD Official Sanction, Signed KFS & Disbursal Advice PDF'
-                  : 'HD Official Loan Sanction Letter & RBI KFS'}
+                  : showRbi
+                  ? 'HD Official Loan Sanction Letter & RBI KFS'
+                  : 'HD Official Loan Sanction Letter & KFS'}
               </span>
               <span className="text-[11px] text-amber-800 dark:text-amber-300 font-mono block truncate">
                 Loan ID: {loanAccountId} · Ref: {docRef} · QR: {qrToken}
@@ -346,7 +362,7 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
           {/* Letterhead Header */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-amber-500 pb-5">
             <div className="space-y-2">
-              {assignedPartner === 'Unassigned' ? (
+              {!showPartners || assignedPartner === 'Unassigned' ? (
                 <div className="flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 font-black flex items-center justify-center text-base">
                     UF
@@ -356,7 +372,9 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
                       {cms.companyLegalName}
                     </strong>
                     <span className="text-[11px] text-slate-500">
-                      RBI-Partnered Institutional Credit &amp; Underwriting Desk
+                      {showRbi
+                        ? 'RBI-Aligned Institutional Credit & Underwriting Desk'
+                        : 'Authorized Institutional Credit & Underwriting Desk'}
                     </span>
                   </div>
                 </div>
@@ -484,7 +502,7 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
             <p className="text-slate-600 leading-relaxed">
               Dear <strong>{customer.fullName}</strong>, with reference to your loan request routed through{' '}
               <strong>{cms.companyLegalName}</strong> ({cms.dsaCode}) for{' '}
-              <strong>{brandMeta.tag}</strong>, please review your verified credit terms below:
+              <strong>{deskDisplayTag}</strong>, please review your verified credit terms below:
             </p>
           </div>
 
@@ -499,9 +517,11 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
               </thead>
               <tbody className="divide-y divide-amber-100">
                 <tr>
-                  <td className="p-3 font-medium text-slate-700">Lending Partner &amp; Loan Account ID</td>
+                  <td className="p-3 font-medium text-slate-700">
+                    {showPartners ? 'Lending Partner & Loan Account ID' : 'Underwriting Desk & Loan Account ID'}
+                  </td>
                   <td className="p-3 text-right font-bold text-slate-900">
-                    {brandMeta.tag} · <span className="font-mono text-amber-900">{loanAccountId}</span>
+                    {deskDisplayName} · <span className="font-mono text-amber-900">{loanAccountId}</span>
                   </td>
                 </tr>
                 <tr>
@@ -536,11 +556,19 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
                 </tr>
                 <tr>
                   <td className="p-3 font-medium text-slate-700">
-                    Processing Fee ({kfs.processingFeePct}%) + {cms.kfsGstPct}% GST (Adjusted at Disbursal)
+                    {zeroFee
+                      ? 'Processing Fee (Zero Processing Fee Offer)'
+                      : `Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST (Adjusted at Disbursal)`}
                   </td>
                   <td className="p-3 text-right font-mono font-medium text-slate-900 tabular-nums">
-                    {formatINR(kfs.processingFeeAmount)} + {formatINR(kfs.gstAmount)} ={' '}
-                    <strong>{formatINR(kfs.totalUpfrontDeduction)}</strong>
+                    {zeroFee ? (
+                      <strong className="text-emerald-700">₹0 (Zero Processing Fee)</strong>
+                    ) : (
+                      <>
+                        {formatINR(kfs.processingFeeAmount)} + {formatINR(kfs.gstAmount)} ={' '}
+                        <strong>{formatINR(kfs.totalUpfrontDeduction)}</strong>
+                      </>
+                    )}
                   </td>
                 </tr>
                 <tr className="bg-emerald-50/70">
@@ -566,10 +594,13 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
           {/* Statutory Zero-Advance Fee Guarantee Box */}
           <div className="udaan-avoid-break p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950">
             <strong className="block mb-0.5">
-              ₹0 Advance Fee Statutory Protection ({cms.companyLegalName})
+              {zeroFee
+                ? `₹0 Zero Processing Fee & ₹0 Advance Fee Guarantee (${cms.companyLegalName})`
+                : `₹0 Advance Fee Statutory Protection (${cms.companyLegalName})`}
             </strong>
             <span>
-              {cms.charterDescription} Helpline: <strong className="font-mono">{cms.helplinePhone}</strong>
+              {sanitizeCustomerCopy(cms.charterDescription, cms)} Helpline:{' '}
+              <strong className="font-mono">{cms.helplinePhone}</strong>
             </span>
           </div>
 
@@ -584,17 +615,19 @@ export const SanctionLetterModal: React.FC<SanctionLetterModalProps> = ({
                 'Execution of e-Sign Loan Agreement & NACH e-Mandate for automated monthly EMI',
                 '₹1 Bank Penny-Drop validation confirming borrower ownership prior to NEFT credit',
               ]).map((cond, idx) => (
-                <li key={idx}>{cond}</li>
+                <li key={idx}>{sanitizeCustomerCopy(cond, cms)}</li>
               ))}
             </ul>
           </div>
 
-          {/* ==================== PAGE 2: RBI KEY FACT STATEMENT & REPAYMENT SCHEDULE ==================== */}
+          {/* ==================== PAGE 2: KEY FACT STATEMENT & REPAYMENT SCHEDULE ==================== */}
           <div className="udaan-print-page-break pt-6 border-t-2 border-dashed border-slate-300 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                  RBI Digital Lending Directions Compliance
+                  {showRbi
+                    ? 'RBI Digital Lending Directions Compliance'
+                    : 'Digital Lending Transparency Charter'}
                 </span>
                 <h3 className="text-base font-extrabold text-slate-900">
                   Key Fact Statement (KFS) &amp; Repayment Schedule Snapshot

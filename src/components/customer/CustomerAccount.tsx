@@ -14,6 +14,11 @@ import {
   updateRegisteredClient,
   getShowLendingPartners,
 } from '../../utils/storage';
+import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import { prepareDocumentPreviewDataUrl } from '../../utils/imageCompress';
 import { 
   formatINR, 
@@ -216,7 +221,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
     if (clientPortalMode) return;
     const handleDocFeeRedirect = (targetId?: string) => {
       const cfg = getAppConfig();
-      if (cfg.redirectToDocFeeAfterSubmit === false || cfg.enableDocFeePaymentPage === false) {
+      if (cfg.redirectToDocFeeAfterSubmit !== true) {
         return;
       }
       try {
@@ -377,8 +382,17 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
       );
       if (matchedClient) {
         const prevDocs = matchedClient.kycDocuments || [];
+        const matchIdx = prevDocs.findIndex(
+          (d) => d.name.trim().toLowerCase() === newDocItem.name.trim().toLowerCase()
+        );
+        const mergedKycDocs =
+          matchIdx !== -1
+            ? prevDocs.map((d, idx) =>
+                idx === matchIdx && d.status !== 'Verified' ? newDocItem : d
+              )
+            : [...prevDocs, newDocItem];
         updateRegisteredClient(matchedClient.id, {
-          kycDocuments: [...prevDocs, newDocItem],
+          kycDocuments: mergedKycDocs,
         });
       }
 
@@ -1161,13 +1175,25 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                   },
                   {
                     step: '03',
-                    title: t('Under Process (Partner Login)', 'अंडर प्रोसेस (बैंक लॉगिन)'),
+                    title: showPartners
+                      ? t('Under Process (Partner Login)', 'अंडर प्रोसेस (बैंक लॉगिन)')
+                      : t('Under Process (Credit Desk)', 'अंडर प्रोसेस (क्रेडिट डेस्क)'),
                     active: activeApp.status === 'sent_to_partner',
                     done: ['underwriting', 'approved', 'disbursed'].includes(activeApp.status),
-                    detail: t(
-                      'Dossier formally logged with matched RBI Bank/NBFC with Bank Reference Number.',
-                      'फाइल आपके चुने गए RBI बैंक / NBFC डेस्क पर ऑफिशियल रेफरेंस नंबर के साथ लॉग हो जाती है।'
-                    ),
+                    detail: showPartners
+                      ? shouldShowRbi(getWebsiteConfig())
+                        ? t(
+                            'Dossier formally logged with matched RBI Bank/NBFC with Bank Reference Number.',
+                            'फाइल आपके चुने गए RBI बैंक / NBFC डेस्क पर ऑफिशियल रेफरेंस नंबर के साथ लॉग हो जाती है।'
+                          )
+                        : t(
+                            'Dossier formally logged with matched Bank/NBFC with official reference number.',
+                            'फाइल आपके चुने गए बैंक / NBFC डेस्क पर ऑफिशियल रेफरेंस नंबर के साथ लॉग हो जाती है।'
+                          )
+                      : t(
+                          'Dossier formally logged with Udaan Credit Underwriting Desk with official reference number.',
+                          'फाइल हमारे अधिकृत क्रेडिट डेस्क पर ऑफिशियल रेफरेंस नंबर के साथ लॉग हो जाती है।'
+                        ),
                   },
                   {
                     step: '04',
@@ -1175,8 +1201,8 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                     active: activeApp.status === 'underwriting',
                     done: ['approved', 'disbursed'].includes(activeApp.status),
                     detail: t(
-                      'Bank Credit Manager verifies FOIR ratio, cashflow stability, and approves final Loan & ROI.',
-                      'बैंक का क्रेडिट मैनेजर आपकी आय व FOIR देखकर फाइनल लोन राशि व ब्याज दर मंजूर करता है।'
+                      'Credit Manager verifies FOIR ratio, cashflow stability, and approves final Loan & ROI.',
+                      'क्रेडिट मैनेजर आपकी आय व FOIR देखकर फाइनल लोन राशि व ब्याज दर मंजूर करता है।'
                     ),
                   },
                   {
@@ -1184,10 +1210,15 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                     title: t('Sanctioned + OTP e-Sign', 'सैंक्शन व OTP ई-साइन'),
                     active: activeApp.status === 'approved',
                     done: activeApp.status === 'disbursed',
-                    detail: t(
-                      'Sanction Letter & RBI KFS issued. Sign via 4-digit OTP, confirm ₹1 Penny-Drop & activate NPCI e-Mandate.',
-                      'सैंक्शन लेटर मिलता है। 4-अंकों के OTP से KFS साइन करें, ₹1 पेनी-ड्रॉप व e-Mandate पूरा करें।'
-                    ),
+                    detail: shouldShowRbi(getWebsiteConfig())
+                      ? t(
+                          'Sanction Letter & RBI KFS issued. Sign via 4-digit OTP, confirm ₹1 Penny-Drop & activate NPCI e-Mandate.',
+                          'सैंक्शन लेटर मिलता है। 4-अंकों के OTP से RBI KFS साइन करें, ₹1 पेनी-ड्रॉप व e-Mandate पूरा करें।'
+                        )
+                      : t(
+                          'Sanction Letter & KFS issued. Sign via 4-digit OTP, confirm Bank A/C & activate NPCI e-Mandate.',
+                          'सैंक्शन लेटर मिलता है। 4-अंकों के OTP से KFS साइन करें, बैंक खाता व e-Mandate पूरा करें।'
+                        ),
                   },
                   {
                     step: '06',
@@ -1261,7 +1292,9 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                       Your loan application has been formally approved by{' '}
                       <strong>
                         {showPartners ? `the credit committee of ${activeApp.assignedPartner}` : 'the Udaan Finance Credit Committee'}
-                      </strong>. Your HD Sanction Letter, Official Email &amp; RBI KFS PDF are ready.
+                      </strong>. Your HD Sanction Letter, Official Email &amp;{' '}
+                      {shouldShowRbi(getWebsiteConfig()) ? 'RBI KFS PDF' : 'Key Fact Statement (KFS) PDF'} are ready
+                      {isZeroProcessingFeeActive(getWebsiteConfig()) ? ' (with ₹0 Zero Processing Fee).' : '.'}
                     </p>
                   </div>
 
@@ -1379,8 +1412,12 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                         </strong>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
                           {activeApp.disbursalChecklist?.docFeeEnabledByAdmin
-                            ? t('₹999 Stamp QR Fee, RBI KFS e-Sign, Bank A/C & NPCI e-Mandate', '₹999 फीस, RBI KFS साइन, बैंक खाता व e-Mandate')
-                            : t('RBI KFS e-Sign, Bank A/C & NPCI e-Mandate', 'RBI KFS साइन, बैंक खाता व e-Mandate')}
+                            ? shouldShowRbi(getWebsiteConfig())
+                              ? t('₹999 Stamp QR Fee, RBI KFS e-Sign, Bank A/C & NPCI e-Mandate', '₹999 फीस, RBI KFS साइन, बैंक खाता व e-Mandate')
+                              : t('₹999 Stamp QR Fee, KFS e-Sign, Bank A/C & NPCI e-Mandate', '₹999 फीस, KFS साइन, बैंक खाता व e-Mandate')
+                            : shouldShowRbi(getWebsiteConfig())
+                            ? t('RBI KFS e-Sign, Bank A/C & NPCI e-Mandate', 'RBI KFS साइन, बैंक खाता व e-Mandate')
+                            : t('KFS e-Sign, Bank A/C & NPCI e-Mandate', 'KFS साइन, बैंक खाता व e-Mandate')}
                         </span>
                       </div>
                     </div>
@@ -1439,8 +1476,12 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                 </div>
 
                 <div className="p-4 bg-white dark:bg-slate-900 rounded-lg border border-rose-200 dark:border-rose-800/70 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
-                  <span className="font-semibold text-slate-900 dark:text-white block">Bank Underwriting Desk Remarks:</span>
-                  <p className="leading-relaxed">{activeApp.rejectionDetails.detailedRemarks}</p>
+                  <span className="font-semibold text-slate-900 dark:text-white block">
+                    {showPartners ? 'Bank Underwriting Desk Remarks:' : 'Credit Underwriting Desk Remarks:'}
+                  </span>
+                  <p className="leading-relaxed">
+                    {sanitizeCustomerCopy(activeApp.rejectionDetails.detailedRemarks, getWebsiteConfig())}
+                  </p>
                 </div>
 
                 {/* Udaan Finance Agency Recommendation Card */}
@@ -1452,7 +1493,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                         Udaan Finance Low-CIBIL Rescue Advisory: Alternative Approval Path Available!
                       </span>
                       <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                        {activeApp.rejectionDetails.agencyRecommendation}
+                        {sanitizeCustomerCopy(activeApp.rejectionDetails.agencyRecommendation, getWebsiteConfig())}
                       </p>
                     </div>
                   </div>
@@ -1498,7 +1539,8 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-300">
-                      Net proceeds credited via NEFT/RTGS. Download your HD Disbursal Advice &amp; RBI KFS PDF or view official email receipt.
+                      Net proceeds credited via NEFT/RTGS. Download your HD Disbursal Advice &amp;{' '}
+                      {shouldShowRbi(getWebsiteConfig()) ? 'RBI KFS PDF' : 'KFS PDF'} or view official email receipt.
                     </p>
                   </div>
 
@@ -1627,6 +1669,21 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
             )}
               </>
             )}
+
+            {/* STANDALONE / PRE-APPROVAL COMPANY QR PAYMENT DESK (WHEN ENABLED BY ADMIN OR REDIRECTED AFTER SUBMIT) */}
+            {activeApp.status !== 'approved' &&
+              activeApp.status !== 'disbursed' &&
+              activeApp.status !== 'rejected' &&
+              (activeApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+                appConfig.enableDocFeePaymentPage === true ||
+                docFeeRedirectActive) && (
+                <CompanyDocFeePaymentCard
+                  app={activeApp}
+                  onUpdated={setActiveApp}
+                  onToast={showToast}
+                  standalonePreApproval
+                />
+              )}
 
             {/* LOAN NOTIFICATIONS & OFFICIAL EMAIL INBOX (Touch-to-Expand Bar in clientPortalMode) */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-amber-800/60 overflow-hidden shadow-xs">
@@ -1845,6 +1902,19 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                       {actionDocs.map((doc) => {
                         const isBusy = quickDocUploadingId === doc.id;
                         const isReupload = doc.status === 'Re-upload Requested';
+                        const docHint = /aadhaar.*back|back.*aadhaar/i.test(doc.name)
+                          ? t('Back side photo (पता व QR वाला पीछे का हिस्सा)', 'पता व QR वाला आधार का पीछे का हिस्सा चुनें')
+                          : /aadhaar|uid/i.test(doc.name)
+                          ? t('Front side photo (नाम व फ़ोटो वाला आगे का हिस्सा)', 'नाम व फ़ोटो वाला आधार का आगे का हिस्सा चुनें')
+                          : /\bpan\b/i.test(doc.name)
+                          ? t('PAN Card front photo (पैन कार्ड के आगे की साफ़ फ़ोटो)', 'पैन कार्ड के आगे की साफ़ फ़ोटो चुनें')
+                          : /bank/i.test(doc.name)
+                          ? t('6 Months Bank PDF or Passbook photo (बैंक स्टेटमेंट PDF / पासबुक)', '6 माह बैंक स्टेटमेंट PDF या पासबुक की फ़ोटो चुनें')
+                          : /salary|income|itr/i.test(doc.name)
+                          ? t('3 Months Salary Slip / ITR (सैलरी स्लिप या ITR फ़ोटो)', 'सैलरी स्लिप या ITR की फ़ोटो/PDF चुनें')
+                          : /selfie/i.test(doc.name)
+                          ? t('Clear front face selfie (चेहरे की साफ़ सेल्फी फ़ोटो)', 'चेहरे की साफ़ फ़ोटो चुनें')
+                          : t('Gallery photo or PDF (साफ़ फ़ोटो या PDF चुनें)', 'साफ़ फ़ोटो या PDF चुनें');
                         return (
                           <div
                             key={doc.id}
@@ -1858,8 +1928,11 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                               <strong className="text-slate-900 dark:text-white block truncate text-xs">
                                 {doc.name}
                               </strong>
+                              <span className="text-[10px] text-slate-600 dark:text-slate-300 block truncate">
+                                {docHint}
+                              </span>
                               <span
-                                className={`text-[10px] font-bold block truncate ${
+                                className={`text-[10px] font-bold block truncate mt-0.5 ${
                                   isReupload
                                     ? 'text-rose-600 dark:text-rose-400'
                                     : 'text-amber-700 dark:text-amber-400'
@@ -1867,7 +1940,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                               >
                                 {isReupload
                                   ? doc.reviewNote || t('Re-upload clearer photo/PDF', 'साफ़ फोटो दोबारा अपलोड करें')
-                                  : t('Missing · Tap Upload', 'बाकी है · अपलोड करें')}
+                                  : t('Missing · Tap Upload File', 'बाकी है · बटन दबाकर अपलोड करें')}
                               </span>
                             </div>
                             <label
@@ -1903,6 +1976,51 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                 </div>
               );
             })()}
+
+            {/* Compact Uploaded & Pending Documents Strip (Always Visible Without Expanding Drawer) */}
+            {activeApp.documents.length > 0 && (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="font-bold text-slate-700 dark:text-slate-300 mr-1">
+                    {t('Docs:', 'दस्तावेज़:')}
+                  </span>
+                  {activeApp.documents.map((doc) => {
+                    const isVerified = doc.status === 'Verified';
+                    const isPendingReview = doc.status === 'Pending Review';
+                    const isReup = doc.status === 'Re-upload Requested';
+                    return (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => setSelectedPreviewDoc(doc)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${
+                          isVerified
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            : isPendingReview
+                            ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                            : isReup
+                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                            : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                        }`}
+                      >
+                        {doc.name.split('(')[0].trim().slice(0, 18)}{' '}
+                        {isVerified ? '✓✓' : isPendingReview ? '✓' : isReup ? '!' : '·'}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFullDossier(true);
+                    setIsUploadingDoc(true);
+                  }}
+                  className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 hover:underline shrink-0"
+                >
+                  {t('+ Upload More Docs', '+ अन्य दस्तावेज़ जोड़ें')}
+                </button>
+              </div>
+            )}
 
             {/* Collapsible Dossier, Docs, Timeline & RM Tools Drawer (Keeps Status View Zero-Confusion) */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
@@ -2019,7 +2137,34 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
 
                         {isUploadingDoc && (
                           <form onSubmit={handleUploadAdditionalDoc} className="p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
-                            <span className="text-xs font-bold text-slate-900 dark:text-white block">Submit Additional / Requested Document</span>
+                            <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                              {t('Submit Additional / Requested Document', 'कौन सा दस्तावेज़ अपलोड करना है? पहले 1 टैप में चुनें')}
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { label: 'PAN Card', name: 'PAN Card Copy', cat: 'Identity Proof' },
+                                { label: t('Aadhaar Front (आगे)', 'आधार आगे (Front)'), name: 'Aadhaar Card (Front Side)', cat: 'Identity Proof' },
+                                { label: t('Aadhaar Back (पीछे)', 'आधार पीछे (Back)'), name: 'Aadhaar Card (Back Side)', cat: 'Identity Proof' },
+                                { label: t('Bank Statement', 'बैंक स्टेटमेंट'), name: '6 Months Bank Account Statement', cat: 'Banking' },
+                                { label: t('Salary Slip / ITR', 'सैलरी स्लिप / ITR'), name: 'Last 3 Months Salary Slips / Financials', cat: 'Income Proof' },
+                              ].map((preset) => (
+                                <button
+                                  key={preset.name}
+                                  type="button"
+                                  onClick={() => {
+                                    setNewDocName(preset.name);
+                                    setNewDocCategory(preset.cat);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                    newDocName === preset.name
+                                      ? 'bg-amber-400 text-slate-950 border-amber-500'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                               <div>
                                 <label className="text-slate-600 dark:text-slate-300 font-semibold block mb-1">Document Category</label>

@@ -6,6 +6,12 @@ import { PartnerLogo } from '../common/BankLogos';
 import { MobileSlideTrack } from '../common/MobileSlideTrack';
 import { LendingPartnerName, WebsiteCmsConfig } from '../../types/loan';
 import { useLanguage } from '../../utils/i18n';
+import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+  shouldShowRbi,
+} from '../../utils/presentationFilter';
 import heroLuxuryImg from '../../assets/images/hero_fintech_luxury_1794483212902.jpg';
 
 interface HeroProps {
@@ -88,15 +94,19 @@ export const Hero: React.FC<HeroProps> = ({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400">
-            {cms.showLendingPartners === true && (
+            {shouldShowPartners(cms) && (
               <>
-                <span>{partners.length} RBI Partners</span>
+                <span>
+                  {shouldShowRbi(cms) ? `${partners.length} RBI Partners` : `${partners.length} Credit Partners`}
+                </span>
                 <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
               </>
             )}
             <span className="text-emerald-800 dark:text-emerald-400 font-semibold">{cms.statMinCibil} Accepted</span>
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-            <span>{cms.statAdvanceFee} Upfront</span>
+            <span className="font-bold text-emerald-700 dark:text-emerald-400">
+              {isZeroProcessingFeeActive(cms) ? '₹0 Zero Processing Fee' : `${cms.statAdvanceFee} Upfront`}
+            </span>
             <button
               type="button"
               onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
@@ -111,10 +121,12 @@ export const Hero: React.FC<HeroProps> = ({
         {/* Heart-Connecting Brand Tagline Strip */}
         <div className="px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
           <span className="font-extrabold text-amber-950 dark:text-amber-200 tracking-tight">
-            “{cms.brandTagline}”
+            “{sanitizeCustomerCopy(cms.brandTagline, cms)}”
           </span>
           <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-400">
-            Single-File Safety · Better Negotiated Rates Than Walk-In Banks
+            {isZeroProcessingFeeActive(cms)
+              ? 'Zero Processing Fee (₹0) · Single-File Digital Approval'
+              : 'Single-File Safety · Transparent Terms & Fast Sanction'}
           </span>
         </div>
 
@@ -124,17 +136,17 @@ export const Hero: React.FC<HeroProps> = ({
           <div className="lg:col-span-7 flex flex-col justify-between space-y-5 sm:space-y-6">
             <div className="space-y-3 sm:space-y-4">
               <p className="text-[11px] sm:text-xs font-bold text-amber-800 dark:text-amber-400 tracking-wide uppercase">
-                {cms.heroEyebrow}
+                {sanitizeCustomerCopy(cms.heroEyebrow, cms)}
               </p>
 
               <h1 className="text-[28px] sm:text-4xl lg:text-[48px] font-black tracking-tight text-slate-900 dark:text-white text-balance leading-[1.1]">
-                {cms.heroTitle}
+                {sanitizeCustomerCopy(cms.heroTitle, cms)}
               </h1>
 
               <p className="text-sm sm:text-base lg:text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-                {cms.showLendingPartners === true
-                  ? cms.heroSubtitle
-                  : 'Udaan Finance Private Limited structures your credit dossier through RBI-compliant digital underwriting — delivering fast paperless approvals starting at 500+ CIBIL.'}
+                {shouldShowPartners(cms)
+                  ? sanitizeCustomerCopy(cms.heroSubtitle, cms)
+                  : `${cms.companyLegalName} structures your credit dossier through transparent digital underwriting${isZeroProcessingFeeActive(cms) ? ' with Zero Processing Fee (₹0)' : ''} — delivering fast paperless approvals starting at 500+ CIBIL.`}
               </p>
             </div>
 
@@ -233,7 +245,9 @@ export const Hero: React.FC<HeroProps> = ({
                     <span>2-Second Eligibility Estimator</span>
                   </span>
                   <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight mt-0.5">
-                    Instant Limit &amp; Best Partner Match
+                    {shouldShowPartners(cms)
+                      ? 'Instant Limit & Best Partner Match'
+                      : 'Instant Limit & Pre-Approved Check'}
                   </h2>
                 </div>
               </div>
@@ -378,11 +392,11 @@ export const Hero: React.FC<HeroProps> = ({
             <div className="flex items-center gap-1.5">
               <CheckCircle2 className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
-                {cms.statAdvanceFee}
+                {isZeroProcessingFeeActive(cms) ? '₹0 Fee' : cms.statAdvanceFee}
               </span>
             </div>
             <span className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5 block">
-              Zero Upfront Cash Guarantee
+              {isZeroProcessingFeeActive(cms) ? 'Zero Processing Fee Everywhere' : 'Zero Upfront Cash Guarantee'}
             </span>
           </div>
         </div>

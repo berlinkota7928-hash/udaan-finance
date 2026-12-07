@@ -470,24 +470,45 @@ export const AdminWebsiteCmsPanel: React.FC = () => {
         {/* Section Visibility Toggles */}
         <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-4">
           {[
-            { key: 'showLendingPartners', label: 'Show Lending Partners (ON/OFF)' },
+            { key: 'showLendingPartners', label: 'Show Lending Partners Everywhere (ON/OFF)' },
+            { key: 'showRbiMentions', label: 'Show RBI Mentions Everywhere (ON/OFF)' },
+            { key: 'zeroProcessingFeeMode', label: 'Zero Processing Fee (₹0 Everywhere)' },
             { key: 'showCustomerAdvantage', label: 'Show Why Apply Through Us Cards' },
             { key: 'showZeroFeeCharter', label: 'Show ₹0 Advance Fee Charter' },
-            { key: 'showKfsSimulator', label: 'Show RBI KFS Cost Simulator' },
+            { key: 'showKfsSimulator', label: 'Show KFS Cost Simulator' },
             { key: 'showCibilJourneys', label: 'Show CIBIL Recovery Stories' },
             { key: 'showRmVerification', label: 'Show RM Code Verification' },
             { key: 'showCallbackBooking', label: 'Show 15-Min Callback Form' },
-          ].map((item) => (
-            <label key={item.key} className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-200">
-              <input
-                type="checkbox"
-                checked={Boolean((cms as any)[item.key])}
-                onChange={(e) => setCms({ ...cms, [item.key]: e.target.checked })}
-                className="w-4 h-4 rounded"
-              />
-              <span>{item.label}</span>
-            </label>
-          ))}
+          ].map((item) => {
+            const isChecked =
+              item.key === 'zeroProcessingFeeMode'
+                ? cms.zeroProcessingFeeMode !== false
+                : Boolean((cms as any)[item.key]);
+            return (
+              <label key={item.key} className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    if (item.key === 'zeroProcessingFeeMode') {
+                      setCms({
+                        ...cms,
+                        zeroProcessingFeeMode: checked,
+                        kfsPrimeFeePct: checked ? 0 : cms.kfsPrimeFeePct === 0 ? 3 : cms.kfsPrimeFeePct,
+                        kfsStandardFeePct: checked ? 0 : cms.kfsStandardFeePct === 0 ? 3 : cms.kfsStandardFeePct,
+                        statAdvanceFee: checked ? '₹0 Proc. Fee' : '₹0 Adv. Fee',
+                      });
+                    } else {
+                      setCms({ ...cms, [item.key]: checked });
+                    }
+                  }}
+                  className="w-4 h-4 rounded"
+                />
+                <span>{item.label}</span>
+              </label>
+            );
+          })}
         </div>
       </div>
 

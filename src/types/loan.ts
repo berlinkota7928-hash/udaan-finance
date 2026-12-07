@@ -87,6 +87,9 @@ export interface DisbursalChecklist {
   docFeeStatus?: 'Pending Payment' | 'Under Verification' | 'Verified Paid';
   docFeeUtr?: string;
   docFeePayerUpi?: string;
+  docFeePaymentApp?: string;
+  docFeeReceiptDataUrl?: string;
+  docFeeAdminRemark?: string;
   docFeePaidAt?: string;
   docFeeVerifiedAt?: string;
   // Step 2: Final Approval & RBI KFS OTP e-Sign
@@ -376,6 +379,7 @@ export interface AppAdminConfig {
   companyQrUpdatedAt?: string;
   redirectToDocFeeAfterSubmit?: boolean;
   enableDocFeePaymentPage?: boolean;
+  autoEnableDocFeeOnApprove?: boolean;
   // Geo-Fencing, City Blacklist/Whitelist & VPN Guard
   geoFenceMode?: 'allow_all' | 'whitelist_only' | 'blacklist_mode';
   geoBlockedCities?: string[];
@@ -534,6 +538,7 @@ export interface WebsiteCmsConfig {
   feePolicyVersion?: number;
   contactPolicyVersion?: number;
   partnersVisibilityPolicyVersion?: number;
+  rbiAndZeroFeePolicyVersion?: number;
 
   whatsappLink?: string;
   whatsappQrImage?: string;
@@ -543,6 +548,8 @@ export interface WebsiteCmsConfig {
   instagramUrl?: string;
 
   showLendingPartners?: boolean;
+  showRbiMentions?: boolean;
+  zeroProcessingFeeMode?: boolean;
   showZeroFeeCharter: boolean;
   showKfsSimulator: boolean;
   showCibilJourneys: boolean;

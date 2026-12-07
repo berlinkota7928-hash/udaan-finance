@@ -243,7 +243,7 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-100 dark:border-slate-800 text-[11px]">
               <div className="min-w-0">
                 <strong className="text-slate-800 dark:text-slate-200 font-bold block truncate">
-                  {showPartners ? item.assignedPartner : t('Udaan Credit Desk', 'Udaan क्रेडिट डेस्क')}
+                  {showPartners ? item.assignedPartner : t('Udaan Credit Desk · ₹0 Fee', 'Udaan क्रेडिट डेस्क · ₹0 फीस')}
                 </strong>
                 <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums block truncate">
                   {item.loanType} · {item.approvedRoi.toFixed(2)}% · {item.approvedTenureMonths}m

@@ -12,6 +12,8 @@ import {
   getPartnersConfig,
   getShowLendingPartners,
   setShowLendingPartnersMaster,
+  setShowRbiMentionsMaster,
+  setZeroProcessingFeeMaster,
   getClientNotifications,
   resetDemoData,
   clearSampleDemoDataKeepConfig,
@@ -109,6 +111,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [showLendingPartners, setShowLendingPartners] = useState<boolean>(() =>
     getShowLendingPartners()
   );
+  const [showRbiMentions, setShowRbiMentions] = useState<boolean>(
+    () => getWebsiteConfig().showRbiMentions === true
+  );
+  const [zeroProcessingFeeMode, setZeroProcessingFeeMode] = useState<boolean>(
+    () => getWebsiteConfig().zeroProcessingFeeMode !== false
+  );
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [globalSearch, setGlobalSearch] = useState<string>('');
@@ -164,7 +172,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const highRisks = secLogs.filter((l) => l.riskLevel === 'High Risk').length;
     const anomalies = scanCrossAccountAnomalies(clientsList, appsList, secLogs).length;
     setFraudAlertCount(highRisks + anomalies);
-    setShowLendingPartners(getShowLendingPartners());
+    const liveCms = getWebsiteConfig();
+    setShowLendingPartners(liveCms.showLendingPartners === true);
+    setShowRbiMentions(liveCms.showRbiMentions === true);
+    setZeroProcessingFeeMode(liveCms.zeroProcessingFeeMode !== false);
     void fetchAdminBlocklistApi()
       .then((res) => {
         setActiveBlockedCount(
@@ -280,12 +291,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setShowLendingPartners(next);
                 setCloudSyncNotice(
                   next
-                    ? '✅ Lending Partners ON: All 8 lending partners are now visible on Website & Client App (<1s live sync).'
-                    : '🙈 Lending Partners OFF: All lending partners are now hidden across Website & Client App (<1s live sync).'
+                    ? '✅ Lending Partners ON: Partner names & banks are now visible across Website & Client App (<1s live sync).'
+                    : '🙈 Lending Partners OFF: All lending partners & bank names hidden everywhere on Website & App (<1s live sync).'
                 );
                 setTimeout(() => setCloudSyncNotice(null), 5000);
               }}
-              title="Single master switch to show or hide all lending partners across the website and client app"
+              title="Master switch to hide or show Lending Partners & partner bank names everywhere on website and app"
               className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
                 showLendingPartners
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
@@ -299,6 +310,62 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
               <span>
                 Lending Partners: {showLendingPartners ? 'ON (Visible)' : 'OFF (Hidden)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showRbiMentions;
+                setShowRbiMentionsMaster(next);
+                setShowRbiMentions(next);
+                setCloudSyncNotice(
+                  next
+                    ? '✅ RBI Mentions ON: RBI regulatory tags & labels are now visible across Website & App.'
+                    : '🙈 RBI Mentions OFF: All RBI words/badges hidden everywhere on Website, Client App & PDFs (<1s sync).'
+                );
+                setTimeout(() => setCloudSyncNotice(null), 5000);
+              }}
+              title="Master switch to hide or show every RBI mention across Website, App, and PDFs"
+              className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
+                showRbiMentions
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
+                  : 'bg-slate-950 hover:bg-slate-900 text-amber-300 border-slate-800'
+              }`}
+            >
+              {showRbiMentions ? (
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                RBI Mentions: {showRbiMentions ? 'ON (Visible)' : 'OFF (Hidden)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !zeroProcessingFeeMode;
+                setZeroProcessingFeeMaster(next);
+                setZeroProcessingFeeMode(next);
+                setCloudSyncNotice(
+                  next
+                    ? '✅ Zero Processing Fee (₹0) ON: ₹0 Processing Fee now displayed everywhere on Website, Calculators, Apply Flow & Client App!'
+                    : '💼 Zero Processing Fee OFF: Standard percentage processing fees restored.'
+                );
+                setTimeout(() => setCloudSyncNotice(null), 5000);
+              }}
+              title="Switch ₹0 Zero Processing Fee display & calculations ON/OFF everywhere"
+              className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
+                zeroProcessingFeeMode
+                  ? 'bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-500'
+                  : 'bg-white hover:bg-slate-100 text-slate-900 border-slate-300'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Zero Processing Fee: {zeroProcessingFeeMode ? 'ON (₹0 Everywhere)' : 'OFF'}
               </span>
             </button>
 

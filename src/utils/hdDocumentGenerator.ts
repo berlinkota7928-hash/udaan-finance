@@ -1,5 +1,12 @@
 import { LoanApplication, LoanRepaymentRecord, VerificationRecord, WebsiteCmsConfig } from '../types/loan';
 import { calculateEMI, formatDate, formatDateOnly, formatINR, getPartnerBrandMeta } from './formatters';
+import {
+  getEffectiveFeePcts,
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowPartners,
+  shouldShowRbi,
+} from './presentationFilter';
 
 export interface AmortizationRow {
   month: number;
@@ -42,16 +49,20 @@ export function computeKfsAndSchedule(
       : cms.kfsInclusionRoi);
   const tenureMonths =
     app.sanctionDetails?.approvedTenureMonths || app.loanRequest.requestedTenureMonths || 36;
-  const processingFeePct =
-    app.sanctionDetails?.processingFeePercent ??
-    (app.financials.estimatedCibilScore >= 720 ? cms.kfsPrimeFeePct : cms.kfsStandardFeePct);
+  const zeroFee = isZeroProcessingFeeActive(cms);
+  const effFees = getEffectiveFeePcts(cms);
+  const processingFeePct = zeroFee
+    ? 0
+    : (app.sanctionDetails?.processingFeePercent ??
+      (app.financials.estimatedCibilScore >= 720 ? effFees.primeFeePct : effFees.standardFeePct));
 
   const monthlyEmi =
     app.sanctionDetails?.monthlyEmi || calculateEMI(principal, roi, tenureMonths);
-  const processingFeeAmount =
-    app.sanctionDetails?.processingFeeAmount ??
-    Math.round((principal * processingFeePct) / 100);
-  const gstAmount = Math.round((processingFeeAmount * cms.kfsGstPct) / 100);
+  const processingFeeAmount = zeroFee
+    ? 0
+    : (app.sanctionDetails?.processingFeeAmount ??
+      Math.round((principal * processingFeePct) / 100));
+  const gstAmount = zeroFee ? 0 : Math.round((processingFeeAmount * effFees.gstPct) / 100);
   const totalUpfrontDeduction = processingFeeAmount + gstAmount;
   const netDisbursalAmount = Math.max(0, principal - totalUpfrontDeduction);
 
@@ -304,14 +315,26 @@ export function downloadOfflineHdDocument(
     return;
   }
   const kfs = computeKfsAndSchedule(app, cms);
+  const showPartners = shouldShowPartners(cms);
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const partnerMeta = getPartnerBrandMeta(app.assignedPartner);
+  const deskLabel =
+    !showPartners || app.assignedPartner === 'Unassigned'
+      ? cms.companyLegalName
+      : partnerMeta.name;
+  const deskTag = !showPartners
+    ? 'Authorized Digital Credit & Underwriting Desk'
+    : sanitizeCustomerCopy(partnerMeta.tag, cms);
   const loanAccountId = deriveLoanAccountId(app);
   const scheduleMeta = computeInterestScheduleMeta(app);
   const docRef = app.sanctionDetails?.sanctionLetterNo || `SANC/${app.id}`;
   const docTitle =
     app.status === 'disbursed'
       ? 'OFFICIAL LOAN SANCTION, KFS & DISBURSAL ADVICE'
-      : 'OFFICIAL LOAN SANCTION LETTER & RBI KFS';
+      : showRbi
+      ? 'OFFICIAL LOAN SANCTION LETTER & RBI KFS'
+      : 'OFFICIAL LOAN SANCTION LETTER & KEY FACT STATEMENT (KFS)';
   const checksum = buildVerificationChecksum(app);
   const qrToken = deriveUniqueQrToken(`${app.id}-${loanAccountId}`);
   const qrCells = buildQrMatrixCells(`${app.id}-${loanAccountId}-${docRef}`);
@@ -414,10 +437,10 @@ export function downloadOfflineHdDocument(
   <div class="sheet">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #d97706;padding-bottom:18px;gap:16px;">
       <div>
-        <div style="font-size:18px;font-weight:900;color:${partnerMeta.accentHex};letter-spacing:-0.02em;">
-          ${app.assignedPartner === 'Unassigned' ? cms.companyLegalName : partnerMeta.name.toUpperCase()}
+        <div style="font-size:18px;font-weight:900;color:${showPartners ? partnerMeta.accentHex : '#0f172a'};letter-spacing:-0.02em;">
+          ${deskLabel.toUpperCase()}
         </div>
-        <div style="font-size:11px;color:#475569;margin-top:3px;">${partnerMeta.tag}</div>
+        <div style="font-size:11px;color:#475569;margin-top:3px;">${deskTag}</div>
         <div style="font-size:11px;color:#0f172a;font-weight:600;margin-top:6px;">
           Authorized Corporate DSA: ${cms.companyLegalName} (Code: ${cms.dsaCode} · CIN: ${cms.cinNumber})
         </div>
@@ -429,7 +452,7 @@ export function downloadOfflineHdDocument(
         <div style="margin-top:6px;"><strong>Sanction Ref:</strong> <span style="font-family:monospace;">${docRef}</span></div>
         <div><strong>Loan Account ID:</strong> <span style="font-family:monospace;font-weight:800;color:#92400e;">${loanAccountId}</span></div>
         <div><strong>Date:</strong> ${formatDateOnly(app.sanctionDetails?.sanctionDate || app.updatedAt)}</div>
-        ${app.partnerRefNumber ? `<div><strong>Bank LAN:</strong> <span style="font-family:monospace;">${app.partnerRefNumber}</span></div>` : ''}
+        ${app.partnerRefNumber ? `<div><strong>Account LAN:</strong> <span style="font-family:monospace;">${app.partnerRefNumber}</span></div>` : ''}
       </div>
     </div>
 
@@ -449,7 +472,7 @@ export function downloadOfflineHdDocument(
 
     <p style="font-size:12px;line-height:1.6;color:#334155;margin:16px 0;">
       Dear <strong>${app.customer.fullName}</strong>,<br/>
-      With reference to your <strong>${app.loanRequest.loanType}</strong> application (<strong>${app.id}</strong> · Loan Account ID: <strong>${loanAccountId}</strong>) routed through authorized channel partner <strong>${cms.companyLegalName}</strong>, please find the official sanctioned terms, RBI Key Fact Statement (KFS), and interest repayment schedule below:
+      With reference to your <strong>${app.loanRequest.loanType}</strong> application (<strong>${app.id}</strong> · Loan Account ID: <strong>${loanAccountId}</strong>) routed through <strong>${cms.companyLegalName}</strong>, please find the official sanctioned terms, ${showRbi ? 'RBI Key Fact Statement (KFS)' : 'Key Fact Statement (KFS)'}, and interest repayment schedule below:
     </p>
 
     <table>
@@ -460,13 +483,13 @@ export function downloadOfflineHdDocument(
         </tr>
       </thead>
       <tbody>
-        <tr><td style="padding:8px 10px;">Lending Partner Desk &amp; Loan ID</td><td style="padding:8px 10px;text-align:right;font-weight:700;">${partnerMeta.name} · <span style="font-family:monospace;color:#92400e;">${loanAccountId}</span></td></tr>
+        <tr><td style="padding:8px 10px;">${showPartners ? 'Lending Partner Desk &amp; Loan ID' : 'Underwriting Desk &amp; Loan ID'}</td><td style="padding:8px 10px;text-align:right;font-weight:700;">${deskLabel} · <span style="font-family:monospace;color:#92400e;">${loanAccountId}</span></td></tr>
         <tr><td style="padding:8px 10px;">Sanctioned Principal Amount</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:800;font-size:14px;color:#047857;">${formatINR(kfs.principal)}</td></tr>
         <tr><td style="padding:8px 10px;">Interest Rate (Reducing Balance)</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:700;">${kfs.roi.toFixed(2)}% p.a. (APR: ${kfs.aprPercent}%)</td></tr>
         <tr><td style="padding:8px 10px;">Tenure &amp; Monthly EMI</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:700;">${kfs.tenureMonths} Months · ${formatINR(kfs.monthlyEmi)}/mo</td></tr>
         <tr><td style="padding:8px 10px;">First Interest &amp; EMI Due Date</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:700;color:#92400e;">${scheduleMeta.firstEmiDueDate} (${scheduleMeta.monthlyDueDayLabel})</td></tr>
         <tr><td style="padding:8px 10px;">Final Maturity Date</td><td style="padding:8px 10px;text-align:right;font-family:monospace;">${scheduleMeta.maturityDate}</td></tr>
-        <tr><td style="padding:8px 10px;">Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST (Adjusted at Disbursal)</td><td style="padding:8px 10px;text-align:right;font-family:monospace;">${formatINR(kfs.processingFeeAmount)} + ${formatINR(kfs.gstAmount)} = ${formatINR(kfs.totalUpfrontDeduction)}</td></tr>
+        <tr><td style="padding:8px 10px;">${zeroFee ? 'Processing Fee (Zero Processing Fee Offer)' : `Processing Fee (${kfs.processingFeePct}%) + ${cms.kfsGstPct}% GST (Adjusted at Disbursal)`}</td><td style="padding:8px 10px;text-align:right;font-family:monospace;${zeroFee ? 'color:#047857;font-weight:800;' : ''}">${zeroFee ? '₹0 (Zero Processing Fee)' : `${formatINR(kfs.processingFeeAmount)} + ${formatINR(kfs.gstAmount)} = ${formatINR(kfs.totalUpfrontDeduction)}`}</td></tr>
         <tr style="background:#ecfdf5;"><td style="padding:8px 10px;font-weight:800;color:#065f46;">Net Credit to Bank Account</td><td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:900;font-size:14px;color:#065f46;">${formatINR(app.sanctionDetails?.disbursedAmount || kfs.netDisbursalAmount)}</td></tr>
         ${
           app.sanctionDetails?.disbursementUtr
@@ -477,11 +500,11 @@ export function downloadOfflineHdDocument(
     </table>
 
     <div style="margin-top:16px;padding:12px 14px;background:#fefce8;border:1px solid #fde047;border-radius:8px;font-size:11px;color:#713f12;">
-      <strong>₹0 Advance Fee Statutory Guarantee:</strong> ${cms.companyLegalName} never collects advance cash, UPI, or processing charges before disbursement. Processing fee is deducted solely by the RBI-regulated lender from sanctioned funds.
+      <strong>${zeroFee ? '₹0 Zero Processing Fee &amp; ₹0 Advance Fee Guarantee:' : '₹0 Advance Fee Statutory Guarantee:'}</strong> ${cms.companyLegalName} never collects advance cash, UPI, or processing charges before disbursement. ${zeroFee ? 'Zero processing fee (₹0) applies directly across approved sanctions.' : `All charges are disclosed transparently inside your ${showRbi ? 'RBI KFS' : 'Key Fact Statement'}.`}
     </div>
 
     <div class="page-break" style="margin-top:26px;padding-top:20px;border-top:1px dashed #cbd5e1;">
-      <h3 style="font-size:13px;font-weight:800;margin:0 0 8px 0;">RBI Key Fact Statement (KFS) &amp; Amortization Snapshot</h3>
+      <h3 style="font-size:13px;font-weight:800;margin:0 0 8px 0;">${showRbi ? 'RBI Key Fact Statement (KFS)' : 'Key Fact Statement (KFS)'} &amp; Amortization Snapshot</h3>
       <p style="font-size:11px;color:#475569;margin:0 0 10px 0;">
         Total Interest Payable: <strong>${formatINR(kfs.totalInterestPayable)}</strong> · Total Repayment Over ${kfs.tenureMonths} Months: <strong>${formatINR(kfs.totalRepaymentAmount)}</strong> · Cooling-off Period: <strong>3 Days</strong>
       </p>
@@ -546,10 +569,11 @@ export function buildVerificationRecordForApp(
 ): VerificationRecord {
   const kfs = computeKfsAndSchedule(app, cms);
   const partnerMeta = getPartnerBrandMeta(app.assignedPartner);
+  const showPartners = shouldShowPartners(cms);
   const statusMap: Record<LoanApplication['status'], string> = {
     submitted: 'Logged & Under KYC Review',
-    docs_verified: 'KYC Verified · Ready for Bank',
-    sent_to_partner: 'Logged with Lending Partner',
+    docs_verified: 'KYC Verified · Ready for Credit',
+    sent_to_partner: showPartners ? 'Logged with Lending Partner' : 'Under Credit Appraisal',
     underwriting: 'Credit Committee Appraisal',
     approved: 'Formally Sanctioned (Valid)',
     rejected: 'Re-Routing Available',
@@ -561,7 +585,10 @@ export function buildVerificationRecordForApp(
     checksum: buildVerificationChecksum(app),
     sanctionLetterNo: app.sanctionDetails?.sanctionLetterNo || `FILE-CERT/${app.id}`,
     maskedBorrowerName: maskBorrowerName(app.customer.fullName),
-    partnerName: app.assignedPartner === 'Unassigned' ? cms.companyLegalName : partnerMeta.name,
+    partnerName:
+      !showPartners || app.assignedPartner === 'Unassigned'
+        ? cms.companyLegalName
+        : partnerMeta.name,
     loanType: app.loanRequest.loanType,
     sanctionedAmount: kfs.principal,
     approvedRoi: kfs.roi,
@@ -847,7 +874,7 @@ export function downloadOfficialPaymentReceiptPdf(
         <tr><td>Repayment Category</td><td style="text-align:right;font-weight:700;">${installmentLabel}</td></tr>
         <tr><td>Principal Adjusted</td><td style="text-align:right;font-family:monospace;color:#047857;font-weight:700;">${formatINR(principalPortion)}</td></tr>
         <tr><td>Interest Component Adjusted</td><td style="text-align:right;font-family:monospace;color:#b45309;">${formatINR(interestPortion)}</td></tr>
-        <tr><td>GST / Foreclosure Surcharge (RBI Zero Penalty)</td><td style="text-align:right;font-family:monospace;">₹0</td></tr>
+        <tr><td>GST / Foreclosure Surcharge (${shouldShowRbi(cms) ? 'RBI Zero Penalty' : 'Zero Penalty'})</td><td style="text-align:right;font-family:monospace;">₹0</td></tr>
         <tr style="background:#ecfdf5;"><td style="font-weight:900;color:#065f46;">Total Amount Received &amp; Settled</td><td style="text-align:right;font-family:monospace;font-weight:900;font-size:15px;color:#065f46;">${formatINR(repay.amountInr)}</td></tr>
       </tbody>
     </table>

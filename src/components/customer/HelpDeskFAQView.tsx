@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronDown, HelpCircle } from 'lucide-react';
+import { getWebsiteConfig } from '../../utils/storage';
+import { isZeroProcessingFeeActive, sanitizeCustomerCopy } from '../../utils/presentationFilter';
 
 type FaqCategory = 'all' | 'status' | 'documents' | 'repayment';
 
@@ -134,11 +136,19 @@ export const HelpDeskFAQView: React.FC<HelpDeskFAQViewProps> = ({
   lang = 'en',
   compact = false,
 }) => {
+  const [cms, setCms] = useState(() => getWebsiteConfig());
   const [activeCategory, setActiveCategory] = useState<FaqCategory>('all');
   const [openFaqId, setOpenFaqId] = useState<string | null>(
     compact ? null : HELPDESK_FAQS[0].id
   );
 
+  useEffect(() => {
+    const sync = () => setCms(getWebsiteConfig());
+    window.addEventListener('vittriddhi_storage_update', sync);
+    return () => window.removeEventListener('vittriddhi_storage_update', sync);
+  }, []);
+
+  const zeroFee = isZeroProcessingFeeActive(cms);
   const isHi = lang === 'hi';
 
   const categories: { id: FaqCategory; labelEn: string; labelHi: string }[] = [
@@ -248,7 +258,11 @@ export const HelpDeskFAQView: React.FC<HelpDeskFAQViewProps> = ({
                   id={panelId}
                   className="px-4 pb-3.5 pt-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800"
                 >
-                  {isHi ? item.answerHi : item.answerEn}
+                  {item.id === 'faq-repay-fees' && zeroFee
+                    ? isHi
+                      ? 'बिल्कुल नहीं — हमारे सभी अप्रूव्ड लोन पर ₹0 प्रोसेसिंग फीस (Zero Processing Fee) और ₹0 एडवांस चार्ज लागू है। किसी भी एजेंट को अनधिकृत नकद एडवांस न दें। सभी शर्तें आपके Key Fact Statement (KFS) और सैंक्शन लेटर में स्पष्ट रहती हैं।'
+                      : 'Never. Udaan Finance enforces a ₹0 Zero Processing Fee & Zero Advance Fee Policy across approved loans. All APR, repayment dates, and terms are disclosed transparently inside your Key Fact Statement (KFS) and Sanction Letter.'
+                    : sanitizeCustomerCopy(isHi ? item.answerHi : item.answerEn, cms)}
                 </div>
               )}
             </div>

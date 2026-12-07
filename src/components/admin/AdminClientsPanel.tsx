@@ -17,6 +17,7 @@ import {
   updateApplication,
   updateLoginSecurityLog,
   addClientNotification,
+  buildNotificationForApplication,
   buildPremiumBankingEmailHtml,
   getWebsiteConfig,
   getAppConfig,
@@ -69,7 +70,14 @@ import {
   Bell,
   CalendarClock,
   CheckCheck,
+  Upload,
 } from 'lucide-react';
+import { DocumentItem } from '../../types/loan';
+import {
+  ADMIN_STANDARD_DOC_SLOTS,
+  adminUploadClientDocument,
+  detectDocSlotKey,
+} from '../../utils/adminDocUpload';
 import {
   AdminDocumentLightbox,
   LightboxBorrowerContext,
@@ -290,6 +298,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
     appId?: string;
     gateType?: 'selfie' | 'bank';
   } | null>(null);
+  const [uploadingSlotKey, setUploadingSlotKey] = useState<string | null>(null);
 
   // Quick Call Note & Follow-up Reminder State inside 360°
   const [quickNote, setQuickNote] = useState<string>('');
@@ -666,6 +675,46 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
     );
   };
 
+  const handleAdminUploadForClient = async (
+    intel: ClientIntelligence,
+    params: {
+      file: File;
+      slotKey: string;
+      docName: string;
+      category: DocumentItem['category'];
+      existingDocId?: string;
+      appId?: string;
+      markVerified?: boolean;
+      reviewNote?: string;
+    }
+  ) => {
+    setUploadingSlotKey(params.slotKey);
+    try {
+      const targetApp = params.appId
+        ? intel.apps.find((a) => a.id === params.appId) || intel.latestApp
+        : intel.latestApp;
+      const result = await adminUploadClientDocument({
+        file: params.file,
+        docName: params.docName,
+        category: params.category,
+        markVerified: params.markVerified ?? true,
+        reviewNote: params.reviewNote,
+        existingDocId: params.existingDocId,
+        client: intel.client,
+        targetApp,
+        linkedApps: intel.apps,
+      });
+      loadAll();
+      flash(
+        result.skippedReason
+          ? `✓ ${result.savedDoc.name} saved (${result.skippedReason})`
+          : `✓ ${result.savedDoc.name} uploaded & synced to ${intel.client.firstName} ${intel.client.lastName}!`
+      );
+    } finally {
+      setUploadingSlotKey(null);
+    }
+  };
+
   const handleVerifyAllDocsAndKyc = (intel: ClientIntelligence) => {
     const c = intel.client;
     const lockNote = 'Batch verified & locked by Admin';
@@ -713,6 +762,112 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
     flash(
       `✓ All uploaded docs, Selfie, Bank Stmt & KYC Verified & Locked 🔒 for ${c.firstName} ${c.lastName}!`
     );
+  };
+
+  const handleToggleAppDocFee = (app: LoanApplication, enable: boolean) => {
+    const dc = app.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const nowIso = new Date().toISOString();
+    const feeAmt = dc.docFeeAmount || getAppConfig().documentationFeeAmount || 999;
+    const updated = updateApplication(app.id, {
+      disbursalChecklist: {
+        ...dc,
+        docFeeEnabledByAdmin: enable,
+        docFeeEnabledAt: enable ? nowIso : undefined,
+        docFeeAmount: feeAmt,
+        docFeeStatus: dc.docFeeStatus || 'Pending Payment',
+      },
+      timeline: [
+        {
+          id: `tl-${Date.now()}`,
+          timestamp: nowIso,
+          title: enable
+            ? `₹${feeAmt} Documentation Fee Option Enabled ✓`
+            : `₹${feeAmt} Documentation Fee Option Hidden by Admin`,
+          description: enable
+            ? `Admin enabled the ₹${feeAmt} Company QR payment screen inside customer's portal.`
+            : `Admin hid the ₹${feeAmt} payment screen for this file.`,
+          actor: 'Udaan Finance Accounts Desk',
+          stage: app.status,
+          isClientVisible: enable,
+        },
+        ...app.timeline,
+      ],
+    });
+    if (updated && enable) {
+      const notif = buildNotificationForApplication(
+        updated,
+        `Action Ready: Pay ₹${feeAmt} Company QR Fee (${updated.id})`,
+        `Admin has enabled the ₹${feeAmt} Company QR payment desk for your loan file ${updated.id}. Open your Udaan portal to scan QR or upload payment screenshot.`,
+        'Udaan Finance Accounts Desk'
+      );
+      addClientNotification(notif);
+    }
+    loadAll();
+    flash(
+      enable
+        ? `₹${feeAmt} Company QR Pay Option ENABLED for ${app.customer.fullName} (${app.id})!`
+        : `₹${feeAmt} QR Pay Option hidden on ${app.id}.`
+    );
+  };
+
+  const handleDocFeeVerifyAction = (app: LoanApplication, action: 'verify' | 'reset') => {
+    const dc = app.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const nowIso = new Date().toISOString();
+    const feeAmt = dc.docFeeAmount || getAppConfig().documentationFeeAmount || 999;
+    const utrNote = dc.docFeeUtr ? ` (UTR: ${dc.docFeeUtr})` : '';
+
+    if (action === 'verify') {
+      const updated = updateApplication(app.id, {
+        disbursalChecklist: {
+          ...dc,
+          docFeeEnabledByAdmin: true,
+          docFeeAmount: feeAmt,
+          docFeeStatus: 'Verified Paid',
+          docFeeVerifiedAt: nowIso,
+          docFeeAdminRemark: undefined,
+        },
+        timeline: [
+          {
+            id: `tl-${Date.now()}`,
+            timestamp: nowIso,
+            title: `₹${feeAmt} Documentation Fee Verified Paid`,
+            description: `Admin accounts desk confirmed ₹${feeAmt} payment${utrNote}.`,
+            actor: 'Udaan Finance Accounts Desk',
+            stage: app.status,
+            isClientVisible: true,
+          },
+          ...app.timeline,
+        ],
+      });
+      if (updated) {
+        const notif = buildNotificationForApplication(
+          updated,
+          `₹${feeAmt} Documentation Fee Verified ✓ (${updated.id})`,
+          `Your ₹${feeAmt} documentation fee payment${utrNote} is confirmed by Udaan Finance.`,
+          'Udaan Finance Accounts Desk'
+        );
+        addClientNotification(notif);
+      }
+      flash(`✓ Verified ₹${feeAmt} Fee Paid on ${app.id}!`);
+    } else {
+      updateApplication(app.id, {
+        disbursalChecklist: {
+          ...dc,
+          docFeeEnabledByAdmin: true,
+          docFeeAmount: feeAmt,
+          docFeeStatus: 'Pending Payment',
+          docFeeAdminRemark: `Please upload a clear ₹${feeAmt} payment screenshot or valid UTR.`,
+        },
+      });
+      flash(`Reset ₹${feeAmt} status to Pending Payment on ${app.id}.`);
+    }
+    loadAll();
   };
 
   const handleToggleClientRepayment = (intel: ClientIntelligence, enable: boolean) => {
@@ -1476,7 +1631,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                                   </strong>
                                 </span>
                               )}
-                              {latestApp.status === 'approved' && (
+                              {latestApp.status !== 'rejected' && latestApp.status !== 'disbursed' && (
                                 <span className="block text-[10px] mt-0.5">
                                   ₹999 QR:{' '}
                                   <strong className="text-amber-700 dark:text-amber-300">
@@ -2564,57 +2719,86 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                       </div>
                     </div>
 
-                    {selectedIntel.client.kycSelfieDataUrl && (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setInspectDocModal({
-                              gateType: 'selfie',
-                              doc: {
-                                id: 'gate-selfie',
-                                name: 'Live Camera Selfie KYC',
-                                category: 'Identity Proof',
-                                fileName: `Selfie_KYC_${selectedIntel.client.id}.jpg`,
-                                uploadedAt:
-                                  selectedIntel.client.kycSelfieCapturedAt ||
-                                  selectedIntel.client.createdAt,
-                                status: selectedIntel.client.selfieStatus || 'Pending Review',
-                                fileDataUrl: selectedIntel.client.kycSelfieDataUrl,
-                                mimeType: 'image/jpeg',
-                              },
-                            })
-                          }
-                          className="px-2 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold text-[10px] inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>View</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewSelfie(selectedIntel, 'Verified')}
-                          className={`flex-1 px-2 py-1.5 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1 ${
-                            selectedIntel.client.selfieStatus === 'Verified'
-                              ? 'bg-emerald-700 text-white'
-                              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                          }`}
-                        >
-                          <Lock className="w-3 h-3" />
-                          <span>
-                            {selectedIntel.client.selfieStatus === 'Verified'
-                              ? 'Verified & Locked ✓'
-                              : 'Verify & Lock ✓'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewSelfie(selectedIntel, 'Re-upload Requested')}
-                          className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]"
-                        >
-                          Re-upload
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label className="px-2 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] inline-flex items-center gap-1 cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>
+                          {uploadingSlotKey === 'selfie-360'
+                            ? 'Saving...'
+                            : selectedIntel.client.kycSelfieDataUrl
+                            ? 'Replace'
+                            : 'Upload Selfie'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingSlotKey === 'selfie-360'}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            void handleAdminUploadForClient(selectedIntel, {
+                              file: f,
+                              slotKey: 'selfie-360',
+                              docName: 'Live Selfie / Face Liveness KYC',
+                              category: 'Identity Proof',
+                            });
+                          }}
+                        />
+                      </label>
+                      {selectedIntel.client.kycSelfieDataUrl && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectDocModal({
+                                gateType: 'selfie',
+                                doc: {
+                                  id: 'gate-selfie',
+                                  name: 'Live Camera Selfie KYC',
+                                  category: 'Identity Proof',
+                                  fileName: `Selfie_KYC_${selectedIntel.client.id}.jpg`,
+                                  uploadedAt:
+                                    selectedIntel.client.kycSelfieCapturedAt ||
+                                    selectedIntel.client.createdAt,
+                                  status: selectedIntel.client.selfieStatus || 'Pending Review',
+                                  fileDataUrl: selectedIntel.client.kycSelfieDataUrl,
+                                  mimeType: 'image/jpeg',
+                                },
+                              })
+                            }
+                            className="px-2 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-amber-400 font-bold text-[10px] inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewSelfie(selectedIntel, 'Verified')}
+                            className={`flex-1 px-2 py-1.5 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1 ${
+                              selectedIntel.client.selfieStatus === 'Verified'
+                                ? 'bg-emerald-700 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            }`}
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>
+                              {selectedIntel.client.selfieStatus === 'Verified'
+                                ? 'Verified & Locked ✓'
+                                : 'Verify & Lock ✓'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewSelfie(selectedIntel, 'Re-upload Requested')}
+                            className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]"
+                          >
+                            Re-upload
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {/* 2. Verified GPS Coordinates */}
@@ -2735,79 +2919,164 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                       )}
                     </div>
 
-                    {selectedIntel.client.bankStatementUploadedAt && (
-                      <div className="flex items-center gap-1.5">
-                        {selectedIntel.client.bankStatementFileDataUrl && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label className="px-2 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] inline-flex items-center gap-1 cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>
+                          {uploadingSlotKey === 'bank-360'
+                            ? 'Saving...'
+                            : selectedIntel.client.bankStatementUploadedAt
+                            ? 'Replace'
+                            : 'Upload Bank PDF'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="application/pdf,image/*"
+                          className="hidden"
+                          disabled={uploadingSlotKey === 'bank-360'}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            void handleAdminUploadForClient(selectedIntel, {
+                              file: f,
+                              slotKey: 'bank-360',
+                              docName: '6 Months Bank Account Statement',
+                              category: 'Banking',
+                            });
+                          }}
+                        />
+                      </label>
+                      {selectedIntel.client.bankStatementUploadedAt && (
+                        <>
+                          {selectedIntel.client.bankStatementFileDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectDocModal({
+                                  gateType: 'bank',
+                                  doc: {
+                                    id: 'gate-bank',
+                                    name: '6 Months Bank Statement',
+                                    category: 'Banking',
+                                    fileName:
+                                      selectedIntel.client.bankStatementFileName || 'bank_statement.pdf',
+                                    fileSize: selectedIntel.client.bankStatementFileSize,
+                                    uploadedAt:
+                                      selectedIntel.client.bankStatementUploadedAt ||
+                                      selectedIntel.client.createdAt,
+                                    status:
+                                      selectedIntel.client.bankStatementStatus || 'Pending Review',
+                                    fileDataUrl: selectedIntel.client.bankStatementFileDataUrl,
+                                    mimeType: selectedIntel.client.bankStatementMimeType,
+                                  },
+                                })
+                              }
+                              className="px-2 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-amber-400 font-bold text-[10px] inline-flex items-center gap-1"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleReviewBankStatement(selectedIntel, 'Verified')}
+                            className={`flex-1 px-2 py-1.5 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1 ${
+                              selectedIntel.client.bankStatementStatus === 'Verified'
+                                ? 'bg-emerald-700 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            }`}
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>
+                              {selectedIntel.client.bankStatementStatus === 'Verified'
+                                ? 'Verified & Locked ✓'
+                                : 'Verify & Lock ✓'}
+                            </span>
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
-                              setInspectDocModal({
-                                gateType: 'bank',
-                                doc: {
-                                  id: 'gate-bank',
-                                  name: '6 Months Bank Statement',
-                                  category: 'Banking',
-                                  fileName:
-                                    selectedIntel.client.bankStatementFileName || 'bank_statement.pdf',
-                                  fileSize: selectedIntel.client.bankStatementFileSize,
-                                  uploadedAt:
-                                    selectedIntel.client.bankStatementUploadedAt ||
-                                    selectedIntel.client.createdAt,
-                                  status:
-                                    selectedIntel.client.bankStatementStatus || 'Pending Review',
-                                  fileDataUrl: selectedIntel.client.bankStatementFileDataUrl,
-                                  mimeType: selectedIntel.client.bankStatementMimeType,
-                                },
-                              })
+                              handleReviewBankStatement(selectedIntel, 'Re-upload Requested')
                             }
-                            className="px-2 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold text-[10px] inline-flex items-center gap-1"
+                            className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]"
                           >
-                            <Eye className="w-3 h-3" />
-                            <span>View</span>
+                            Re-upload
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleReviewBankStatement(selectedIntel, 'Verified')}
-                          className={`flex-1 px-2 py-1.5 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1 ${
-                            selectedIntel.client.bankStatementStatus === 'Verified'
-                              ? 'bg-emerald-700 text-white'
-                              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                          }`}
-                        >
-                          <Lock className="w-3 h-3" />
-                          <span>
-                            {selectedIntel.client.bankStatementStatus === 'Verified'
-                              ? 'Verified & Locked ✓'
-                              : 'Verify & Lock ✓'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleReviewBankStatement(selectedIntel, 'Re-upload Requested')
-                          }
-                          className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]"
-                        >
-                          Re-upload
-                        </button>
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {selectedIntel.client.kycDocuments &&
-                  selectedIntel.client.kycDocuments.length > 0 && (
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                      <span className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-300 block">
-                        Client Profile KYC Documents ({selectedIntel.client.kycDocuments.length}) — Aadhaar / PAN / Income Uploaded Directly in Profile
-                      </span>
+                {/* Always visible Client Profile KYC Documents + Admin 1-Tap Upload */}
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-300 block">
+                      Client Profile KYC Documents ({(selectedIntel.client.kycDocuments || []).length}) — Admin 1-Tap Upload &amp; Live Sync
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Uploads sync immediately to Client Profile &amp; Active Loan File
+                    </span>
+                  </div>
+
+                  {/* Quick 1-Tap Slot Buttons */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+                    {ADMIN_STANDARD_DOC_SLOTS.map((slot) => {
+                      const existing = (selectedIntel.client.kycDocuments || []).find(
+                        (d) =>
+                          detectDocSlotKey(d.name, d.category) === slot.slotKey &&
+                          d.status !== 'Not Uploaded'
+                      );
+                      const isBusy = uploadingSlotKey === `360-${slot.slotKey}`;
+                      return (
+                        <label
+                          key={slot.slotKey}
+                          className={`p-2 rounded-lg border text-center cursor-pointer transition-colors flex flex-col items-center justify-between gap-1 ${
+                            existing
+                              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                          }`}
+                        >
+                          <strong className="text-[10px] font-bold text-slate-900 dark:text-white truncate w-full">
+                            {slot.label}
+                          </strong>
+                          <span className="px-2 py-0.5 rounded bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-black text-[9px] inline-flex items-center gap-1">
+                            <Upload className="w-2.5 h-2.5" />
+                            <span>{isBusy ? '...' : existing ? 'Replace ✓' : 'Upload'}</span>
+                          </span>
+                          <input
+                            type="file"
+                            accept={slot.accept}
+                            className="hidden"
+                            disabled={isBusy}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!f) return;
+                              void handleAdminUploadForClient(selectedIntel, {
+                                file: f,
+                                slotKey: `360-${slot.slotKey}`,
+                                docName: existing?.name || slot.docName,
+                                category: slot.category,
+                                existingDocId: existing?.id,
+                              });
+                            }}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {selectedIntel.client.kycDocuments &&
+                    selectedIntel.client.kycDocuments.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {selectedIntel.client.kycDocuments.map((doc) => {
                           const isImg =
                             Boolean(doc.fileDataUrl) &&
                             (doc.mimeType?.startsWith('image/') ||
                               doc.fileDataUrl?.startsWith('data:image/'));
+                          const isRowBusy = uploadingSlotKey === `360-row-${doc.id}`;
                           return (
                             <div
                               key={doc.id}
@@ -2845,10 +3114,32 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                                 </div>
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
+                                <label className="px-2 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1 cursor-pointer">
+                                  <Upload className="w-3 h-3" />
+                                  <span>{isRowBusy ? '...' : 'Replace'}</span>
+                                  <input
+                                    type="file"
+                                    accept={doc.category === 'Banking' ? 'application/pdf,image/*' : 'image/*,.pdf'}
+                                    className="hidden"
+                                    disabled={isRowBusy}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (!f) return;
+                                      void handleAdminUploadForClient(selectedIntel, {
+                                        file: f,
+                                        slotKey: `360-row-${doc.id}`,
+                                        docName: doc.name,
+                                        category: doc.category,
+                                        existingDocId: doc.id,
+                                      });
+                                    }}
+                                  />
+                                </label>
                                 <button
                                   type="button"
                                   onClick={() => setInspectDocModal({ doc })}
-                                  className="px-2 py-1 rounded bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 font-bold inline-flex items-center gap-1"
+                                  className="px-2 py-1 rounded bg-slate-900 dark:bg-slate-700 text-amber-400 font-bold inline-flex items-center gap-1"
                                 >
                                   <Eye className="w-3 h-3" />
                                   <span>View</span>
@@ -2879,8 +3170,8 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                           );
                         })}
                       </div>
-                    </div>
-                  )}
+                    )}
+                </div>
               </div>
 
               {/* Linked Loan Applications + Applied Source */}
@@ -2951,7 +3242,7 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                               <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                                 Partner: {app.assignedPartner} · CIBIL: {app.financials.estimatedCibilScore} · Updated{' '}
                                 {formatDate(app.updatedAt || app.createdAt)}
-                                {app.status === 'approved' && (
+                                {app.status !== 'rejected' && app.status !== 'disbursed' && (
                                   <span className="ml-2 text-amber-700 dark:text-amber-300 font-bold">
                                     · ₹999 QR: {app.disbursalChecklist?.docFeeEnabledByAdmin ? 'ON' : 'OFF'} (
                                     {app.disbursalChecklist?.docFeeStatus || 'Not Paid'})
@@ -2971,6 +3262,94 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                               </button>
                             )}
                           </div>
+
+                          {/* 1-Tap ₹999 Company QR Controls & Receipt Preview inside 360° Loan Card */}
+                          {app.status !== 'rejected' && app.status !== 'disbursed' && (() => {
+                            const dc = app.disbursalChecklist;
+                            const isEnabled = dc?.docFeeEnabledByAdmin === true;
+                            const feeStatus = dc?.docFeeStatus || 'Pending Payment';
+                            const feeAmt = dc?.docFeeAmount || getAppConfig().documentationFeeAmount || 999;
+                            return (
+                              <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="font-extrabold text-amber-950 dark:text-amber-200">
+                                    ₹{feeAmt} QR Fee: {feeStatus}
+                                  </span>
+                                  {dc?.docFeePaymentApp && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 font-bold text-slate-800 dark:text-slate-200">
+                                      {dc.docFeePaymentApp}
+                                    </span>
+                                  )}
+                                  {dc?.docFeeUtr && (
+                                    <span className="font-mono text-slate-700 dark:text-slate-300">
+                                      UTR: {dc.docFeeUtr}
+                                    </span>
+                                  )}
+                                  {dc?.docFeeReceiptDataUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setInspectDocModal({
+                                          doc: {
+                                            id: `receipt-${app.id}`,
+                                            name: `₹${feeAmt} Payment Screenshot`,
+                                            category: 'Other',
+                                            fileName: `Payment_Receipt_${app.id}.jpg`,
+                                            uploadedAt: dc.docFeePaidAt || app.updatedAt,
+                                            status:
+                                              feeStatus === 'Verified Paid'
+                                                ? 'Verified'
+                                                : 'Pending Review',
+                                            fileDataUrl: dc.docFeeReceiptDataUrl,
+                                            mimeType: 'image/jpeg',
+                                          },
+                                        })
+                                      }
+                                      className="px-2 py-0.5 rounded bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-bold inline-flex items-center gap-1"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                      <span>View Screenshot</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleAppDocFee(app, !isEnabled)}
+                                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                                      isEnabled
+                                        ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 border border-emerald-400 dark:border-emerald-700'
+                                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                                    }`}
+                                  >
+                                    {isEnabled ? `₹${feeAmt} QR: ON (Hide)` : `Enable ₹${feeAmt} QR`}
+                                  </button>
+
+                                  {feeStatus !== 'Verified Paid' &&
+                                    (isEnabled || feeStatus === 'Under Verification') && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDocFeeVerifyAction(app, 'verify')}
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                                      >
+                                        Verify Paid ✓
+                                      </button>
+                                    )}
+
+                                  {feeStatus === 'Under Verification' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDocFeeVerifyAction(app, 'reset')}
+                                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 font-bold"
+                                    >
+                                      Reset
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {/* Uploaded Loan Documents Quick View / Zoom / Verify / Unlock */}
                           {app.documents && app.documents.length > 0 && (
@@ -3630,6 +4009,20 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                 loadAll();
                 flash(`Re-upload enabled for ${inspectDocModal.doc.name}.`);
               }
+              setInspectDocModal(null);
+            }}
+            onAdminUploadReplacement={async (file, markVerified, reviewNote) => {
+              await handleAdminUploadForClient(selectedIntel, {
+                file,
+                slotKey: `lightbox-360-${inspectDocModal.doc.id}`,
+                docName: inspectDocModal.doc.name,
+                category:
+                  (inspectDocModal.doc.category as DocumentItem['category']) || 'Identity Proof',
+                existingDocId: inspectDocModal.gateType ? undefined : inspectDocModal.doc.id,
+                appId: inspectDocModal.appId,
+                markVerified,
+                reviewNote,
+              });
               setInspectDocModal(null);
             }}
           />

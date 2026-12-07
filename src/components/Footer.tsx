@@ -4,6 +4,11 @@ import { PartnerLogo } from './common/BankLogos';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { LendingPartnerName, WebsiteCmsConfig } from '../types/loan';
 import { getWebsiteConfig } from '../utils/storage';
+import {
+  isZeroProcessingFeeActive,
+  sanitizeCustomerCopy,
+  shouldShowRbi,
+} from '../utils/presentationFilter';
 
 const FOOTER_PARTNERS: LendingPartnerName[] = [
   'Aditya Birla Capital',
@@ -30,6 +35,8 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
   }, []);
 
   const showPartners = cms.showLendingPartners === true;
+  const showRbi = shouldShowRbi(cms);
+  const zeroFee = isZeroProcessingFeeActive(cms);
 
   return (
     <footer className="bg-slate-950 text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t border-amber-500/20 no-print">
@@ -46,11 +53,14 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
               {showPartners
-                ? `Corporate FinTech loan distribution company (DSA Code: ${cms.dsaCode}). Structured underwriting for prime CIBIL and 500+ credit-inclusion profiles across 8 RBI-regulated banks & NBFCs.`
-                : `Corporate FinTech loan distribution company (DSA Code: ${cms.dsaCode}). Structured digital underwriting for prime CIBIL and 500+ credit-inclusion profiles across India.`}
+                ? sanitizeCustomerCopy(
+                    `Corporate FinTech loan distribution company (DSA Code: ${cms.dsaCode}). Structured underwriting for prime CIBIL and 500+ credit-inclusion profiles across 8 RBI-regulated banks & NBFCs.`,
+                    cms
+                  )
+                : `Corporate FinTech loan platform (Code: ${cms.dsaCode}). Structured digital underwriting for prime CIBIL and 500+ credit-inclusion profiles${zeroFee ? ' with ₹0 Processing Fee' : ''} across India.`}
             </p>
             <p className="text-xs font-bold text-amber-300 italic">
-              “{cms.brandTagline}”
+              “{sanitizeCustomerCopy(cms.brandTagline, cms)}”
             </p>
             <div className="flex items-center gap-1.5 text-xs text-amber-400 pt-1 font-semibold">
               <Award className="w-4 h-4 shrink-0 text-amber-400" />
@@ -232,18 +242,26 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
 
         <div className="pt-6 text-[11px] text-slate-500 space-y-2 leading-relaxed">
           <p>
-            <strong>Regulatory, ₹0 Agent Commission &amp; Agency Disclosure:</strong> {cms.companyLegalName} (CIN: {cms.cinNumber} · DSA Code: {cms.dsaCode}) operates as an authorized corporate loan distribution company{' '}
+            <strong>Regulatory, ₹0 Agent Commission &amp; Disclosure:</strong> {cms.companyLegalName} (CIN: {cms.cinNumber} · Code: {cms.dsaCode}) operates as an authorized corporate credit platform{' '}
             {showPartners
-              ? 'under institutional agreements with Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit India, and TVS Credit Services (all RBI-regulated Banks & NBFCs).'
-              : 'facilitating RBI-compliant digital credit underwriting across regulated institutional channels.'}{' '}
-            <strong>{cms.companyLegalName} charges ₹0 unofficial agent commissions</strong> — only official portal documentation charges shown inside your verified customer desk and Key Fact Statement (KFS) apply.
+              ? sanitizeCustomerCopy(
+                  'under institutional agreements with Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit India, and TVS Credit Services (all RBI-regulated Banks & NBFCs).',
+                  cms
+                )
+              : `facilitating ${showRbi ? 'RBI-compliant ' : ''}digital credit underwriting across authorized institutional channels.`}{' '}
+            <strong>
+              {zeroFee
+                ? `${cms.companyLegalName} offers Zero Processing Fee (₹0) & ₹0 agent commissions`
+                : `${cms.companyLegalName} charges ₹0 unofficial agent commissions`}
+            </strong>{' '}
+            — only official terms shown inside your verified customer desk and Key Fact Statement (KFS) apply.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-slate-500">
             <span>© 2026 {cms.companyLegalName}. All rights reserved.</span>
             <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px]">
-              <span>₹0 Cash Agent Commission</span>
+              <span>{zeroFee ? '₹0 Zero Processing Fee' : '₹0 Cash Agent Commission'}</span>
               <span>·</span>
-              <span>RBI Fair Practices Code</span>
+              <span>{showRbi ? 'RBI Fair Practices Code' : 'Fair Practices & Transparency Code'}</span>
               <span>·</span>
               <span>No-Spam Consent Policy</span>
               {onOpenAdminLogin && (
