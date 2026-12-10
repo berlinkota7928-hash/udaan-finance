@@ -1,66 +1,60 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  getRegisteredClients,
-  registerClient,
-  findClientByPhoneOrEmail,
-  setActiveClientSession,
-  getApplications,
-  setActiveCustomerId,
   addClientNotification,
-  buildWelcomeNotificationForClient,
   buildPremiumBankingEmailHtml,
-  formatFormalEmailText,
-  mergeCloudClients,
-  mergeCloudApplications,
-  mergeCloudNotifications,
-  mergeCloudGrievances,
-  getLastClientHint,
-  isStandaloneAppContext,
+  buildWelcomeNotificationForClient,
   ensureClientSyncedToServer,
+  findClientByPhoneOrEmail,
+  formatFormalEmailText,
+  getApplications,
+  getLastClientHint,
+  getRegisteredClients,
+  getWebsiteConfig,
+  isStandaloneAppContext,
+  mergeCloudApplications,
+  mergeCloudClients,
+  mergeCloudGrievances,
+  mergeCloudNotifications,
+  registerClient,
+  setActiveClientSession,
+  setActiveCustomerId,
 } from '../../utils/storage';
 import { deriveUniqueQrToken, generateUniqueClientId } from '../../utils/hdDocumentGenerator';
 import { recordClientSecurityEvent } from '../../utils/fraudTelemetry';
+import { isZeroProcessingFeeActive, shouldShowRbi } from '../../utils/presentationFilter';
 import {
-  sendAuthOtpApi,
-  verifyAuthOtpApi,
-  sendTransactionalEmailApi,
+  checkClientAccessStatusApi,
   fetchClientPortalStateApi,
   lookupClientAccountApi,
-  fetchOtpCapabilitiesApi,
-  checkClientAccessStatusApi,
+  sendAuthOtpApi,
+  sendTransactionalEmailApi,
+  verifyAuthOtpApi,
   VerifyAuthOtpResponse,
 } from '../../utils/webhookClient';
 import {
-  lookupIndianPincode,
-  doesCityMatchPincode,
-  PincodeLookupResult,
-} from '../../utils/pincodeLookup';
-import {
   ClientNotification,
-  EmploymentOption,
   GrievanceTicket,
   LoanApplication,
   RegisteredClient,
 } from '../../types/loan';
 import {
-  X,
-  ArrowRight,
-  KeyRound,
-  UserPlus,
-  LogIn,
-  Briefcase,
-  Mail,
-  IndianRupee,
-  RefreshCw,
-  CheckCircle2,
-  ArrowLeft,
-  Clock,
-  MapPin,
   AlertTriangle,
-  MessageCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
   Lock,
+  Mail,
+  RefreshCw,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
+import { AnimatedOtpBoxes } from './AnimatedOtpBoxes';
+import udaanLoginHeroNavy from '../../assets/images/udaan_login_hero_navy_1796909144206.jpg';
+import udaanLoginHeroChampagne from '../../assets/images/udaan_login_hero_champagne_1796909151540.jpg';
 
 interface ClientLoginModalProps {
   isOpen: boolean;
@@ -71,6 +65,17 @@ interface ClientLoginModalProps {
   onLoginSuccess: (client: RegisteredClient, linkedAppId?: string) => void;
   onTrackStatusWithoutLogin?: () => void;
 }
+
+const HERO_ARTWORK_SLIDES = [
+  {
+    src: udaanLoginHeroNavy,
+    alt: 'Udaan Finance digital credit and financial freedom tabletop illustration',
+  },
+  {
+    src: udaanLoginHeroChampagne,
+    alt: 'Udaan Finance business and personal loan onboarding tabletop scene',
+  },
+];
 
 function parseLoginIdentifier(input: string): {
   isEmail: boolean;
@@ -90,6 +95,21 @@ function parseLoginIdentifier(input: string): {
   return null;
 }
 
+function splitPanFullName(rawFullName: string): { firstName: string; lastName: string } {
+  const parts = rawFullName
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .filter(Boolean);
+  if (parts.length === 0) {
+    return { firstName: 'Valued', lastName: 'Client' };
+  }
+  return {
+    firstName: parts[0],
+    lastName: parts.slice(1).join(' '),
+  };
+}
+
 export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   isOpen,
   initialMode = 'register',
@@ -99,143 +119,87 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   onLoginSuccess,
   onTrackStatusWithoutLogin,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
-  const [otpChannel, setOtpChannel] = useState<'whatsapp' | 'email'>('email');
-  const [whatsappReady, setWhatsappReady] = useState<boolean>(false);
+  const prefersReducedMotion = useReducedMotion();
+  const websiteCfg = getWebsiteConfig();
+  const showRbi = shouldShowRbi(websiteCfg);
+  const zeroFeeMode = isZeroProcessingFeeActive(websiteCfg);
 
-  // Login State (Registered Email ID or 10-Digit Mobile -> WhatsApp / Email OTP)
+  // Hero visual slide index
+  const [heroIndex, setHeroIndex] = useState<number>(0);
+
+  // Primary 3-Field Entry vs Returning Quick Sign-In
+  const [quickLookupMode, setQuickLookupMode] = useState<boolean>(false);
+  const [fullName, setFullName] = useState<string>('');
+  const [phone, setPhone] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
   const [loginIdentifier, setLoginIdentifier] = useState<string>('');
-  const [resolvedLoginEmail, setResolvedLoginEmail] = useState<string>('');
-  const [loginViaMobileHint, setLoginViaMobileHint] = useState<string | null>(null);
-  const [resolvedLoginMobile, setResolvedLoginMobile] = useState<string>('');
-  const [loginSentChannel, setLoginSentChannel] = useState<'whatsapp' | 'email'>('email');
+  const [consentAccepted, setConsentAccepted] = useState<boolean>(true);
+  const [referredByCode, setReferredByCode] = useState<string>('');
+
+  // Pending Email OTP Session
   const [otpStep, setOtpStep] = useState<boolean>(false);
+  const [pendingPurpose, setPendingPurpose] = useState<'login' | 'register'>('register');
+  const [targetEmail, setTargetEmail] = useState<string>('');
+  const [targetPhone, setTargetPhone] = useState<string>('');
+  const [maskedTargetLabel, setMaskedTargetLabel] = useState<string>('');
+  const [resolvedViaMobileHint, setResolvedViaMobileHint] = useState<string | null>(null);
   const [otp, setOtp] = useState<string>('');
-  const [otpBusy, setOtpBusy] = useState<boolean>(false);
+  const [busy, setBusy] = useState<boolean>(false);
   const [otpDeliveryMsg, setOtpDeliveryMsg] = useState<string | null>(null);
   const [otpLiveDispatched, setOtpLiveDispatched] = useState<boolean>(false);
   const [resendSeconds, setResendSeconds] = useState<number>(0);
-
-  // Registration State + Mandatory WhatsApp/Email OTP Gate
-  const [firstName, setFirstName] = useState<string>('');
-  const [lastName, setLastName] = useState<string>('');
-  const [email, setEmail] = useState<string>('');
-  const [phone, setPhone] = useState<string>('');
-  const [employmentType, setEmploymentType] = useState<EmploymentOption>('Salaried');
-  const [monthlySalary, setMonthlySalary] = useState<string>('45000');
-  const [pincode, setPincode] = useState<string>('');
-  const [city, setCity] = useState<string>('');
-  const [regState, setRegState] = useState<string>('');
-  const [regArea, setRegArea] = useState<string>('');
-  const [regPincodeData, setRegPincodeData] = useState<PincodeLookupResult | null>(null);
-  const [regPincodeLoading, setRegPincodeLoading] = useState<boolean>(false);
-  const [regPincodeError, setRegPincodeError] = useState<string | null>(null);
-  const [regCityTouched, setRegCityTouched] = useState<boolean>(false);
-  const [referredByCode, setReferredByCode] = useState<string>('');
-  const [regSentChannel, setRegSentChannel] = useState<'whatsapp' | 'email'>('email');
-  const [regOtpStep, setRegOtpStep] = useState<boolean>(false);
-  const [regOtp, setRegOtp] = useState<string>('');
-  const [regOtpBusy, setRegOtpBusy] = useState<boolean>(false);
-  const [regOtpDeliveryMsg, setRegOtpDeliveryMsg] = useState<string | null>(null);
-  const [regLiveDispatched, setRegLiveDispatched] = useState<boolean>(false);
-  const [regResendSeconds, setRegResendSeconds] = useState<number>(0);
-
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [duplicateAccountHint, setDuplicateAccountHint] = useState<{
-    identifier: string;
-    label: string;
-  } | null>(null);
-  const [notFoundSwitchHint, setNotFoundSwitchHint] = useState<boolean>(false);
 
+  // Subtle crossfade between custom Udaan 3D illustrations
   useEffect(() => {
-    if (isOpen) {
-      const hint = getLastClientHint();
-      const prefillId = defaultLoginIdentifier || hint?.email || hint?.phone || '';
-      setMode(initialMode);
-      if (prefillId) {
-        setLoginIdentifier(prefillId);
-      }
-      setResolvedLoginEmail('');
-      setResolvedLoginMobile('');
-      setLoginViaMobileHint(null);
-      setErrorMsg(null);
-      setDuplicateAccountHint(null);
-      setNotFoundSwitchHint(false);
-      setOtpStep(false);
-      setOtp('');
-      setOtpDeliveryMsg(null);
-      setOtpLiveDispatched(false);
-      setResendSeconds(0);
-      setRegOtpStep(false);
-      setRegOtp('');
-      setRegOtpDeliveryMsg(null);
-      setRegLiveDispatched(false);
-      setRegResendSeconds(0);
-      setPincode('');
-      setCity('');
-      setRegState('');
-      setRegArea('');
-      setRegPincodeData(null);
-      setRegPincodeLoading(false);
-      setRegPincodeError(null);
-      setRegCityTouched(false);
-      void fetchOtpCapabilitiesApi().then((caps) => {
-        setWhatsappReady(Boolean(caps.whatsappReady));
-        setOtpChannel(caps.whatsappReady ? 'whatsapp' : 'email');
-      });
-      try {
-        const refParam = new URLSearchParams(window.location.search).get('ref');
-        if (refParam) {
-          setReferredByCode(refParam.trim().toUpperCase().slice(0, 40));
-        }
-      } catch {
-        // ignore URL parse errors
-      }
-    }
-  }, [initialMode, isOpen, defaultLoginIdentifier]);
+    if (!isOpen || prefersReducedMotion) return;
+    const interval = window.setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % HERO_ARTWORK_SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(interval);
+  }, [isOpen, prefersReducedMotion]);
 
+  // Reset & initialize modal state on open
   useEffect(() => {
     if (!isOpen) return;
-    const cleanPin = pincode.replace(/\D/g, '').slice(0, 6);
-    if (cleanPin.length < 6) {
-      setRegPincodeData(null);
-      setRegPincodeError(null);
-      setRegPincodeLoading(false);
-      setRegState('');
-      setRegArea('');
-      return;
+    const hint = getLastClientHint();
+    const prefillId = defaultLoginIdentifier || hint?.email || hint?.phone || '';
+
+    // Pre-fill gently without forcing quick-lookup wall unless returning user explicitly had session notice
+    setQuickLookupMode(initialMode === 'login' && Boolean(prefillId) && Boolean(sessionNotice));
+    if (prefillId) {
+      setLoginIdentifier(prefillId);
+      const parsed = parseLoginIdentifier(prefillId);
+      if (parsed?.cleanEmail) setEmail(parsed.cleanEmail);
+      if (parsed?.cleanPhone) setPhone(parsed.cleanPhone);
     }
+    if (hint?.email && !email) setEmail(hint.email);
+    if (hint?.phone && !phone) setPhone(hint.phone);
 
-    let cancelled = false;
-    setRegPincodeLoading(true);
-    setRegPincodeError(null);
+    setOtpStep(false);
+    setOtp('');
+    setBusy(false);
+    setErrorMsg(null);
+    setOtpDeliveryMsg(null);
+    setOtpLiveDispatched(false);
+    setResendSeconds(0);
+    setTargetEmail('');
+    setTargetPhone('');
+    setMaskedTargetLabel('');
+    setResolvedViaMobileHint(null);
+    setConsentAccepted(true);
 
-    void lookupIndianPincode(cleanPin).then((res) => {
-      if (cancelled) return;
-      setRegPincodeLoading(false);
-      if (!res.valid) {
-        setRegPincodeData(null);
-        setRegState('');
-        setRegArea('');
-        setRegPincodeError(res.error || `PIN code ${cleanPin} is invalid.`);
-        return;
+    try {
+      const refParam = new URLSearchParams(window.location.search).get('ref');
+      if (refParam) {
+        setReferredByCode(refParam.trim().toUpperCase().slice(0, 40));
       }
+    } catch {
+      // ignore URL parse errors
+    }
+  }, [isOpen, initialMode, defaultLoginIdentifier, sessionNotice]);
 
-      setRegPincodeData(res);
-      setRegPincodeError(null);
-      setRegState(res.state || '');
-      const defaultArea = res.areas?.[0]?.name || res.block || res.city || '';
-      setRegArea(defaultArea);
-      if (!regCityTouched && !city.trim()) {
-        setCity(res.city || res.district || '');
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, pincode]);
-
+  // Countdown timer for Resend Email OTP
   useEffect(() => {
     if (!otpStep || resendSeconds <= 0) return;
     const timer = window.setInterval(() => {
@@ -244,20 +208,10 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     return () => window.clearInterval(timer);
   }, [otpStep, resendSeconds]);
 
-  useEffect(() => {
-    if (!regOtpStep || regResendSeconds <= 0) return;
-    const timer = window.setInterval(() => {
-      setRegResendSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [regOtpStep, regResendSeconds]);
-
-  const clients = getRegisteredClients();
-  const applications = getApplications();
-
   if (!isOpen) return null;
 
   const findLinkedAppId = (clientPhone: string, clientEmail: string): string | undefined => {
+    const applications = getApplications();
     const cleanPhone = clientPhone.replace(/\D/g, '').slice(-10);
     const cleanEmail = clientEmail.trim().toLowerCase();
     const match = applications.find((a) => {
@@ -285,9 +239,9 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       );
     });
     if (!match || !match.customer?.email) return undefined;
-    const nameParts = (match.customer.fullName || 'Valued Client').trim().split(/\s+/).filter(Boolean);
-    const firstPart = nameParts[0] || 'Valued';
-    const lastPart = nameParts.slice(1).join(' ') || 'Client';
+    const { firstName: firstPart, lastName: lastPart } = splitPanFullName(
+      match.customer.fullName || 'Valued Client'
+    );
     const sal = Number(match.financials?.monthlyInHandIncome) || 45000;
     const cid = generateUniqueClientId(getRegisteredClients().map((c) => c.id));
     const autoClient: RegisteredClient = {
@@ -316,19 +270,137 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     return registerClient(autoClient, { activateSession: false });
   };
 
-  /* -------------------- LOGIN FLOW (EMAIL OR 10-DIGIT MOBILE -> OTP) -------------------- */
-  const requestLoginOtp = async (overrideIdentifier?: string) => {
-    const rawInput = (overrideIdentifier ?? loginIdentifier).trim();
-    const parsed = parseLoginIdentifier(rawInput);
+  /* -------------------- STEP 1A: 3-FIELD SMART SUBMIT (AUTO LOGIN OR REGISTER -> EMAIL OTP) -------------------- */
+  const handleThreeFieldSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMsg(null);
+
+    const cleanName = fullName.trim().replace(/\s+/g, ' ');
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (cleanName.length < 2) {
+      setErrorMsg('Please enter your Full Name as printed on your PAN card.');
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      setErrorMsg('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Please enter a valid Email ID to receive your 6-digit OTP.');
+      return;
+    }
+    if (!consentAccepted) {
+      setErrorMsg('Please accept the Terms & Privacy Policy to receive your Email OTP.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const liveAccess = await checkClientAccessStatusApi({
+        phone: cleanPhone,
+        email: cleanEmail,
+      });
+      if (liveAccess?.blocked && (liveAccess.blockWebsite || liveAccess.blockLogin)) {
+        setErrorMsg(
+          liveAccess.reason ||
+            'Access to Udaan Finance login & app has been blocked by Administrator.'
+        );
+        return;
+      }
+
+      let matchedClient =
+        findClientByPhoneOrEmail(cleanEmail) || findClientByPhoneOrEmail(cleanPhone);
+      if (!matchedClient) {
+        matchedClient = synthesizeClientFromApplications(getApplications(), cleanEmail, cleanPhone);
+      }
+
+      const serverLookup = !matchedClient
+        ? await lookupClientAccountApi({ email: cleanEmail, phone: cleanPhone })
+        : null;
+
+      if (serverLookup?.accessBlocked) {
+        setErrorMsg(
+          serverLookup.error ||
+            'Access to Udaan Finance login & app has been blocked by Administrator.'
+        );
+        return;
+      }
+
+      if (
+        matchedClient?.accountStatus === 'Suspended' ||
+        serverLookup?.accountStatus === 'Suspended'
+      ) {
+        if (matchedClient) {
+          void recordClientSecurityEvent({
+            clientId: matchedClient.id,
+            clientName: `${matchedClient.firstName} ${matchedClient.lastName}`.trim(),
+            phone: matchedClient.phone,
+            email: matchedClient.email,
+            declaredCity: matchedClient.city,
+            panNumber: matchedClient.panNumber,
+            accountStatus: 'Suspended',
+            eventType: 'BLOCKED_ATTEMPT',
+          });
+        }
+        setErrorMsg(
+          'Your account is currently suspended by Udaan Finance Fraud & Risk Desk. Contact GRO support.'
+        );
+        return;
+      }
+
+      const isExistingAccount = Boolean(matchedClient || (serverLookup && serverLookup.exists));
+      const flowPurpose: 'login' | 'register' = isExistingAccount ? 'login' : 'register';
+      const dispatchEmail =
+        matchedClient?.email?.trim().toLowerCase() || cleanEmail;
+      const dispatchPhone = matchedClient?.phone || cleanPhone;
+
+      const res = await sendAuthOtpApi({
+        channel: 'email',
+        email: dispatchEmail,
+        mobile: dispatchPhone,
+        purpose: flowPurpose,
+        applicantName: cleanName,
+      });
+
+      setPendingPurpose(flowPurpose);
+      setTargetEmail(dispatchEmail);
+      setTargetPhone(dispatchPhone);
+      setMaskedTargetLabel(res.maskedTarget || dispatchEmail);
+      setResolvedViaMobileHint(
+        matchedClient && matchedClient.email.trim().toLowerCase() !== cleanEmail
+          ? `Sent to your saved account email (${res.maskedTarget || matchedClient.email})`
+          : null
+      );
+      setOtp('');
+      setOtpDeliveryMsg(res.message);
+      setOtpLiveDispatched(Boolean(res.liveDispatched));
+      setOtpStep(true);
+      setResendSeconds(30);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to send Email OTP right now. Please try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* -------------------- STEP 1B: QUICK RETURNING SIGN-IN (1-FIELD EMAIL OR MOBILE -> EMAIL OTP) -------------------- */
+  const handleQuickLookupSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMsg(null);
+
+    const parsed = parseLoginIdentifier(loginIdentifier);
     if (!parsed) {
       setErrorMsg('Please enter your registered Email ID or 10-digit Mobile Number.');
       return;
     }
 
-    setOtpBusy(true);
-    setErrorMsg(null);
-    setNotFoundSwitchHint(false);
-
+    setBusy(true);
     try {
       const lookupKey = parsed.cleanEmail || parsed.cleanPhone || '';
       let matchedClient = findClientByPhoneOrEmail(lookupKey);
@@ -339,12 +411,6 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
           parsed.cleanPhone
         );
       }
-
-      const serverLookup = !matchedClient
-        ? await lookupClientAccountApi(
-            parsed.isEmail ? { email: parsed.cleanEmail } : { phone: parsed.cleanPhone }
-          )
-        : null;
 
       if (matchedClient) {
         const liveAccess = await checkClientAccessStatusApi({
@@ -362,6 +428,12 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
         }
       }
 
+      const serverLookup = !matchedClient
+        ? await lookupClientAccountApi(
+            parsed.isEmail ? { email: parsed.cleanEmail } : { phone: parsed.cleanPhone }
+          )
+        : null;
+
       if (serverLookup?.accessBlocked) {
         setErrorMsg(
           serverLookup.error ||
@@ -371,11 +443,11 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       }
 
       if (!matchedClient && (!serverLookup || !serverLookup.exists)) {
-        setNotFoundSwitchHint(true);
+        if (parsed.cleanEmail) setEmail(parsed.cleanEmail);
+        if (parsed.cleanPhone) setPhone(parsed.cleanPhone);
+        setQuickLookupMode(false);
         setErrorMsg(
-          parsed.isEmail
-            ? `No saved account found for ${parsed.cleanEmail}. Create an account once to save your profile & loans.`
-            : `No saved account found for +91 ${parsed.cleanPhone}. Create an account once to save your profile & loans.`
+          'No saved profile matched that detail. Enter your Full Name, Mobile & Email below to get started in 10 seconds.'
         );
         return;
       }
@@ -387,7 +459,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
         if (matchedClient) {
           void recordClientSecurityEvent({
             clientId: matchedClient.id,
-            clientName: `${matchedClient.firstName} ${matchedClient.lastName}`,
+            clientName: `${matchedClient.firstName} ${matchedClient.lastName}`.trim(),
             phone: matchedClient.phone,
             email: matchedClient.email,
             declaredCity: matchedClient.city,
@@ -402,35 +474,26 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
         return;
       }
 
-      const targetEmail = matchedClient?.email?.trim().toLowerCase() || parsed.cleanEmail || '';
-      const targetMobile = matchedClient?.phone || parsed.cleanPhone || '';
-      const activeChannel: 'whatsapp' | 'email' =
-        otpChannel === 'whatsapp' && whatsappReady ? 'whatsapp' : 'email';
-
-      if (activeChannel === 'email' && parsed.isEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-        setErrorMsg('Linked email address for this account is invalid. Contact support desk.');
-        return;
-      }
-      if (activeChannel === 'whatsapp' && !targetMobile && !targetEmail) {
-        setErrorMsg('Please enter your 10-digit WhatsApp mobile number.');
-        return;
-      }
+      const dispatchEmail = matchedClient?.email?.trim().toLowerCase() || parsed.cleanEmail || '';
+      const dispatchPhone = matchedClient?.phone || parsed.cleanPhone || '';
 
       const res = await sendAuthOtpApi({
-        channel: activeChannel,
-        ...(targetEmail ? { email: targetEmail } : {}),
-        ...(targetMobile ? { mobile: targetMobile } : {}),
+        channel: 'email',
+        ...(dispatchEmail ? { email: dispatchEmail } : {}),
+        ...(dispatchPhone ? { mobile: dispatchPhone } : {}),
         purpose: 'login',
         ...(matchedClient
           ? { applicantName: `${matchedClient.firstName} ${matchedClient.lastName}`.trim() }
           : {}),
       });
-      setLoginSentChannel(activeChannel);
-      setResolvedLoginEmail(targetEmail || (activeChannel === 'email' ? res.maskedTarget : '') || '');
-      setResolvedLoginMobile(targetMobile || res.mobile || '');
-      setLoginViaMobileHint(
-        activeChannel === 'email' && !parsed.isEmail && targetMobile
-          ? `XXXXXX${targetMobile.slice(-4)}`
+
+      setPendingPurpose('login');
+      setTargetEmail(dispatchEmail);
+      setTargetPhone(dispatchPhone);
+      setMaskedTargetLabel(res.maskedTarget || dispatchEmail || `XXXXXX${dispatchPhone.slice(-4)}`);
+      setResolvedViaMobileHint(
+        !parsed.isEmail && dispatchPhone
+          ? `Sent to your registered email linked with +91 XXXXXX${dispatchPhone.slice(-4)}`
           : null
       );
       setOtp('');
@@ -440,310 +503,48 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       setResendSeconds(30);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to send login OTP. Please try again.'
+        err instanceof Error ? err.message : 'Unable to send Email OTP. Please try again.'
       );
     } finally {
-      setOtpBusy(false);
+      setBusy(false);
     }
   };
 
-  const handleSendOtp = (e: React.FormEvent) => {
-    e.preventDefault();
-    void requestLoginOtp();
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    const cleanOtp = otp.replace(/\D/g, '');
-    if (cleanOtp.length < 4) {
-      setErrorMsg('Please enter the 6-digit OTP verification code.');
-      return;
-    }
-
-    const parsed = parseLoginIdentifier(loginIdentifier);
-    const candidateEmail =
-      parsed?.cleanEmail ||
-      (resolvedLoginEmail.includes('*') ? '' : resolvedLoginEmail.trim().toLowerCase());
-    const candidateMobile = resolvedLoginMobile || parsed?.cleanPhone || '';
-
-    if (!candidateEmail && !candidateMobile) {
-      setErrorMsg('Session lookup expired. Please request a fresh OTP.');
-      setOtpStep(false);
-      return;
-    }
-
-    setOtpBusy(true);
-    let verifyResult: VerifyAuthOtpResponse;
-    try {
-      verifyResult = await verifyAuthOtpApi({
-        channel: loginSentChannel,
-        ...(candidateEmail ? { email: candidateEmail } : {}),
-        ...(candidateMobile ? { mobile: candidateMobile } : {}),
-        otp: cleanOtp,
-      });
-    } catch (err) {
-      setOtpBusy(false);
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Invalid or expired OTP code.'
-      );
-      return;
-    }
-
-    const verifiedEmail = (verifyResult.email || candidateEmail || '').trim().toLowerCase();
-    const verifiedPhone = verifyResult.mobile || candidateMobile;
-
-    // Hydrate cross-device client profile & loan files from server store (authenticated with newly issued clientToken)
-    const serverState = await fetchClientPortalStateApi({
-      ...(verifiedEmail ? { email: verifiedEmail } : {}),
-      ...(verifiedPhone ? { phone: verifiedPhone } : {}),
-    });
-    if (serverState) {
-      if (Array.isArray(serverState.clients) && serverState.clients.length > 0) {
-        mergeCloudClients(serverState.clients as RegisteredClient[]);
-      }
-      if (Array.isArray(serverState.applications) && serverState.applications.length > 0) {
-        mergeCloudApplications(serverState.applications as LoanApplication[]);
-      }
-      if (Array.isArray(serverState.notifications) && serverState.notifications.length > 0) {
-        mergeCloudNotifications(serverState.notifications as ClientNotification[]);
-      }
-      if (Array.isArray(serverState.grievances) && serverState.grievances.length > 0) {
-        mergeCloudGrievances(serverState.grievances as GrievanceTicket[]);
-      }
-    }
-    setOtpBusy(false);
-
-    let foundClient =
-      (verifiedEmail ? findClientByPhoneOrEmail(verifiedEmail) : undefined) ||
-      (verifiedPhone ? findClientByPhoneOrEmail(verifiedPhone) : undefined);
-
-    if (!foundClient) {
-      foundClient = synthesizeClientFromApplications(
-        getApplications(),
-        verifiedEmail || undefined,
-        verifiedPhone || undefined
-      );
-    }
-
-    if (foundClient) {
-      if (foundClient.accountStatus === 'Suspended') {
-        void recordClientSecurityEvent({
-          clientId: foundClient.id,
-          clientName: `${foundClient.firstName} ${foundClient.lastName}`,
-          phone: foundClient.phone,
-          email: foundClient.email,
-          declaredCity: foundClient.city,
-          panNumber: foundClient.panNumber,
-          accountStatus: 'Suspended',
-          eventType: 'BLOCKED_ATTEMPT',
-        });
-        setErrorMsg('Your account is currently suspended by Udaan Finance Fraud & Risk Desk. Contact GRO support.');
-        return;
-      }
-      setActiveClientSession(foundClient.id);
-      const linkedAppId = findLinkedAppId(foundClient.phone, foundClient.email);
-      if (linkedAppId) setActiveCustomerId(linkedAppId);
-      void recordClientSecurityEvent({
-        clientId: foundClient.id,
-        clientName: `${foundClient.firstName} ${foundClient.lastName}`,
-        phone: foundClient.phone,
-        email: foundClient.email,
-        declaredCity: foundClient.city,
-        panNumber: foundClient.panNumber,
-        accountStatus: foundClient.accountStatus,
-        eventType: 'LOGIN_OTP',
-      });
-      onLoginSuccess(foundClient, linkedAppId);
-      onClose();
-    } else {
-      setErrorMsg('OTP verified, but profile record could not be located. Please register once.');
-    }
-  };
-
-  /* -------------------- REGISTRATION + MANDATORY EMAIL OTP GATE -------------------- */
-  const sendRegistrationOtp = async () => {
-    setErrorMsg(null);
-    setDuplicateAccountHint(null);
-    setNotFoundSwitchHint(false);
-
-    if (!firstName.trim() || !lastName.trim()) {
-      setErrorMsg('Please enter both First Name and Last Name.');
-      return;
-    }
-    const cleanEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setErrorMsg('Please enter a valid Email ID for OTP verification.');
-      return;
-    }
-    const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
-    if (cleanPhone.length !== 10) {
-      setErrorMsg('Please enter a valid 10-digit Phone Number.');
-      return;
-    }
-    const cleanPin = pincode.replace(/\D/g, '');
-    if (cleanPin.length !== 6) {
-      setErrorMsg('Please enter a valid 6-digit Indian PIN Code to verify your State, City & Area.');
-      return;
-    }
-    if (regPincodeLoading) {
-      setErrorMsg('Verifying PIN code with India Post. Please wait a second...');
-      return;
-    }
-    if (!regPincodeData || !regPincodeData.valid) {
-      setErrorMsg(
-        regPincodeError ||
-          `PIN code ${cleanPin} is not valid in the India Post directory. Please enter a correct PIN code.`
-      );
-      return;
-    }
-    if (!city.trim()) {
-      setErrorMsg('Please enter your City name matching your PIN code.');
-      return;
-    }
-    const pinCityCheck = doesCityMatchPincode(city, regPincodeData);
-    if (!pinCityCheck.matched) {
-      setErrorMsg(
-        pinCityCheck.reason ||
-          `Entered City "${city.trim()}" does not match PIN ${cleanPin} (${regPincodeData.city}, ${regPincodeData.state}).`
-      );
-      return;
-    }
-    const salaryNum = Number(monthlySalary);
-    if (!salaryNum || salaryNum < 5000) {
-      setErrorMsg('Please enter a valid Monthly Salary / Income (minimum ₹5,000).');
-      return;
-    }
-
-    setRegOtpBusy(true);
-    const localExisting =
-      findClientByPhoneOrEmail(cleanEmail) || findClientByPhoneOrEmail(cleanPhone);
-
-    if (localExisting) {
-      setRegOtpBusy(false);
-      if (localExisting.accountStatus === 'Suspended') {
-        void recordClientSecurityEvent({
-          clientId: localExisting.id,
-          clientName: `${localExisting.firstName} ${localExisting.lastName}`,
-          phone: localExisting.phone,
-          email: localExisting.email,
-          declaredCity: city.trim() || localExisting.city,
-          panNumber: localExisting.panNumber,
-          accountStatus: 'Suspended',
-          eventType: 'BLOCKED_ATTEMPT',
-        });
-        setErrorMsg('This email or mobile number is restricted by Udaan Finance Fraud Shield. Contact Compliance Desk.');
-        return;
-      }
-      setDuplicateAccountHint({
-        identifier: localExisting.email || cleanEmail,
-        label: `${localExisting.firstName} (${localExisting.email} · +91 ${localExisting.phone})`,
-      });
-      setErrorMsg(
-        `Account already saved for ${localExisting.firstName} (${localExisting.email} · +91 ${localExisting.phone}). No need to create a new account — login directly with OTP.`
-      );
-      return;
-    }
-
-    const serverLookup = await lookupClientAccountApi({
-      email: cleanEmail,
-      phone: cleanPhone,
-    });
-    if (serverLookup?.accessBlocked) {
-      setRegOtpBusy(false);
-      setErrorMsg(
-        serverLookup.error ||
-          'Access to Udaan Finance registration & app is blocked by Administrator.'
-      );
-      return;
-    }
-    if (serverLookup && serverLookup.exists) {
-      setRegOtpBusy(false);
-      if (serverLookup.accountStatus === 'Suspended') {
-        setErrorMsg('This email or mobile number is restricted by Udaan Finance Fraud Shield. Contact Compliance Desk.');
-        return;
-      }
-      const contactHint = [serverLookup.maskedEmail, serverLookup.maskedPhone ? `+91 ${serverLookup.maskedPhone}` : null]
-        .filter(Boolean)
-        .join(' · ');
-      setDuplicateAccountHint({
-        identifier: cleanEmail || cleanPhone,
-        label: contactHint || cleanEmail,
-      });
-      setErrorMsg(
-        `Account already saved (${contactHint || cleanEmail}). No need to create a new account — login directly with OTP.`
-      );
-      return;
-    }
-
-    const activeRegChannel: 'whatsapp' | 'email' =
-      otpChannel === 'whatsapp' && whatsappReady ? 'whatsapp' : 'email';
-
-    try {
-      const res = await sendAuthOtpApi({
-        channel: activeRegChannel,
-        email: cleanEmail,
-        mobile: cleanPhone,
-        purpose: 'register',
-        applicantName: `${firstName.trim()} ${lastName.trim()}`.trim(),
-      });
-      setRegSentChannel(activeRegChannel);
-      setRegOtp('');
-      setRegOtpDeliveryMsg(res.message);
-      setRegLiveDispatched(Boolean(res.liveDispatched));
-      setRegOtpStep(true);
-      setRegResendSeconds(30);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : `Unable to send registration OTP via ${activeRegChannel === 'whatsapp' ? 'WhatsApp' : 'email'}. Please try again.`
-      );
-    } finally {
-      setRegOtpBusy(false);
-    }
-  };
-
-  const handleRequestRegisterOtp = (e: React.FormEvent) => {
-    e.preventDefault();
-    void sendRegistrationOtp();
-  };
-
+  /* -------------------- STEP 2: VERIFY 6-DIGIT EMAIL OTP & COMPLETE LOGIN / REGISTRATION -------------------- */
   const finalizeVerifiedRegistration = async (verificationResult: VerifyAuthOtpResponse) => {
-    const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
-    const cleanEmail = email.trim().toLowerCase();
-    const salaryNum = Number(monthlySalary);
-
-    const computedLimit = Math.min(1000000, Math.max(100000, Math.round((salaryNum * 12) / 50000) * 50000));
-    const codePrefix = firstName.trim().slice(0, 3).toUpperCase() || 'CLI';
+    const cleanPhone = (targetPhone || phone).replace(/\D/g, '').slice(-10);
+    const cleanEmail = (verificationResult.email || targetEmail || email).trim().toLowerCase();
+    const { firstName, lastName } = splitPanFullName(fullName);
+    const defaultSalary = 45000;
+    const computedLimit = 300000;
+    const codePrefix = firstName.slice(0, 3).toUpperCase() || 'CLI';
     const latestClients = getRegisteredClients();
     const uniqueClientId = generateUniqueClientId(latestClients.map((c) => c.id));
     const uniqueQrPass = deriveUniqueQrToken(`${uniqueClientId}-${cleanPhone}`);
-    const otpMethodLabel =
-      verificationResult.channel === 'whatsapp' ? 'WhatsApp OTP Verified' : 'Email OTP Verified';
+
     const newClient: RegisteredClient = {
       id: uniqueClientId,
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
+      firstName,
+      lastName,
       email: cleanEmail,
       phone: cleanPhone,
-      employmentType,
-      monthlySalary: salaryNum,
-      city: city.trim() || regPincodeData?.city || 'Mumbai',
+      employmentType: 'Salaried',
+      monthlySalary: defaultSalary,
+      city: 'Mumbai',
       createdAt: new Date().toISOString(),
       kycStatus: 'Pending KYC',
       accountStatus: 'Active',
       preApprovedLimit: computedLimit,
-      preferredPartner: salaryNum >= 50000 ? 'Aditya Birla Capital' : 'Si Creva Capital',
+      preferredPartner: 'Aditya Birla Capital',
       referralCode: `UF-${codePrefix}${Math.floor(10 + Math.random() * 89)}`,
       referralEarnings: 0,
       verifiedReferralsCount: 0,
+      onboardingConsentAcceptedAt: new Date().toISOString(),
       ...(referredByCode.trim() ? { referredByCode: referredByCode.trim().toUpperCase() } : {}),
-      adminNote: `${otpMethodLabel} (${verificationResult.providerMode.toUpperCase()} · ${verificationResult.verificationToken}) · PIN: ${pincode.trim()} (${regArea ? `${regArea}, ` : ''}${city.trim()}, ${regState}) · QR Pass: ${uniqueQrPass}. Eligible for credit sanction workflow.`,
+      adminNote: `Email OTP Verified (${verificationResult.providerMode.toUpperCase()} · ${verificationResult.verificationToken}) · PAN Name: ${fullName.trim()} · QR Pass: ${uniqueQrPass}`,
     };
 
     const saved = registerClient(newClient);
-    // Ensure server receives registration before modal closes (bounded at 2.5s so mobile UX stays fast)
     await Promise.race([
       ensureClientSyncedToServer(saved),
       new Promise((resolve) => window.setTimeout(resolve, 2500)),
@@ -763,7 +564,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     const linkedAppId = findLinkedAppId(saved.phone, saved.email);
     void recordClientSecurityEvent({
       clientId: saved.id,
-      clientName: `${saved.firstName} ${saved.lastName}`,
+      clientName: `${saved.firstName} ${saved.lastName}`.trim(),
       phone: saved.phone,
       email: saved.email,
       declaredCity: saved.city,
@@ -771,820 +572,611 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       accountStatus: saved.accountStatus,
       eventType: 'REGISTER',
     });
+
     onLoginSuccess(saved, linkedAppId);
     onClose();
   };
 
-  const handleVerifyRegisterOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    const cleanOtp = regOtp.replace(/\D/g, '');
-    if (cleanOtp.length < 4) {
-      setErrorMsg(
-        `Please enter the 6-digit verification OTP sent to your ${regSentChannel === 'whatsapp' ? 'WhatsApp' : 'email'}.`
-      );
-      return;
-    }
+  const verifyOtpCode = useCallback(
+    async (codeOverride?: string) => {
+      if (busy) return;
+      setErrorMsg(null);
+      const cleanOtp = (codeOverride ?? otp).replace(/\D/g, '').slice(0, 6);
+      if (cleanOtp.length !== 6) {
+        setErrorMsg('Please enter all 6 digits of your Email OTP verification code.');
+        return;
+      }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
+      if (!targetEmail && !targetPhone) {
+        setErrorMsg('Session expired. Please request a fresh Email OTP.');
+        setOtpStep(false);
+        return;
+      }
 
-    setRegOtpBusy(true);
-    try {
-      const verificationResult = await verifyAuthOtpApi({
-        channel: regSentChannel,
-        email: cleanEmail,
-        mobile: cleanPhone,
-        otp: cleanOtp,
+      setBusy(true);
+      let verifyResult: VerifyAuthOtpResponse;
+      try {
+        verifyResult = await verifyAuthOtpApi({
+          channel: 'email',
+          ...(targetEmail ? { email: targetEmail } : {}),
+          ...(targetPhone ? { mobile: targetPhone } : {}),
+          otp: cleanOtp,
+        });
+      } catch (err) {
+        setBusy(false);
+        setErrorMsg(err instanceof Error ? err.message : 'Invalid or expired Email OTP code.');
+        return;
+      }
+
+      if (pendingPurpose === 'register') {
+        try {
+          await finalizeVerifiedRegistration(verifyResult);
+        } catch (err) {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Unable to activate your profile. Please retry.'
+          );
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      // Existing account login flow: hydrate latest records from cloud
+      const verifiedEmail = (verifyResult.email || targetEmail || '').trim().toLowerCase();
+      const verifiedPhone = verifyResult.mobile || targetPhone;
+
+      const serverState = await fetchClientPortalStateApi({
+        ...(verifiedEmail ? { email: verifiedEmail } : {}),
+        ...(verifiedPhone ? { phone: verifiedPhone } : {}),
       });
-      await finalizeVerifiedRegistration(verificationResult);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Invalid or expired OTP code.'
-      );
-    } finally {
-      setRegOtpBusy(false);
+      if (serverState) {
+        if (Array.isArray(serverState.clients) && serverState.clients.length > 0) {
+          mergeCloudClients(serverState.clients as RegisteredClient[]);
+        }
+        if (Array.isArray(serverState.applications) && serverState.applications.length > 0) {
+          mergeCloudApplications(serverState.applications as LoanApplication[]);
+        }
+        if (Array.isArray(serverState.notifications) && serverState.notifications.length > 0) {
+          mergeCloudNotifications(serverState.notifications as ClientNotification[]);
+        }
+        if (Array.isArray(serverState.grievances) && serverState.grievances.length > 0) {
+          mergeCloudGrievances(serverState.grievances as GrievanceTicket[]);
+        }
+      }
+
+      let foundClient =
+        (verifiedEmail ? findClientByPhoneOrEmail(verifiedEmail) : undefined) ||
+        (verifiedPhone ? findClientByPhoneOrEmail(verifiedPhone) : undefined);
+
+      if (!foundClient) {
+        foundClient = synthesizeClientFromApplications(
+          getApplications(),
+          verifiedEmail || undefined,
+          verifiedPhone || undefined
+        );
+      }
+
+      if (foundClient) {
+        setBusy(false);
+        if (foundClient.accountStatus === 'Suspended') {
+          void recordClientSecurityEvent({
+            clientId: foundClient.id,
+            clientName: `${foundClient.firstName} ${foundClient.lastName}`.trim(),
+            phone: foundClient.phone,
+            email: foundClient.email,
+            declaredCity: foundClient.city,
+            panNumber: foundClient.panNumber,
+            accountStatus: 'Suspended',
+            eventType: 'BLOCKED_ATTEMPT',
+          });
+          setErrorMsg(
+            'Your account is currently suspended by Udaan Finance Fraud & Risk Desk. Contact GRO support.'
+          );
+          return;
+        }
+        setActiveClientSession(foundClient.id);
+        const linkedAppId = findLinkedAppId(foundClient.phone, foundClient.email);
+        if (linkedAppId) setActiveCustomerId(linkedAppId);
+        void recordClientSecurityEvent({
+          clientId: foundClient.id,
+          clientName: `${foundClient.firstName} ${foundClient.lastName}`.trim(),
+          phone: foundClient.phone,
+          email: foundClient.email,
+          declaredCity: foundClient.city,
+          panNumber: foundClient.panNumber,
+          accountStatus: foundClient.accountStatus,
+          eventType: 'LOGIN_OTP',
+        });
+        onLoginSuccess(foundClient, linkedAppId);
+        onClose();
+        return;
+      }
+
+      // Edge fallback: server recognized verified email but client record wasn't synced yet & 3 fields are available
+      if (fullName.trim().length >= 2 && cleanOtp.length === 6) {
+        try {
+          await finalizeVerifiedRegistration(verifyResult);
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      setBusy(false);
+      setErrorMsg('Email verified, please enter your Full Name to finish opening your account.');
+      setOtpStep(false);
+      setQuickLookupMode(false);
+    },
+    [busy, otp, targetEmail, targetPhone, pendingPurpose, fullName]
+  );
+
+  const handleOtpFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void verifyOtpCode();
+  };
+
+  const handleResendOtp = () => {
+    if (busy || resendSeconds > 0) return;
+    if (quickLookupMode) {
+      void handleQuickLookupSubmit();
+    } else {
+      void handleThreeFieldSubmit();
     }
   };
 
+  const activeHero = HERO_ARTWORK_SLIDES[heroIndex] || HERO_ARTWORK_SLIDES[0];
+
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-6"
       onClick={onClose}
     >
-      <div
-        className="bg-white dark:bg-slate-900 w-full sm:max-w-[480px] rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden max-h-[94vh] flex flex-col"
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 20, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        className="bg-white dark:bg-slate-900 w-full md:max-w-[880px] rounded-t-[28px] md:rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden max-h-[96vh] flex flex-col md:grid md:grid-cols-12"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Executive Dark-Navy Header */}
-        <div className="bg-gradient-to-br from-[#07142B] via-[#0B1E3D] to-[#102952] text-white px-5 pt-3 pb-4 border-b border-amber-400/25 shrink-0">
-          {/* Mobile bottom-sheet drag indicator */}
-          <div className="w-10 h-1 bg-white/25 rounded-full mx-auto mb-3 sm:hidden" />
+        {/* TOP HERO BANNER (Mobile) / LEFT VISUAL SHOWCASE PANEL (Desktop) */}
+        <div className="relative h-48 sm:h-56 md:h-auto md:min-h-[540px] md:col-span-5 bg-gradient-to-br from-[#07142B] via-[#0B1E3D] to-[#1A396B] overflow-hidden shrink-0">
+          {/* Custom Generated 3D Udaan Studio Artwork with Smooth Crossfade */}
+          <AnimatePresence mode="sync">
+            <motion.img
+              key={activeHero.src}
+              src={activeHero.src}
+              alt={activeHero.alt}
+              referrerPolicy="no-referrer"
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 1.03 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
+              transition={{ duration: 0.9, ease: 'easeInOut' }}
+              className="absolute inset-0 w-full h-full object-cover object-center select-none pointer-events-none"
+            />
+          </AnimatePresence>
 
-          <div className="flex items-center justify-between gap-3 mb-3">
-            <UdaanBlueLogo compact tagline="Client Advisory & Loan Portal" />
+          {/* Top Contrast Scrim so Udaan Wordmark & Close Button are always crisp */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#07142B]/85 via-[#07142B]/40 to-transparent"
+          />
+
+          {/* Seamless Bottom Surface Blend on Mobile (smooth Kiwi-inspired fade into form sheet) */}
+          <div
+            aria-hidden="true"
+            className="md:hidden absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-white via-white/75 to-transparent dark:from-slate-900 dark:via-slate-900/75"
+          />
+
+          {/* Subtle Bottom Contrast Scrim on Desktop Left Panel */}
+          <div
+            aria-hidden="true"
+            className="hidden md:block absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#07142B]/90 via-[#07142B]/45 to-transparent"
+          />
+
+          {/* Top Bar Inside Visual Hero: Centered/Anchored Brand + Mobile Close */}
+          <div className="relative z-10 flex items-center justify-between px-5 pt-4 md:p-6">
+            <div className="flex-1 flex items-center justify-center md:justify-start">
+              <div className="inline-flex items-center">
+                <UdaanBlueLogo compact tagline="Instant Digital Credit" />
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-300 hover:text-white rounded-xl bg-white/10 hover:bg-white/15 transition-colors shrink-0"
-              aria-label="Close authentication modal"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-slate-950/45 text-white hover:bg-slate-950/65 backdrop-blur-sm transition-colors shrink-0"
+              aria-label="Close login"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
-                {mode === 'register'
-                  ? regOtpStep
-                    ? 'Verify Your Identity'
-                    : 'Create Your Account'
-                  : otpStep
-                  ? 'Enter Verification Code'
-                  : 'Client Sign In'}
-              </h3>
-              <span className="text-[11px] font-medium text-amber-300/90 whitespace-nowrap shrink-0 tabular-nums">
-                {mode === 'register'
-                  ? regOtpStep
-                    ? 'Step 2 of 2'
-                    : 'Step 1 of 2'
-                  : otpStep
-                  ? 'Step 2 of 2'
-                  : 'OTP Access'}
-              </span>
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {mode === 'register'
-                ? regOtpStep
-                  ? 'Confirm the 6-digit security passcode to activate your client profile.'
-                  : 'Set up your verified borrower profile for instant multi-lender loan eligibility.'
-                : otpStep
-                ? 'Confirm the one-time passcode to unlock your saved applications and documents.'
-                : 'Sign in with your registered email or mobile number to access your account.'}
+          {/* Desktop Left Panel Footer Copy */}
+          <div className="hidden md:flex flex-col justify-end relative z-10 h-[calc(100%-84px)] p-6 text-white space-y-2">
+            <h2 className="text-xl font-bold tracking-tight leading-snug text-balance">
+              Paperless Loans, Verified in Seconds
+            </h2>
+            <p className="text-xs text-slate-200/90 leading-relaxed">
+              {zeroFeeMode
+                ? 'Quick Email OTP access with Zero Processing Fee offers across instant loan options.'
+                : 'Quick Email OTP access to track offers, upload KYC, and receive fast credit sanction.'}
             </p>
           </div>
         </div>
 
-        {/* Segmented Control: Create Account | Sign In */}
-        <div className="px-5 pt-4 shrink-0">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErrorMsg(null);
-                setDuplicateAccountHint(null);
-                setNotFoundSwitchHint(false);
-              }}
-              className={`min-h-[42px] py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
-                mode === 'register'
-                  ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>Create Account</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErrorMsg(null);
-                setDuplicateAccountHint(null);
-                setNotFoundSwitchHint(false);
-              }}
-              className={`min-h-[42px] py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
-                mode === 'login'
-                  ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>Sign In</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="p-5 space-y-5 overflow-y-auto flex-1">
-          {sessionNotice && (
-            <div className="p-3 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-xl text-xs text-amber-950 dark:text-amber-200 leading-relaxed flex items-start gap-2.5">
-              <Clock className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
-              <span>{sessionNotice}</span>
+        {/* RIGHT / BOTTOM CLEAN INPUT SURFACE */}
+        <div className="md:col-span-7 flex flex-col justify-between overflow-y-auto flex-1 bg-white dark:bg-slate-900">
+          <div className="px-5 pt-2 pb-5 sm:px-8 sm:pt-6 sm:pb-6 space-y-5 flex-1">
+            {/* Desktop Top-Right Close Button */}
+            <div className="hidden md:flex items-center justify-end -mt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                aria-label="Close login modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          )}
 
-          {mode === 'register' ? (
-            !regOtpStep ? (
-              <form onSubmit={handleRequestRegisterOtp} className="space-y-4 text-xs">
-                {/* Section 1: Personal & Contact */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      01. Personal &amp; Contact Details
-                    </span>
-                  </div>
+            {sessionNotice && (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-2xl text-xs text-amber-950 dark:text-amber-200 leading-relaxed flex items-start gap-2.5">
+                <Clock className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>{sessionNotice}</span>
+              </div>
+            )}
 
-                  <div className="grid grid-cols-2 gap-3">
+            <AnimatePresence mode="wait">
+              {!otpStep ? (
+                quickLookupMode ? (
+                  /* RETURNING USER 1-FIELD QUICK EMAIL OTP SIGN-IN */
+                  <motion.form
+                    key="quick-signin"
+                    initial={prefersReducedMotion ? false : { opacity: 0, x: 12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReducedMotion ? undefined : { opacity: 0, x: -12 }}
+                    transition={{ duration: 0.2 }}
+                    onSubmit={handleQuickLookupSubmit}
+                    className="space-y-5"
+                  >
+                    <div className="text-center md:text-left space-y-1">
+                      <h3 className="text-xl sm:text-2xl font-bold text-slate-950 dark:text-white tracking-tight text-balance">
+                        Welcome Back
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                        Enter your registered Email ID or Mobile Number to receive an Email OTP.
+                      </p>
+                    </div>
+
                     <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                        First Name <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        placeholder="Rahul"
-                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                        Last Name <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={lastName}
-                        onChange={(e) => setLastName(e.target.value)}
-                        placeholder="Sharma"
-                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                      Email Address <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="name@example.com"
-                        className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                      Mobile Number <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 font-mono font-semibold text-xs tabular-nums">
-                        +91
-                      </span>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={10}
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                        placeholder="10-digit mobile number"
-                        className="w-full min-h-[44px] pl-12 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-semibold tabular-nums text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Section 2: Address Verification (PIN Code) */}
-                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>02. Residential Location</span>
-                    </span>
-                    {regPincodeData?.valid && doesCityMatchPincode(city, regPincodeData).matched && (
-                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Verified</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                        PIN Code (6 Digits) <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={pincode}
-                        onChange={(e) =>
-                          setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))
-                        }
-                        placeholder="302017"
-                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-semibold tabular-nums text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                        City / District <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={city}
-                        onChange={(e) => {
-                          setRegCityTouched(true);
-                          setCity(e.target.value);
-                        }}
-                        placeholder="Jaipur"
-                        className="w-full min-h-[44px] px-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  {regPincodeLoading && (
-                    <div className="text-[11px] text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1.5">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>Verifying PIN code with India Post directory...</span>
-                    </div>
-                  )}
-
-                  {regPincodeError && !regPincodeLoading && (
-                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-[11px] font-medium flex items-start gap-2">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{regPincodeError}</span>
-                    </div>
-                  )}
-
-                  {regPincodeData?.valid && !regPincodeLoading && (
-                    <div className="space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-slate-600 dark:text-slate-400 font-medium block mb-1">
-                            State (Auto-Detected)
-                          </label>
-                          <input
-                            type="text"
-                            value={regState}
-                            readOnly
-                            className="w-full min-h-[42px] px-3 py-2 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl font-semibold text-xs text-emerald-950 dark:text-emerald-200 cursor-default"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-slate-600 dark:text-slate-400 font-medium block mb-1">
-                            Area / Locality <span className="text-rose-500">*</span>
-                          </label>
-                          <select
-                            value={regArea}
-                            onChange={(e) => setRegArea(e.target.value)}
-                            className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-medium text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-                          >
-                            {(regPincodeData.areas && regPincodeData.areas.length > 0
-                              ? regPincodeData.areas
-                              : [
-                                  {
-                                    name: regPincodeData.block || regPincodeData.city || 'Main Area',
-                                    district: regPincodeData.district || '',
-                                  },
-                                ]
-                            ).map((opt) => (
-                              <option key={opt.name} value={opt.name}>
-                                {opt.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      {!doesCityMatchPincode(city, regPincodeData).matched ? (
-                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
-                          <span>
-                            Entered city does not match PIN {pincode} ({regPincodeData.city}, {regPincodeData.state}).
-                          </span>
-                          {regPincodeData.city && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCity(regPincodeData.city || regPincodeData.district || '');
-                                setRegCityTouched(false);
-                                setErrorMsg(null);
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] whitespace-nowrap"
-                            >
-                              Use {regPincodeData.city}
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {regArea}, {city}, {regState} - {pincode}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Section 3: Employment & Income */}
-                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    03. Income &amp; Eligibility Profile
-                  </span>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                        Employment Type
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
+                        Registered Email or Mobile Number
                       </label>
                       <div className="relative">
-                        <Briefcase className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <select
-                          value={employmentType}
-                          onChange={(e) => setEmploymentType(e.target.value as EmploymentOption)}
-                          className="w-full min-h-[44px] pl-10 pr-3 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
-                        >
-                          <option value="Salaried">Salaried Employee</option>
-                          <option value="Self Employed Professional">Self Employed</option>
-                          <option value="Business Owner / MSME">Business / MSME</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                        Monthly Net Income (₹)
-                      </label>
-                      <div className="relative">
-                        <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
-                          type="number"
-                          min={5000}
-                          step={1000}
-                          value={monthlySalary}
-                          onChange={(e) => setMonthlySalary(e.target.value)}
-                          placeholder="45000"
-                          className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-semibold tabular-nums text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                          type="text"
+                          value={loginIdentifier}
+                          onChange={(e) => setLoginIdentifier(e.target.value)}
+                          placeholder="name@example.com or 9876543210"
+                          className="w-full min-h-[50px] pl-10 pr-4 py-3 bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl text-base sm:text-sm text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500/40 focus:border-[#0B1E3D] dark:focus:border-amber-400 transition-all"
                           required
                         />
                       </div>
                     </div>
-                  </div>
 
-                  <div>
-                    <label className="text-slate-600 dark:text-slate-400 font-medium block mb-1.5">
-                      Partner / Referral Code <span className="text-slate-400 font-normal">(Optional)</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      value={referredByCode}
-                      onChange={(e) => setReferredByCode(e.target.value.toUpperCase())}
-                      placeholder="UF-RAH42"
-                      className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50/70 dark:bg-slate-800/50 border border-slate-300 dark:border-slate-700 rounded-xl font-mono uppercase text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
-                    />
-                  </div>
-                </div>
+                    {errorMsg && (
+                      <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-2xl text-xs font-medium flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                        <span>{errorMsg}</span>
+                      </div>
+                    )}
 
-                {errorMsg && (
-                  <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium space-y-2.5">
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                      <p>{errorMsg}</p>
-                    </div>
-                    {duplicateAccountHint && (
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="w-full min-h-[52px] py-3.5 px-5 rounded-full bg-[#0B1E3D] hover:bg-[#132E5C] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm transition-colors flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <span>{busy ? 'Sending Email OTP...' : 'Get Email OTP'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+
+                    <div className="text-center">
                       <button
                         type="button"
                         onClick={() => {
-                          const targetIdentifier = duplicateAccountHint.identifier;
-                          setMode('login');
-                          setLoginIdentifier(targetIdentifier);
+                          setQuickLookupMode(false);
                           setErrorMsg(null);
-                          setDuplicateAccountHint(null);
-                          void requestLoginOtp(targetIdentifier);
                         }}
-                        className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5"
+                        className="min-h-[40px] px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0B1E3D] dark:hover:text-amber-400 transition-colors"
                       >
-                        <span>Sign In with OTP Instead</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Verification Channel Selector (clean single-purpose UI, zero technical clutter) */}
-                {whatsappReady ? (
-                  <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                      Verification Method
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setOtpChannel('whatsapp')}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
-                          otpChannel === 'whatsapp'
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
-                        }`}
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>WhatsApp OTP</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setOtpChannel('email')}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
-                          otpChannel === 'email'
-                            ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 border-slate-900 dark:border-amber-400 shadow-xs'
-                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-slate-400'
-                        }`}
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>Email OTP</span>
+                        New customer or enter Full Name (PAN), Mobile &amp; Email →
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {otpChannel === 'whatsapp'
-                        ? `A 6-digit verification code will be sent via WhatsApp to +91 ${phone || 'your mobile'}.`
-                        : 'A 6-digit verification code will be sent to your email address.'}
-                    </p>
-                  </div>
+                  </motion.form>
                 ) : (
-                  <div className="pt-2 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                    <Mail className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>A 6-digit security passcode will be sent to verify your email address.</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={regOtpBusy}
-                  className="w-full min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <span>
-                    {regOtpBusy
-                      ? 'Sending Verification Code...'
-                      : otpChannel === 'whatsapp' && whatsappReady
-                      ? 'Continue via WhatsApp OTP'
-                      : 'Continue & Verify Email'}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
-            ) : (
-              /* Registration Step 2: Verification Gate */
-              <form onSubmit={handleVerifyRegisterOtp} className="space-y-4 text-xs">
-                <div className="pb-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <strong className="text-slate-900 dark:text-white text-sm block truncate">
-                      {firstName.trim()} {lastName.trim()}
-                    </strong>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate block">
-                      {email.trim().toLowerCase()} · +91 {phone}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegOtpStep(false);
-                      setErrorMsg(null);
-                    }}
-                    className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                  /* PRIMARY 3-FIELD SMOOTH LOGIN / SIGNUP VIEW */
+                  <motion.form
+                    key="three-field-login"
+                    initial={prefersReducedMotion ? false : { opacity: 0, x: -12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReducedMotion ? undefined : { opacity: 0, x: 12 }}
+                    transition={{ duration: 0.2 }}
+                    onSubmit={handleThreeFieldSubmit}
+                    className="space-y-4"
                   >
-                    Edit Details
-                  </button>
-                </div>
+                    <div className="text-center md:text-left space-y-1">
+                      <h3 className="text-xl sm:text-2xl font-bold text-slate-950 dark:text-white tracking-tight text-balance">
+                        Sign In or Get Started
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                        Enter 3 quick details — we will send a 6-digit OTP to your Email.
+                      </p>
+                    </div>
 
-                <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl text-slate-700 dark:text-slate-200 space-y-1">
-                  <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      {regSentChannel === 'whatsapp'
-                        ? 'Passcode dispatched to WhatsApp'
-                        : 'Passcode dispatched to your email'}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
-                    {regOtpDeliveryMsg ||
-                      (regSentChannel === 'whatsapp'
-                        ? `Enter the 6-digit code sent to +91 ${phone} (valid for 5 minutes).`
-                        : regLiveDispatched
-                        ? `Enter the 6-digit code sent to ${email.trim().toLowerCase()} (valid for 5 minutes).`
-                        : `Enter the 6-digit code sent to ${email.trim().toLowerCase()} (check Inbox or Spam).`)}
-                  </span>
-                </div>
+                    {/* THE 3 FIELDS ONLY */}
+                    <div className="space-y-3.5">
+                      {/* 1. Full Name as per PAN */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
+                          Full Name <span className="text-slate-500 dark:text-slate-400 font-normal">(as per PAN)</span>
+                        </label>
+                        <div className="relative">
+                          <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="RAHUL KUMAR SHARMA"
+                            className="w-full min-h-[48px] pl-10 pr-4 py-2.5 bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl text-base sm:text-sm font-medium text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500/40 focus:border-[#0B1E3D] dark:focus:border-amber-400 transition-all"
+                            required
+                          />
+                        </div>
+                      </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-slate-700 dark:text-slate-300 font-semibold">
-                      6-Digit Passcode
+                      {/* 2. Mobile Number */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
+                          Mobile Number
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-slate-300 font-mono font-bold text-sm tabular-nums select-none">
+                            +91
+                          </span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            autoComplete="tel-national"
+                            maxLength={10}
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                            placeholder="00000 00000"
+                            className="w-full min-h-[48px] pl-12 pr-4 py-2.5 bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl font-mono font-semibold tabular-nums text-base sm:text-sm tracking-wide text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500/40 focus:border-[#0B1E3D] dark:focus:border-amber-400 transition-all"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      {/* 3. Email Address */}
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
+                          Email Address <span className="text-slate-500 dark:text-slate-400 font-normal">(for Email OTP)</span>
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="email"
+                            autoComplete="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="name@example.com"
+                            className="w-full min-h-[48px] pl-10 pr-4 py-2.5 bg-slate-50/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl text-base sm:text-sm font-medium text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-amber-500/40 focus:border-[#0B1E3D] dark:focus:border-amber-400 transition-all"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clean Branded Consent Checkbox */}
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={consentAccepted}
+                        onClick={() => setConsentAccepted((prev) => !prev)}
+                        className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-colors ${
+                          consentAccepted
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      </button>
+                      <span className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                        I agree to the Udaan Finance® Terms &amp; Privacy Policy and authorize digital credit verification &amp; account access via Email OTP.
+                      </span>
                     </label>
+
+                    {errorMsg && (
+                      <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-2xl text-xs font-medium flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                        <span>{errorMsg}</span>
+                      </div>
+                    )}
+
+                    {/* Smooth Rounded Primary CTA */}
                     <button
-                      type="button"
-                      disabled={regOtpBusy || regResendSeconds > 0}
-                      onClick={() => void sendRegistrationOtp()}
-                      className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 tabular-nums"
+                      type="submit"
+                      disabled={busy || !consentAccepted}
+                      className="w-full min-h-[52px] py-3.5 px-5 rounded-full bg-[#0B1E3D] hover:bg-[#132E5C] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-50 text-white dark:text-slate-950 font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm"
                     >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>{regResendSeconds > 0 ? `Resend in ${regResendSeconds}s` : 'Resend Code'}</span>
+                      <span>{busy ? 'Sending Email OTP...' : 'Get Email OTP'}</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
-                  </div>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={regOtp}
-                      onChange={(e) => setRegOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="••••••"
-                      className="w-full min-h-[48px] pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold tabular-nums text-center text-lg tracking-[0.4em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
-                      required
-                    />
-                  </div>
-                </div>
 
-                {errorMsg && (
-                  <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium">
-                    {errorMsg}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegOtpStep(false);
-                      setErrorMsg(null);
-                    }}
-                    className="px-3.5 py-2.5 min-h-[48px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-xs inline-flex items-center gap-1.5"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back</span>
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={regOtpBusy}
-                    className="flex-1 min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <span>{regOtpBusy ? 'Verifying...' : 'Verify & Create Account'}</span>
-                    <CheckCircle2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </form>
-            )
-          ) : !otpStep ? (
-            <form onSubmit={handleSendOtp} className="space-y-4 text-xs">
-              <div>
-                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                  Registered Email Address or Mobile Number
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={loginIdentifier}
-                    onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="name@example.com or 9876543210"
-                    className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition-colors"
-                    required
-                  />
-                </div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 block leading-relaxed">
-                  Your account profile and loan records are securely saved. Sign in with a one-time passcode to continue.
-                </span>
-              </div>
-
-              {whatsappReady && (
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    Receive Passcode Via
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setOtpChannel('whatsapp')}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
-                        otpChannel === 'whatsapp'
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-                      }`}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>WhatsApp OTP</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOtpChannel('email')}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
-                        otpChannel === 'email'
-                          ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 border-slate-900 dark:border-amber-400 shadow-xs'
-                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
-                      }`}
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      <span>Email OTP</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {errorMsg && (
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-xl text-xs space-y-2.5 font-medium">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                    <p>{errorMsg}</p>
-                  </div>
-                  {notFoundSwitchHint && (
+                    <div className="text-center pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickLookupMode(true);
+                          setErrorMsg(null);
+                        }}
+                        className="min-h-[38px] px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0B1E3D] dark:hover:text-amber-400 transition-colors"
+                      >
+                        Already registered? Quick Sign In with Email / Mobile
+                      </button>
+                    </div>
+                  </motion.form>
+                )
+              ) : (
+                /* STEP 2: EMAIL OTP VERIFICATION WITH ANIMATED 6-DIGIT BOXES */
+                <motion.form
+                  key="email-otp-step"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -12 }}
+                  transition={{ duration: 0.22 }}
+                  onSubmit={handleOtpFormSubmit}
+                  className="space-y-5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-xl sm:text-2xl font-bold text-slate-950 dark:text-white tracking-tight">
+                        Verify Email OTP
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed break-words">
+                        Enter the 6-digit code sent to{' '}
+                        <strong className="text-slate-950 dark:text-white font-semibold">
+                          {maskedTargetLabel || targetEmail}
+                        </strong>
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
-                        const parsed = parseLoginIdentifier(loginIdentifier);
-                        if (parsed?.cleanEmail) setEmail(parsed.cleanEmail);
-                        if (parsed?.cleanPhone) setPhone(parsed.cleanPhone);
-                        setMode('register');
+                        setOtpStep(false);
+                        setOtp('');
                         setErrorMsg(null);
-                        setNotFoundSwitchHint(false);
                       }}
-                      className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5"
+                      className="min-h-[36px] px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0 transition-colors"
                     >
-                      <span>Create New Account</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Edit
                     </button>
+                  </div>
+
+                  {/* Delivery confirmation */}
+                  <div className="p-3 bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl text-xs text-slate-700 dark:text-slate-200 flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 min-w-0">
+                      <span className="font-semibold text-emerald-900 dark:text-emerald-300 block">
+                        Email Verification Passcode Sent
+                      </span>
+                      <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
+                        {resolvedViaMobileHint ||
+                          otpDeliveryMsg ||
+                          (otpLiveDispatched
+                            ? `Check your email inbox (${targetEmail}) for the 6-digit code.`
+                            : `Check your email Inbox or Spam folder (${targetEmail}).`)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* ANIMATED 6-DIGIT OTP BOXES (animating until all 6 digits are entered) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        6-Digit Email Passcode
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy || resendSeconds > 0}
+                        onClick={handleResendOtp}
+                        className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 tabular-nums"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+                        <span>{resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend OTP'}</span>
+                      </button>
+                    </div>
+
+                    <AnimatedOtpBoxes
+                      value={otp}
+                      onChange={(nextVal) => {
+                        setOtp(nextVal);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      disabled={busy}
+                      isVerifying={busy}
+                      hasError={Boolean(errorMsg)}
+                      onComplete={(completedCode) => {
+                        void verifyOtpCode(completedCode);
+                      }}
+                    />
+                  </div>
+
+                  {errorMsg && (
+                    <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 rounded-2xl text-xs font-medium flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                      <span>{errorMsg}</span>
+                    </div>
                   )}
-                </div>
+
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpStep(false);
+                        setOtp('');
+                        setErrorMsg(null);
+                      }}
+                      className="px-4 py-3 min-h-[50px] rounded-full border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy || otp.replace(/\D/g, '').length < 6}
+                      className="flex-1 min-h-[50px] py-3 px-5 rounded-full bg-[#0B1E3D] hover:bg-[#132E5C] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-50 text-white dark:text-slate-950 font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <span>{busy ? 'Verifying OTP...' : 'Verify & Continue'}</span>
+                      <CheckCircle2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </motion.form>
               )}
+            </AnimatePresence>
 
-              <button
-                type="submit"
-                disabled={otpBusy}
-                className="w-full min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
-              >
-                <span>
-                  {otpBusy
-                    ? 'Sending Passcode...'
-                    : otpChannel === 'whatsapp' && whatsappReady
-                    ? 'Continue via WhatsApp OTP'
-                    : 'Send One-Time Passcode'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4 text-xs">
-              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl text-slate-700 dark:text-slate-200 space-y-1">
-                <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>
-                    {loginSentChannel === 'whatsapp'
-                      ? 'Passcode delivered on WhatsApp'
-                      : 'Passcode sent to your email'}
-                  </span>
-                </div>
-                <span className="text-slate-600 dark:text-slate-300 block text-[11px] leading-relaxed">
-                  {loginViaMobileHint
-                    ? `Sent to the email linked with +91 ${loginViaMobileHint}: ${otpDeliveryMsg || resolvedLoginEmail} (valid for 5 minutes).`
-                    : otpDeliveryMsg ||
-                      (loginSentChannel === 'whatsapp'
-                        ? `Enter the 6-digit code sent to +91 ${resolvedLoginMobile} (valid for 5 minutes).`
-                        : otpLiveDispatched
-                        ? `Enter the 6-digit code sent to ${resolvedLoginEmail || loginIdentifier} (valid for 5 minutes).`
-                        : `Enter the 6-digit code sent to ${resolvedLoginEmail || loginIdentifier} (check Inbox or Spam).`)}
-                </span>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold">
-                    {loginSentChannel === 'whatsapp' ? '6-Digit WhatsApp Passcode' : '6-Digit Email Passcode'}
-                  </label>
-                  <button
-                    type="button"
-                    disabled={otpBusy || resendSeconds > 0}
-                    onClick={() => void requestLoginOtp()}
-                    className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 tabular-nums"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>{resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend Code'}</span>
-                  </button>
-                </div>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••••"
-                    className="w-full min-h-[48px] pl-10 pr-4 py-2.5 bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold tabular-nums text-center text-lg tracking-[0.4em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
-                    required
-                  />
-                </div>
-              </div>
-
-              {errorMsg && (
-                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium">
-                  {errorMsg}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2.5 pt-1">
+            {onTrackStatusWithoutLogin && (
+              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-center">
                 <button
                   type="button"
                   onClick={() => {
-                    setOtpStep(false);
-                    setErrorMsg(null);
+                    onClose();
+                    onTrackStatusWithoutLogin();
                   }}
-                  className="px-3.5 py-2.5 min-h-[48px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
-                </button>
-                <button
-                  type="submit"
-                  disabled={otpBusy}
-                  className="flex-1 min-h-[48px] py-3 px-4 bg-[#0B1736] hover:bg-[#132554] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 text-white dark:text-slate-950 font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <span>{otpBusy ? 'Verifying...' : 'Verify & Sign In'}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>Only checking loan status? Track by File ID</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </form>
-          )}
+            )}
+          </div>
 
-          {onTrackStatusWithoutLogin && (
-            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onTrackStatusWithoutLogin();
-                }}
-                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 inline-flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <span>Only checking loan status? Track by File ID</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+          {/* Minimal Security Footer */}
+          <div className="bg-slate-50 dark:bg-slate-950 px-5 py-3 border-t border-slate-200/80 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2 shrink-0">
+            <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>
+              {isStandaloneAppContext()
+                ? 'Installed App · Persistent Session · 256-Bit TLS Encrypted'
+                : showRbi
+                ? '256-Bit TLS Encrypted · RBI-Aligned Data Privacy'
+                : '256-Bit TLS Encrypted · Secure Client Portal'}
+            </span>
+          </div>
         </div>
-
-        {/* Security & Encryption Footer */}
-        <div className="bg-slate-50 dark:bg-slate-950 px-5 py-3 border-t border-slate-200/80 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2 shrink-0">
-          <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>
-            {isStandaloneAppContext()
-              ? 'Installed App · Persistent Session · 256-Bit TLS Encrypted'
-              : '256-Bit TLS Encrypted · RBI-Aligned Data Privacy'}
-          </span>
-        </div>
-      </div>
+      </motion.div>
     </div>
   );
 };

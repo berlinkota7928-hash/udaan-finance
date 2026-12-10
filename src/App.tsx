@@ -934,9 +934,9 @@ export default function App() {
                         <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
                           01
                         </div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Email OTP Signup &amp; KYC</h3>
+                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Quick 3-Field Email OTP Login</h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          Register with First Name, Last Name, Email, Phone, Employment &amp; Salary to unlock personalized credit offers.
+                          Sign in smoothly with Full Name (as per PAN), Mobile Number &amp; Email OTP to unlock instant credit offers.
                         </p>
                       </div>
 
