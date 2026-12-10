@@ -109,7 +109,7 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
   };
 
   const mailtoHref = `mailto:${encodeURIComponent(notification.clientEmail)}?subject=${encodeURIComponent(
-    notification.emailSubject
+    sanitizeCustomerCopy(notification.emailSubject, cms)
   )}&body=${encodeURIComponent(plainEmailBody)}`;
 
   return (
@@ -146,7 +146,7 @@ export const OfficialMailAndAlertsModal: React.FC<OfficialMailAndAlertsModalProp
           {/* Email Envelope Metadata */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2 shadow-2xs">
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
-              {notification.emailSubject}
+              {sanitizeCustomerCopy(notification.emailSubject, cms)}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
               <p>

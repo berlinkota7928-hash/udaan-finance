@@ -1403,6 +1403,27 @@ export function setShowRbiMentionsMaster(visible: boolean): WebsiteCmsConfig {
   return nextCms;
 }
 
+export function setHideAllRbiAndPartnersMaster(hideAll: boolean): WebsiteCmsConfig {
+  const visible = !hideAll;
+  const currentCms = getWebsiteConfig();
+  const nextCms: WebsiteCmsConfig = {
+    ...currentCms,
+    showLendingPartners: visible,
+    showRbiMentions: visible,
+    partnersVisibilityPolicyVersion: 1,
+    rbiAndZeroFeePolicyVersion: 1,
+  };
+  saveWebsiteConfig(nextCms);
+
+  const currentApp = getAppConfig();
+  const nextApp: AppAdminConfig = {
+    ...currentApp,
+    showLendingPartnersBar: visible,
+  };
+  saveAppConfig(nextApp);
+  return nextCms;
+}
+
 export function setZeroProcessingFeeMaster(enabled: boolean): WebsiteCmsConfig {
   const currentCms = getWebsiteConfig();
   const nextCms: WebsiteCmsConfig = {
@@ -2129,11 +2150,12 @@ export function buildPremiumBankingEmailHtml(
           },
         ]
       : notif.emailHighlights.map((hl, idx) => {
-          const ci = hl.indexOf(':');
+          const cleanHl = sanitizeCustomerCopy(hl, cms);
+          const ci = cleanHl.indexOf(':');
           if (ci > 1 && ci < 36) {
-            return { label: hl.slice(0, ci).trim(), value: hl.slice(ci + 1).trim() };
+            return { label: cleanHl.slice(0, ci).trim(), value: cleanHl.slice(ci + 1).trim() };
           }
-          return { label: `Update #${idx + 1}`, value: hl };
+          return { label: `Update #${idx + 1}`, value: cleanHl };
         });
 
   const kfsTableHtml =

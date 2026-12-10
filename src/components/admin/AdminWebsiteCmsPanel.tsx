@@ -9,6 +9,7 @@ import {
 import {
   getWebsiteConfig,
   saveWebsiteConfig,
+  setHideAllRbiAndPartnersMaster,
   getAppConfig,
   saveAppConfig,
 } from '../../utils/storage';
@@ -26,6 +27,8 @@ import {
   RotateCcw,
   Users,
   HeartHandshake,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 const PARTNER_OPTIONS: LendingPartnerName[] = [
@@ -199,6 +202,70 @@ export const AdminWebsiteCmsPanel: React.FC = () => {
           <span>{savedToast}</span>
         </div>
       )}
+
+      {/* 1-CLICK MASTER VISIBILITY SHIELD: RBI + ALL LENDING PARTNERS */}
+      <div className="bg-slate-900 text-white rounded-2xl border border-amber-400/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 shadow-xs">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="text-sm font-black text-white">
+              1-Click Master Visibility: RBI &amp; All 8 Lending Partners
+            </strong>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-black uppercase whitespace-nowrap ${
+                !cms.showLendingPartners && !cms.showRbiMentions
+                  ? 'bg-amber-400 text-slate-950'
+                  : cms.showLendingPartners && cms.showRbiMentions
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-sky-400 text-slate-950'
+              }`}
+            >
+              {!cms.showLendingPartners && !cms.showRbiMentions
+                ? 'HIDDEN EVERYWHERE'
+                : cms.showLendingPartners && cms.showRbiMentions
+                ? 'VISIBLE EVERYWHERE'
+                : 'MIXED'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">
+            Instant 1-click control: Website, Client App, Calculators, FAQs, Emails aur PDFs par RBI aur sabhi Lending Partners ek saath OFF/ON karein.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const updated = setHideAllRbiAndPartnersMaster(true);
+              setCms(updated);
+              showSaved('1-Click Hide Applied: RBI + All 8 Lending Partners hidden everywhere live!');
+            }}
+            className={`min-h-[42px] px-4 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              !cms.showLendingPartners && !cms.showRbiMentions
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+            }`}
+          >
+            <EyeOff className="w-4 h-4 shrink-0" />
+            <span>Hide All RBI &amp; Partners (1-Click)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const updated = setHideAllRbiAndPartnersMaster(false);
+              setCms(updated);
+              showSaved('1-Click Show Applied: RBI & All 8 Lending Partners restored everywhere live!');
+            }}
+            className={`min-h-[42px] px-4 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              cms.showLendingPartners && cms.showRbiMentions
+                ? 'bg-emerald-500 text-slate-950'
+                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+            }`}
+          >
+            <Eye className="w-4 h-4 shrink-0" />
+            <span>Show All RBI &amp; Partners (1-Click)</span>
+          </button>
+        </div>
+      </div>
 
       {/* 1. HERO CONTENT, COMPANY IDENTITY & 4 METRICS */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs text-xs">

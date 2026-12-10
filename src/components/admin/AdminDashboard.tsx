@@ -13,6 +13,7 @@ import {
   getShowLendingPartners,
   setShowLendingPartnersMaster,
   setShowRbiMentionsMaster,
+  setHideAllRbiAndPartnersMaster,
   setZeroProcessingFeeMaster,
   getClientNotifications,
   resetDemoData,
@@ -68,6 +69,7 @@ import {
   Globe,
   Cloud,
   ShieldAlert,
+  ShieldCheck,
   Activity,
   BarChart3,
   MessageCircle,
@@ -283,6 +285,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {/* 1-CLICK MASTER VISIBILITY SHIELD (HIDE ALL / SHOW ALL RBI + LENDING PARTNERS) */}
+            <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-950/95 p-1.5 rounded-xl border border-amber-400/50 shadow-sm">
+              <span className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 whitespace-nowrap">
+                {!showLendingPartners && !showRbiMentions
+                  ? 'RBI & Partners: HIDDEN'
+                  : showLendingPartners && showRbiMentions
+                  ? 'RBI & Partners: VISIBLE'
+                  : 'RBI & Partners: PARTIAL'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setHideAllRbiAndPartnersMaster(true);
+                  setShowLendingPartners(false);
+                  setShowRbiMentions(false);
+                  setCloudSyncNotice(
+                    '🙈 1-Click Master Hide Active: RBI + Sabhi 8 Lending Partners Website, Client App, Calculators, Emails aur PDFs se turant HIDE ho gaye!'
+                  );
+                  setTimeout(() => setCloudSyncNotice(null), 5000);
+                }}
+                title="Hide ALL RBI mentions and ALL Lending Partner banks/NBFCs across Website, Client App, Emails & PDFs in 1 click"
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                  !showLendingPartners && !showRbiMentions
+                    ? 'bg-amber-400 text-slate-950 shadow-xs'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-100'
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Hide All RBI &amp; Partners</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHideAllRbiAndPartnersMaster(false);
+                  setShowLendingPartners(true);
+                  setShowRbiMentions(true);
+                  setCloudSyncNotice(
+                    '✅ 1-Click Master Show Active: RBI aur sabhi 8 Lending Partners wapas Website, Client App, Emails & PDFs par SHOW ho gaye!'
+                  );
+                  setTimeout(() => setCloudSyncNotice(null), 5000);
+                }}
+                title="Turn ON and show ALL RBI mentions and ALL 8 Lending Partners across Website, Client App & PDFs in 1 click"
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                  showLendingPartners && showRbiMentions
+                    ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                    : 'bg-slate-800 hover:bg-emerald-600 hover:text-white text-emerald-300'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>Show All RBI &amp; Partners</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {

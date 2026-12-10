@@ -9,7 +9,9 @@ import {
 import {
   getAppConfig,
   saveAppConfig,
+  getWebsiteConfig,
   setShowLendingPartnersMaster,
+  setHideAllRbiAndPartnersMaster,
   updateLoanProductConfig,
   getRegisteredClients,
   getApplications,
@@ -50,6 +52,10 @@ import {
 
 export const AdminAppControlsPanel: React.FC = () => {
   const [config, setConfig] = useState<AppAdminConfig>(getAppConfig());
+  const [cmsFlags, setCmsFlags] = useState(() => ({
+    showPartners: getWebsiteConfig().showLendingPartners === true,
+    showRbi: getWebsiteConfig().showRbiMentions === true,
+  }));
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [qrBusy, setQrBusy] = useState<boolean>(false);
 
@@ -70,6 +76,11 @@ export const AdminAppControlsPanel: React.FC = () => {
   useEffect(() => {
     const onSync = () => {
       setConfig(getAppConfig());
+      const liveCms = getWebsiteConfig();
+      setCmsFlags({
+        showPartners: liveCms.showLendingPartners === true,
+        showRbi: liveCms.showRbiMentions === true,
+      });
       setClientsTick((n) => n + 1);
     };
     window.addEventListener('vittriddhi_storage_update', onSync);
@@ -602,6 +613,82 @@ export const AdminAppControlsPanel: React.FC = () => {
             ? 'Face ID / Fingerprint Lock: ON (Tap to Disable)'
             : 'Face ID / Fingerprint Lock: OFF (Tap to Enable)'}
         </button>
+      </div>
+
+      {/* Spotlight Master Shield: 1-Click Hide All / Show All RBI & Lending Partners */}
+      <div className="bg-slate-950 text-white rounded-2xl border-2 border-amber-400/60 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+            {!cmsFlags.showPartners && !cmsFlags.showRbi ? (
+              <EyeOff className="w-6 h-6 text-amber-400" />
+            ) : (
+              <Eye className="w-6 h-6 text-emerald-400" />
+            )}
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <strong className="text-sm sm:text-base font-extrabold text-white">
+                1-Click Master Shield: RBI Name &amp; All 8 Lending Partners
+              </strong>
+              <span
+                className={`px-2 py-0.5 rounded font-mono text-[10px] font-black uppercase whitespace-nowrap ${
+                  !cmsFlags.showPartners && !cmsFlags.showRbi
+                    ? 'bg-amber-400 text-slate-950'
+                    : cmsFlags.showPartners && cmsFlags.showRbi
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-sky-400 text-slate-950'
+                }`}
+              >
+                {!cmsFlags.showPartners && !cmsFlags.showRbi
+                  ? 'ALL HIDDEN EVERYWHERE'
+                  : cmsFlags.showPartners && cmsFlags.showRbi
+                  ? 'ALL VISIBLE'
+                  : 'PARTIAL MODE'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+              Single click me poori Website, Customer Portal, Calculators, FAQs, Emails aur PDFs se <strong>RBI ka naam aur sabhi 8 Lending Partners</strong> hide karein ya wapas ON karke sabko dikhayein.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setHideAllRbiAndPartnersMaster(true);
+              setCmsFlags({ showPartners: false, showRbi: false });
+              setConfig((prev) => ({ ...prev, showLendingPartnersBar: false }));
+              flashNotice('1-Click Hide Applied: RBI + All 8 Lending Partners hidden across Website, App, Emails & PDFs!');
+            }}
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              !cmsFlags.showPartners && !cmsFlags.showRbi
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+            }`}
+          >
+            <EyeOff className="w-4 h-4 shrink-0" />
+            <span>Hide All RBI &amp; Partners (1-Click)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setHideAllRbiAndPartnersMaster(false);
+              setCmsFlags({ showPartners: true, showRbi: true });
+              setConfig((prev) => ({ ...prev, showLendingPartnersBar: true }));
+              flashNotice('1-Click Show Applied: RBI & All 8 Lending Partners restored everywhere!');
+            }}
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              cmsFlags.showPartners && cmsFlags.showRbi
+                ? 'bg-emerald-500 text-slate-950'
+                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+            }`}
+          >
+            <Eye className="w-4 h-4 shrink-0" />
+            <span>Show All RBI &amp; Partners (1-Click)</span>
+          </button>
+        </div>
       </div>
 
       {/* Control Center: New User Onboarding, Smooth UX & Signup Defaults */}

@@ -46,6 +46,10 @@ export function sanitizeCustomerCopy(
       .replace(/RBI\s*-\s*regulated\s+banks?\s*(?:&|and)?\s*NBFCs?/gi, 'Authorized Digital Credit Desks')
       .replace(/RBI\s*-\s*regulated/gi, 'Authorized')
       .replace(/RBI\s+Regulated/gi, 'Authorized')
+      .replace(/RBI\s*-\s*Aligned/gi, 'Authorized & Secure')
+      .replace(/RBI\s+Aligned/gi, 'Authorized & Secure')
+      .replace(/RBI\s*-?\s*Regd\.?\s*NBFC/gi, 'Authorized Financial Desk')
+      .replace(/RBI\s*-?\s*Regd\.?/gi, 'Authorized')
       .replace(/RBI\s*-\s*compliant/gi, 'Transparent & Verified')
       .replace(/RBI\s+Compliant/gi, 'Transparent & Verified')
       .replace(/RBI\s*-\s*registered/gi, 'Authorized')
@@ -66,7 +70,9 @@ export function sanitizeCustomerCopy(
       .replace(/RBI\s+KFS/gi, 'Key Fact Statement (KFS)')
       .replace(/RBI\s+Zero\s+Penalty/gi, 'Zero Foreclosure Penalty')
       .replace(/RBI\s+norms/gi, 'standard guidelines')
-      .replace(/RBI\s+पंजीकृत\s*/g, 'अधिकृत ')
+      .replace(/8\s*-?\s*RBI\s+banks?/gi, 'Authorized Credit Desk')
+      .replace(/RBI\s*-?\s*पंजीकृत\s*/g, 'अधिकृत ')
+      .replace(/RBI\s+पार्टनर\s+बैंकों?/g, 'क्रेडिट डेस्क')
       .replace(/RBI\s+मानक\s*/g, 'पारदर्शी ')
       .replace(/RBI\s+लेंडिंग\s*/g, 'डिजिटल लोन ')
       .replace(/RBI\s+डिजिटल\s+लेंडिंग\s*/g, 'डिजिटल लोन ')
@@ -79,11 +85,13 @@ export function sanitizeCustomerCopy(
 
   if (!shouldShowPartners(cms)) {
     text = text
-      .replace(/Aditya Birla Capital|Aditya Birla Finance Limited|Aditya Birla|ABFL/gi, 'Prime Credit Desk')
+      .replace(/TVS\s+Credit\s*\/\s*HDFC\s*\/\s*Bajaj/gi, 'Authorized Digital Underwriting Desk')
+      .replace(/TVS\s*(?:&|&amp;|and)\s*Home\s*Credit/gi, 'Mobility & Two-Wheeler Desk')
+      .replace(/Aditya Birla Capital|Aditya Birla Finance Limited|Aditya Birla|\bABFL\b/gi, 'Prime Credit Desk')
       .replace(/Axis Bank/gi, 'Prime Credit Desk')
-      .replace(/Bajaj Finserv/gi, 'Flexible Line Desk')
-      .replace(/Piramal Finance/gi, 'Inclusion Credit Desk')
-      .replace(/Muthoot Finance|Muthoot/gi, 'Fast Credit Desk')
+      .replace(/Bajaj Finserv|\bBajaj\b/gi, 'Flexible Line Desk')
+      .replace(/Piramal Finance|\bPiramal\b/gi, 'Inclusion Credit Desk')
+      .replace(/Muthoot Finance|\bMuthoot\b/gi, 'Fast Credit Desk')
       .replace(/Si Creva Capital NBFC|Si Creva Capital|Si Creva/gi, 'Instant Credit Desk')
       .replace(/Home Credit India|Home Credit/gi, 'First-Time Credit Desk')
       .replace(/TVS Credit Services|TVS Credit/gi, 'Asset Credit Desk')
@@ -91,19 +99,24 @@ export function sanitizeCustomerCopy(
       .replace(/8\s+Tier-1\s+Banks?\s*(?:&|and)?\s*NBFCs?/gi, 'Direct Digital Credit Desk')
       .replace(/8\s+Authorized\s+Lending\s+Partners/gi, 'Authorized Digital Credit Desk')
       .replace(/8\s+Direct\s+Lending\s+Partners/gi, 'Direct Digital Credit Desk')
-      .replace(/Official\s+Lending\s+Partners/gi, 'Official Credit Desk')
+      .replace(/Official\s+Lending\s+Partners?/gi, 'Official Credit Desk')
       .replace(/Authorized\s+Lending\s+Partners?/gi, 'Udaan Finance Credit Desk')
       .replace(/Lending\s+Partner\s+Desk/gi, 'Underwriting Credit Desk')
       .replace(/Lending\s+Partners?/gi, 'Credit Desk')
       .replace(/Partner\s+Banks?(?:\s*\/\s*NBFCs?)?/gi, 'Credit Underwriting Desk')
       .replace(/Partner\s+NBFCs?/gi, 'Credit Desk')
       .replace(/Preferred\s+Partner/gi, 'Credit Desk Routing')
+      .replace(/Partner\s+Match/gi, 'Credit Assessment')
+      .replace(/Partner\s+Login/gi, 'Credit Desk Login')
+      .replace(/1\s+best\s+partner/gi, 'our direct credit desk')
       .replace(/8\s+Banks/gi, 'Direct Desk')
       .replace(/हमारे\s+8\s+पार्टनर\s+बैंक/g, 'उड़ान फाइनेंस क्रेडिट डेस्क')
       .replace(/8\s+पार्टनर\s+बैंकों/g, 'आंतरिक क्रेडिट डेस्क')
-      .replace(/पार्टनर\s+बैंकों?/g, 'क्रेडिट डेस्क')
+      .replace(/पार्टनर\s+बैंकों?(?:\s*\/\s*NBFC)?/g, 'क्रेडिट डेस्क')
       .replace(/लेंडिंग\s+पार्टनर्स?/g, 'क्रेडिट डेस्क')
-      .replace(/पार्टनर\s+डेस्क/g, 'क्रेडिट डेस्क');
+      .replace(/पार्टनर\s+डेस्क/g, 'क्रेडिट डेस्क')
+      .replace(/बैंक\s+लॉगिन/g, 'क्रेडिट डेस्क')
+      .replace(/सही\s+बैंक/g, 'सीधे क्रेडिट डेस्क');
   }
 
   if (isZeroProcessingFeeActive(cms)) {
@@ -116,5 +129,8 @@ export function sanitizeCustomerCopy(
       .replace(/प्रोसेसिंग\s+चार्ज\s+केवल\s+लोन\s+सैंक्शन\s+के\s+बाद\s+ही\s+काटे\s+जाते\s+हैं/g, 'सभी लोन पर ₹0 प्रोसेसिंग फीस (Zero Processing Fee) लागू है');
   }
 
-  return text.replace(/\s{2,}/g, ' ').trim();
+  return text
+    .replace(/·\s*·/g, '·')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }

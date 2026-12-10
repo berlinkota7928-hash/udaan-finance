@@ -2148,7 +2148,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Landmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="text-[11px] font-extrabold tracking-wide text-amber-200 uppercase truncate">
-                    {t('Official RBI Lending Partners', 'अधिकृत RBI लेंडिंग पार्टनर्स')}
+                    {showRbi
+                      ? t('Official RBI Lending Partners', 'अधिकृत RBI लेंडिंग पार्टनर्स')
+                      : t('Official Lending Partners', 'अधिकृत लेंडिंग पार्टनर्स')}
                   </span>
                 </div>
                 <span className="text-[10px] font-bold text-emerald-300 shrink-0">
@@ -2187,7 +2189,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         </strong>
                         <span className="text-[9.5px] font-mono font-semibold text-amber-300 block">
                           {partner.interestRange}
-                          {canShowCibil ? ` · CIBIL ${partner.minCibil}+` : ' · RBI Partner'}
+                          {canShowCibil ? ` · CIBIL ${partner.minCibil}+` : showRbi ? ' · RBI Partner' : ' · Partner'}
                         </span>
                       </div>
                     </button>
@@ -2913,7 +2915,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     {showPartners && (
                       <div>
                         <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                          {t('Preferred RBI Partner', 'पसंदीदा बैंक')}
+                          {showRbi
+                            ? t('Preferred RBI Partner', 'पसंदीदा बैंक')
+                            : t('Preferred Partner Desk', 'पसंदीदा बैंक')}
                         </label>
                         <select
                           value={quickPartner}
@@ -2989,10 +2993,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {showPartners
-                        ? t(
-                            `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · ${partners.length} RBI Partners`,
-                            `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · ${partners.length} पार्टनर बैंक`
-                          )
+                        ? showRbi
+                          ? t(
+                              `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · ${partners.length} RBI Partners`,
+                              `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · ${partners.length} पार्टनर बैंक`
+                            )
+                          : t(
+                              `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · ${partners.length} Partners`,
+                              `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · ${partners.length} पार्टनर`
+                            )
                         : t(
                             `Pre-approved limit up to ${formatINR(client.preApprovedLimit)} · Direct Digital Sanction`,
                             `प्री-अप्रूव्ड लिमिट ${formatINR(client.preApprovedLimit)} · डायरेक्ट डिजिटल सैंक्शन`

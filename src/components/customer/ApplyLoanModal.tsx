@@ -1512,11 +1512,13 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           accountStatus: 'Active',
           preApprovedLimit: computedLimit,
           preferredPartner:
-            newApp.assignedPartner && newApp.assignedPartner !== 'Unassigned'
+            showPartners && newApp.assignedPartner && newApp.assignedPartner !== 'Unassigned'
               ? newApp.assignedPartner
-              : monthlySal >= 50000
-              ? 'Aditya Birla Capital'
-              : 'Si Creva Capital',
+              : showPartners
+              ? monthlySal >= 50000
+                ? 'Aditya Birla Capital'
+                : 'Si Creva Capital'
+              : 'Best Match',
           referralCode: `UF-${codePrefix}${Math.floor(10 + Math.random() * 89)}`,
           referralEarnings: 0,
           verifiedReferralsCount: 0,

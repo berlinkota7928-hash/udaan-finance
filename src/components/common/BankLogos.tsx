@@ -1,5 +1,7 @@
 import React from 'react';
 import { LendingPartnerName } from '../../types/loan';
+import { getWebsiteConfig } from '../../utils/storage';
+import { shouldShowRbi } from '../../utils/presentationFilter';
 
 interface LogoProps {
   className?: string;
@@ -87,7 +89,7 @@ export const SiCrevaLogo: React.FC<LogoProps> = ({ className = '', size = 'md', 
             SI CREVA CAPITAL
           </span>
           <span className="text-[9px] sm:text-[10px] font-bold text-[#009668] tracking-wider uppercase mt-0.5 whitespace-nowrap">
-            RBI Regd NBFC
+            {shouldShowRbi(getWebsiteConfig()) ? 'RBI Regd NBFC' : 'Authorized NBFC'}
           </span>
         </div>
       )}

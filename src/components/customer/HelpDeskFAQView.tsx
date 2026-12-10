@@ -240,10 +240,10 @@ export const HelpDeskFAQView: React.FC<HelpDeskFAQViewProps> = ({
               >
                 <div className="min-w-0 space-y-0.5">
                   <span className="text-[10px] font-bold text-amber-800 dark:text-amber-400 block">
-                    {isHi ? item.categoryLabelHi : item.categoryLabelEn}
+                    {sanitizeCustomerCopy(isHi ? item.categoryLabelHi : item.categoryLabelEn, cms)}
                   </span>
                   <span className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug block">
-                    {isHi ? item.questionHi : item.questionEn}
+                    {sanitizeCustomerCopy(isHi ? item.questionHi : item.questionEn, cms)}
                   </span>
                 </div>
                 <ChevronDown
@@ -260,7 +260,7 @@ export const HelpDeskFAQView: React.FC<HelpDeskFAQViewProps> = ({
                 >
                   {item.id === 'faq-repay-fees' && zeroFee
                     ? isHi
-                      ? 'बिल्कुल नहीं — हमारे सभी अप्रूव्ड लोन पर ₹0 प्रोसेसिंग फीस (Zero Processing Fee) और ₹0 एडवांस चार्ज लागू है। किसी भी एजेंट को अनधिकृत नकद एडवांस न दें। सभी शर्तें आपके Key Fact Statement (KFS) और सैंक्शन लेटर में स्पष्ट रहती हैं।'
+                      ? 'बिल्कुल नहीं — हमारे सभी अप्रूव्ड लोन पर ₹0 प्रोसेसिंग फीस (Zero Processing Fee) और ₹0 एडवांस चार्ज लागू है। किसी भी एजेंट को अनधिकृत नकद एडवांस न दें। सभी शर्तें आपके Key Fact Statement (KFS) और सैंक्शन लेटर में स्पष्ट रहते हैं।'
                       : 'Never. Udaan Finance enforces a ₹0 Zero Processing Fee & Zero Advance Fee Policy across approved loans. All APR, repayment dates, and terms are disclosed transparently inside your Key Fact Statement (KFS) and Sanction Letter.'
                     : sanitizeCustomerCopy(isHi ? item.answerHi : item.answerEn, cms)}
                 </div>

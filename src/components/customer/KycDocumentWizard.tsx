@@ -218,7 +218,9 @@ export function buildRequiredKycChecklist(
       hindiTitle: 'बाइक / टू-व्हीलर डीलर कोटेशन',
       hindiHint: 'शोरूम से मिले कोटेशन (Proforma Invoice) की फोटो अपलोड करें',
       category: 'Business Proof',
-      reason: 'Required by TVS Credit / HDFC / Bajaj to lock on-road vehicle price',
+      reason: shouldShowRbi(getWebsiteConfig()) && getWebsiteConfig().showLendingPartners === true
+        ? 'Required by TVS Credit / HDFC / Bajaj to lock on-road vehicle price'
+        : 'Required by our credit desk to lock on-road vehicle price',
       complianceTip: 'Dealer quotation mentioning ex-showroom price, RTO & insurance breakup.',
       matchKeywords: ['proforma', 'quotation', 'dealer', 'vehicle'],
     });

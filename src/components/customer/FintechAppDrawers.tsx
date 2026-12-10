@@ -361,10 +361,15 @@ export const CreditHealthSemicircleCard: React.FC<CreditHealthSemicircleProps> =
     },
     {
       title: t('Avoid multiple loan portal inquiries', 'हर जगह बार-बार अप्लाई न करें'),
-      body: t(
-        'Our credit desk matches your file to 1 best partner first so hard bureau hits stay minimum.',
-        'हमारा डेस्क पहले सही बैंक चुनता है ताकि CIBIL पर बार-बार हार्ड इन्क्वायरी न लगे।'
-      ),
+      body: showPartners
+        ? t(
+            'Our credit desk matches your file to 1 best partner first so hard bureau hits stay minimum.',
+            'हमारा डेस्क पहले सही बैंक चुनता है ताकि CIBIL पर बार-बार हार्ड इन्क्वायरी न लगे।'
+          )
+        : t(
+            'Our direct credit desk evaluates your file cleanly so hard bureau hits stay minimum.',
+            'हमारा डायरेक्ट क्रेडिट डेस्क आपकी फाइल जांचता है ताकि CIBIL पर अनावश्यक इन्क्वायरी न लगे।'
+          ),
     },
     {
       title: t('500+ CIBIL? Build back to 720+', '500+ स्कोर को 720+ तक बढ़ाएं'),
@@ -4185,7 +4190,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     const aboutTitle = t('About Udaan Finance', 'उड़ान फाइनेंस के बारे में');
     const htmlExport = sanitizeCustomerCopy(
       `
-      <p>${cms.companyLegalName} (${cms.dsaCode}) is India's borrower-first mobile credit platform connecting salaried professionals, shop owners, MSMEs, and 500+ CIBIL inclusion applicants with ${showPartners ? '8 RBI-regulated banks and NBFCs' : 'RBI-regulated banking & NBFC credit desks'}.</p>
+      <p>${cms.companyLegalName} (${cms.dsaCode}) is India's borrower-first mobile credit platform connecting salaried professionals, shop owners, MSMEs, and 500+ CIBIL inclusion applicants with ${showPartners ? (showRbi ? '8 RBI-regulated banks and NBFCs' : '8 authorized banks and NBFCs') : showRbi ? 'RBI-regulated banking & NBFC credit desks' : 'authorized digital banking & credit desks'}.</p>
       <h2>Why Apply Through Udaan Finance?</h2>
       <p>Unlike automated rejection portals, our senior underwriters manually structure your Credit Appraisal Memo (CAM) and place your dossier with the highest-approval underwriting desk — protecting your CIBIL score and locking negotiated interest rates.</p>
       ${

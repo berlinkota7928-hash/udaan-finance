@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { LoanApplication, RegisteredClient } from '../../types/loan';
 import { formatINR } from '../../utils/formatters';
 import { calculateEMI } from '../../utils/formatters';
+import { getShowLendingPartners } from '../../utils/storage';
 import {
   TrendingDown,
   CalendarCheck2,
@@ -1128,7 +1129,9 @@ export const LoanRepaymentPlanner: React.FC<LoanRepaymentPlannerProps> = ({
                   Paying {annualRoi.toFixed(2)}% interest? Save even more via Balance Transfer
                 </strong>
                 <span className="text-slate-600 dark:text-slate-300">
-                  Switch high-ROI loans to Axis Bank or Aditya Birla Capital starting @ 10.50% p.a.
+                  {getShowLendingPartners()
+                    ? 'Switch high-ROI loans to Axis Bank or Aditya Birla Capital starting @ 10.50% p.a.'
+                    : 'Switch high-ROI loans to lower prime interest slabs starting @ 10.50% p.a.'}
                 </span>
               </div>
               <button

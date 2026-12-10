@@ -7,7 +7,8 @@ import {
   getAndroidChromeIntentUrl,
   clearJustInstalledFlag,
 } from '../../utils/usePWAInstall';
-import { getAppConfig } from '../../utils/storage';
+import { getAppConfig, getWebsiteConfig } from '../../utils/storage';
+import { shouldShowPartners, shouldShowRbi } from '../../utils/presentationFilter';
 import { useLanguage } from '../../utils/i18n';
 import {
   Smartphone,
@@ -75,10 +76,16 @@ export const InstallGuideModal: React.FC<InstallGuideModalProps> = ({ open, onCl
 
   const handleNativeShare = async () => {
     if (navigator.share) {
+      const liveCms = getWebsiteConfig();
+      const showPartners = shouldShowPartners(liveCms);
+      const showRbi = shouldShowRbi(liveCms);
+      const shareText = showPartners
+        ? `Install Udaan Finance Loan App & check eligibility across 8 ${showRbi ? 'RBI ' : ''}banks:`
+        : 'Install Udaan Finance Loan App & check instant loan eligibility with ₹0 Processing Fee:';
       try {
         await navigator.share({
           title: 'Udaan Finance — Mobile Loan App',
-          text: 'Install Udaan Finance Loan App & check eligibility across 8 RBI banks:',
+          text: shareText,
           url: installLaunchUrl,
         });
       } catch {

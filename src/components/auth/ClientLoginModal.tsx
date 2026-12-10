@@ -284,9 +284,11 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       accountStatus: 'Active',
       preApprovedLimit: Math.min(1000000, Math.max(100000, Math.round((sal * 12) / 50000) * 50000)),
       preferredPartner:
-        match.assignedPartner && match.assignedPartner !== 'Unassigned'
+        match.assignedPartner && match.assignedPartner !== 'Unassigned' && getShowLendingPartners()
           ? match.assignedPartner
-          : 'Aditya Birla Capital',
+          : getShowLendingPartners()
+          ? 'Aditya Birla Capital'
+          : 'Best Match',
       referralCode: `UF-${(firstPart.slice(0, 3).toUpperCase() || 'CLI')}${Math.floor(10 + Math.random() * 89)}`,
       referralEarnings: 0,
       verifiedReferralsCount: 0,
