@@ -44,6 +44,8 @@ import {
   Bell,
   Unlock,
   X,
+  Sparkles,
+  UserCheck,
 } from 'lucide-react';
 
 export const AdminAppControlsPanel: React.FC = () => {
@@ -205,8 +207,13 @@ export const AdminAppControlsPanel: React.FC = () => {
     flashNotice('All Mobile Client App widgets, banners & security switches updated live!');
   };
 
-  const handleQuickToggle = (field: keyof AppAdminConfig, label: string) => {
-    const nextVal = !config[field];
+  const handleQuickToggle = (
+    field: keyof AppAdminConfig,
+    label: string,
+    defaultTrue = true
+  ) => {
+    const currentOn = defaultTrue ? config[field] !== false : config[field] === true;
+    const nextVal = !currentOn;
     if (field === 'showLendingPartnersBar') {
       setShowLendingPartnersMaster(Boolean(nextVal));
       setConfig((prev) => ({ ...prev, showLendingPartnersBar: Boolean(nextVal) }));
@@ -216,7 +223,29 @@ export const AdminAppControlsPanel: React.FC = () => {
     const next = { ...config, [field]: nextVal };
     setConfig(next);
     saveAppConfig(next);
-    flashNotice(`${label}: ${next[field] ? 'Enabled' : 'Hidden'} for mobile clients.`);
+    flashNotice(`${label}: ${nextVal ? 'Enabled' : 'Disabled'} for mobile clients.`);
+  };
+
+  const handleResetSmoothOnboardingDefaults = () => {
+    const next: AppAdminConfig = {
+      ...config,
+      requireBiometricAppLock: false,
+      skipBiometricOnFreshLogin: true,
+      requireOnboardingVerificationGate: false,
+      showGpsCardOnHome: true,
+      showNewUserGuideChecklist: true,
+      allowProfileEditAfterLogin: true,
+      expandProfileEditorForNewUsers: true,
+      enableAaInstantBankFetch: false,
+      strictPincodeCityMatch: false,
+      defaultNewUserCity: '',
+      defaultNewUserSalary: 45000,
+      defaultPreApprovedLimitNewUser: 300000,
+      defaultNewUserEmployment: 'Salaried',
+    };
+    setConfig(next);
+    saveAppConfig(next);
+    flashNotice('Restored smooth new-user onboarding defaults & synced live to all Client Apps!');
   };
 
   const handleProductChange = (
@@ -503,19 +532,9 @@ export const AdminAppControlsPanel: React.FC = () => {
       desc: 'Full-width mobile app install & share card',
     },
     {
-      key: 'requireBiometricAppLock',
-      label: 'Biometric App Lock (FaceID / Fingerprint)',
-      desc: 'Require FaceID, Fingerprint, or 4-digit mPIN before opening My App portal',
-    },
-    {
       key: 'requireSmsPermissionOnInstall',
       label: 'SMS Verification Permission Prompt on App Install',
       desc: 'Ask new app installs for explicit financial SMS metadata consent (syncs approved clients to SMS Vault)',
-    },
-    {
-      key: 'requireOnboardingVerificationGate',
-      label: 'Mandatory Onboarding Live GPS Gate',
-      desc: 'Require clients to consent & verify Live GPS Location before opening portal',
     },
     {
       key: 'showKycDocumentWizard',
@@ -547,7 +566,7 @@ export const AdminAppControlsPanel: React.FC = () => {
       <div className="bg-slate-900 dark:bg-slate-900 text-white rounded-2xl border border-amber-400/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
         <div className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
-            {config.requireBiometricAppLock !== false ? (
+            {config.requireBiometricAppLock === true ? (
               <Fingerprint className="w-6 h-6 text-amber-400" />
             ) : (
               <ScanFace className="w-6 h-6 text-slate-400" />
@@ -559,7 +578,7 @@ export const AdminAppControlsPanel: React.FC = () => {
                 Client Biometric App Lock (Face ID / Fingerprint / mPIN)
               </strong>
               <span className="font-mono text-amber-300 font-bold">
-                {config.requireBiometricAppLock !== false ? 'ACTIVE FOR ALL CLIENTS' : 'DISABLED'}
+                {config.requireBiometricAppLock === true ? 'ACTIVE FOR ALL CLIENTS' : 'DISABLED'}
               </span>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
@@ -571,18 +590,241 @@ export const AdminAppControlsPanel: React.FC = () => {
         <button
           type="button"
           onClick={() =>
-            handleQuickToggle('requireBiometricAppLock', 'Biometric App Lock (FaceID / Fingerprint)')
+            handleQuickToggle('requireBiometricAppLock', 'Biometric App Lock (FaceID / Fingerprint)', false)
           }
           className={`min-h-[44px] px-5 py-2.5 rounded-xl font-black text-xs shrink-0 transition-colors whitespace-nowrap ${
-            config.requireBiometricAppLock !== false
+            config.requireBiometricAppLock === true
               ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
               : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
           }`}
         >
-          {config.requireBiometricAppLock !== false
+          {config.requireBiometricAppLock === true
             ? 'Face ID / Fingerprint Lock: ON (Tap to Disable)'
             : 'Face ID / Fingerprint Lock: OFF (Tap to Enable)'}
         </button>
+      </div>
+
+      {/* Control Center: New User Onboarding, Smooth UX & Signup Defaults */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700/60 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                <span>New User Onboarding &amp; Smooth Portal Controls</span>
+                <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black uppercase">
+                  All Portal Fixes
+                </span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Har new customer experience setting yahan se 1-tap me ON/OFF aur customize karein — changes turant sabhi Customer Portals me sync hote hain.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetSmoothOnboardingDefaults}
+            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Smooth Defaults</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          {(
+            [
+              {
+                key: 'showNewUserGuideChecklist',
+                defaultTrue: true,
+                title: '3-Step New User Guide on Home',
+                desc: 'Naye users ko Home par Step 1 (Profile + PAN) -> Step 2 (KYC Docs) -> Step 3 (Apply) card dikhaye.',
+              },
+              {
+                key: 'expandProfileEditorForNewUsers',
+                defaultTrue: true,
+                title: 'Auto-Expand Profile & PAN Form',
+                desc: 'Agar user ka PAN, City ya PIN missing hai to Profile tab kholte hi Edit form apne aap khula mile.',
+              },
+              {
+                key: 'allowProfileEditAfterLogin',
+                defaultTrue: true,
+                title: 'Allow Profile Editing After Login',
+                desc: 'Client login ke baad Name, PAN, City, PIN & Salary update kar sake (KYC Verify hone tak).',
+              },
+              {
+                key: 'skipBiometricOnFreshLogin',
+                defaultTrue: true,
+                title: 'Skip Biometric Right After Email OTP',
+                desc: 'ON: Fresh Email OTP login ke turant baad dobara FaceID/mPIN screen na roke.',
+              },
+              {
+                key: 'requireBiometricAppLock',
+                defaultTrue: false,
+                title: 'Require Biometric App Lock (mPIN)',
+                desc: 'ON: Portal khulne se pehle Face ID / Fingerprint / 4-digit mPIN maange.',
+              },
+              {
+                key: 'requireOnboardingVerificationGate',
+                defaultTrue: false,
+                title: 'Auto-Popup Live GPS Modal on Login',
+                desc: 'OFF: Client seedha Home dekhe; ON: Login hote hi Live GPS popup khule.',
+              },
+              {
+                key: 'showGpsCardOnHome',
+                defaultTrue: true,
+                title: 'Show Live GPS Shield Card on Home',
+                desc: 'Home screen par optional Live Location Verification card dikhaye ya chhupaye.',
+              },
+              {
+                key: 'strictPincodeCityMatch',
+                defaultTrue: false,
+                title: 'Strict PIN Code vs City Match',
+                desc: 'OFF: Alag city hone par 1-tap suggestion dikhaye; ON: Apply block kare.',
+              },
+              {
+                key: 'enableAaInstantBankFetch',
+                defaultTrue: false,
+                title: 'Show Instant Bank Fetch (AA OTP)',
+                desc: 'OFF: Sirf clean PDF/Photo Bank upload dikhaye; ON: AA OTP tab bhi dikhaye.',
+              },
+            ] as const
+          ).map((ctrl) => {
+            const isOn = ctrl.defaultTrue ? config[ctrl.key] !== false : config[ctrl.key] === true;
+            return (
+              <div
+                key={ctrl.key}
+                className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                  isOn
+                    ? 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-700/60'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <div className="min-w-0">
+                  <strong className="text-slate-900 dark:text-white block text-xs leading-snug">
+                    {ctrl.title}
+                  </strong>
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 block leading-snug mt-0.5">
+                    {ctrl.desc}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleQuickToggle(ctrl.key, ctrl.title, ctrl.defaultTrue)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg font-black text-[11px] shrink-0 transition-colors ${
+                    isOn
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600'
+                  }`}
+                >
+                  {isOn ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Default Values Assigned on Fresh 3-Field Email OTP Registration */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <strong className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Fresh Signup Default Values (When New User Enters Only Name, Mobile &amp; Email)</span>
+              </strong>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Leave Default City blank so customer enters their real City &amp; PIN after login (marked &quot;Profile Pending&quot; in Admin until completed).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                saveAppConfig(config);
+                flashNotice('New user default city, salary, limit & work type saved live!');
+              }}
+              className="min-h-[38px] px-4 py-2 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-400 dark:text-slate-950 font-black text-xs rounded-xl inline-flex items-center gap-1.5 shrink-0 self-start sm:self-auto whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save New User Defaults</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div>
+              <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                Default City (Blank = Ask User)
+              </label>
+              <input
+                type="text"
+                value={config.defaultNewUserCity ?? ''}
+                onChange={(e) => setConfig({ ...config, defaultNewUserCity: e.target.value })}
+                placeholder="Blank (Ask after login)"
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                Default Monthly Income (₹)
+              </label>
+              <input
+                type="number"
+                min={5000}
+                step={5000}
+                value={config.defaultNewUserSalary ?? 45000}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    defaultNewUserSalary: Math.max(5000, Number(e.target.value) || 45000),
+                  })
+                }
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                Default Estimated Limit (₹)
+              </label>
+              <input
+                type="number"
+                min={10000}
+                step={10000}
+                value={config.defaultPreApprovedLimitNewUser ?? 300000}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    defaultPreApprovedLimitNewUser: Math.max(10000, Number(e.target.value) || 300000),
+                  })
+                }
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                Default Work Type
+              </label>
+              <select
+                value={config.defaultNewUserEmployment || 'Salaried'}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    defaultNewUserEmployment: e.target.value as AppAdminConfig['defaultNewUserEmployment'],
+                  })
+                }
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold text-slate-900 dark:text-white"
+              >
+                <option value="Salaried">Salaried</option>
+                <option value="Self Employed Professional">Self Employed Professional</option>
+                <option value="Business Owner / MSME">Business Owner / MSME</option>
+              </select>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Section 0: Corporate Payment QR & ₹999 Documentation Fee Desk */}

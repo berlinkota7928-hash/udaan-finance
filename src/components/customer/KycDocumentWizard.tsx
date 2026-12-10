@@ -5,6 +5,7 @@ import {
   RegisteredClient,
 } from '../../types/loan';
 import {
+  getAppConfig,
   getWebsiteConfig,
   updateApplication,
   updateRegisteredClient,
@@ -896,6 +897,62 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
         )}
       </div>
 
+      {/* Quick Employment Switcher for Unverified Users (Prevents Salaried vs MSME Doc Confusion) */}
+      {client.kycStatus !== 'Verified' && (
+        <div className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div>
+            <strong className="text-slate-900 dark:text-white font-extrabold block">
+              {t('Select Your Work Type (Auto-Adjusts Documents)', 'अपना काम चुनें (दस्तावेज़ अपने-आप बदलेंगे)')}
+            </strong>
+            <span className="text-[11px] text-slate-600 dark:text-slate-300">
+              {t(
+                'Salaried = Salary Slip · Business = GST / Udyam · Self-Employed = ITR',
+                'नौकरी = सैलरी स्लिप · व्यापार = GST / उद्यम · स्वरोजगार = ITR'
+              )}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 shrink-0">
+            {(
+              [
+                { value: 'Salaried', label: t('Salaried', 'नौकरी') },
+                { value: 'Self Employed Professional', label: t('Self-Employed', 'स्वरोजगार') },
+                { value: 'Business Owner / MSME', label: t('Business / MSME', 'व्यापार / दुकान') },
+              ] as const
+            ).map((opt) => {
+              const activeEmp = client.employmentType === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    if (activeEmp) return;
+                    const updated = updateRegisteredClient(client.id, {
+                      employmentType: opt.value,
+                    });
+                    if (updated) {
+                      onClientUpdated(updated);
+                      setUploadSuccessMsg(
+                        t(
+                          `Checklist switched to ${opt.value} documents.`,
+                          `दस्तावेज़ सूची ${opt.label} के अनुसार बदल दी गई है।`
+                        )
+                      );
+                    }
+                  }}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl font-bold text-[11px] border transition-colors ${
+                    activeEmp
+                      ? 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 border-slate-900 dark:border-amber-400'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-amber-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* No Loan File Friendly Strip (Uploads still work immediately!) */}
       {!activeApp && (
         <div className="mx-5 mt-5 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -1264,8 +1321,9 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                 </div>
               )}
 
-              {/* Banking Steps: Toggle PDF Upload vs Instant Bank Fetch (AA OTP) */}
-              {['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) && (
+              {/* Banking Steps: Toggle PDF Upload vs Admin-Gated Instant Bank Fetch (AA OTP) */}
+              {['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) &&
+                getAppConfig().enableAaInstantBankFetch === true && (
                 <div className="space-y-3">
                   <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-1 gap-1">
                     <button
@@ -1354,7 +1412,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                               setUploadErrorMsg(null);
                               setAaOtpSent(true);
                               setUploadSuccessMsg(
-                                `AA Consent OTP dispatched for ${aaBankName} (**${aaLast4}). Demo OTP: 123456`
+                                `AA Consent OTP dispatched for ${aaBankName} (**${aaLast4}). Enter the 6-digit OTP received on your registered bank mobile.`
                               );
                             }}
                             className="min-h-[40px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs"
@@ -1369,7 +1427,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                               maxLength={6}
                               value={aaOtp}
                               onChange={(e) => setAaOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                              placeholder="OTP (123456)"
+                              placeholder="Enter 6-digit OTP"
                               className="w-28 min-h-[40px] px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-slate-900 dark:text-white font-mono font-bold text-xs"
                             />
                             <button
@@ -1389,7 +1447,9 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
               )}
 
               {/* 1-Step Instant Upload Dropzone (Auto-Uploads Immediately On Pick!) */}
-              {(!['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) || bankStepMode === 'pdf') && (
+              {(!['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key) ||
+                getAppConfig().enableAaInstantBankFetch !== true ||
+                bankStepMode === 'pdf') && (
                 <div className="p-4 sm:p-5 rounded-2xl border-2 border-dashed border-amber-300 dark:border-amber-700/70 bg-amber-50/40 dark:bg-amber-950/20 space-y-3">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="flex items-start gap-3">

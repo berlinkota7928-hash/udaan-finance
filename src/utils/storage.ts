@@ -735,10 +735,12 @@ export function updateRegisteredClient(
       delete cleaned.firstName;
       delete cleaned.lastName;
       delete cleaned.city;
+      delete cleaned.pincode;
       delete cleaned.employmentType;
       delete cleaned.monthlySalary;
       delete cleaned.panNumber;
       delete cleaned.preferredPartner;
+      delete cleaned.profileCompleted;
     }
 
     if (existing.gpsStatus === 'Verified') {
@@ -1008,6 +1010,25 @@ export function clearClientSession(preserveHint = false): void {
 
 /* ==================== ADMIN APP CONFIG & PRODUCTS ==================== */
 
+function normalizeAppOnboardingPolicy(cfg: AppAdminConfig): {
+  config: AppAdminConfig;
+  migrated: boolean;
+} {
+  if (cfg.portalOnboardingPolicyVersion === 1) {
+    return { config: cfg, migrated: false };
+  }
+  return {
+    config: {
+      ...cfg,
+      requireBiometricAppLock: false,
+      requireOnboardingVerificationGate: false,
+      skipBiometricOnFreshLogin: true,
+      portalOnboardingPolicyVersion: 1,
+    },
+    migrated: true,
+  };
+}
+
 export function getAppConfig(): AppAdminConfig {
   try {
     const raw = localStorage.getItem(APP_CONFIG_KEY);
@@ -1031,22 +1052,31 @@ export function getAppConfig(): AppAdminConfig {
         ...loanProducts.slice(insertAt),
       ];
     }
-    return {
+    const merged: AppAdminConfig = {
       ...DEFAULT_APP_CONFIG,
       ...parsed,
       loanProducts,
     };
+    const { config: normalized, migrated } = normalizeAppOnboardingPolicy(merged);
+    if (migrated) {
+      localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
+    }
+    return normalized;
   } catch {
     return DEFAULT_APP_CONFIG;
   }
 }
 
 export function saveAppConfig(config: AppAdminConfig): void {
-  localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(config));
+  const payload: AppAdminConfig = {
+    ...config,
+    portalOnboardingPolicyVersion: 1,
+  };
+  localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(payload));
   emitUpdate();
-  void pushPublicConfigToCloud('app_admin', config).catch((e) => console.error('Cloud app config sync failed:', e));
+  void pushPublicConfigToCloud('app_admin', payload).catch((e) => console.error('Cloud app config sync failed:', e));
   if (getAdminSessionToken()) {
-    void pushAdminPortalStateApi({ appConfig: config });
+    void pushAdminPortalStateApi({ appConfig: payload });
   }
 }
 
@@ -1061,9 +1091,10 @@ export async function refreshAppAdminConfigFromCloudSafe(): Promise<AppAdminConf
       ? cloudCfg.loanProducts
       : getAppConfig().loanProducts,
   };
-  localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(merged));
+  const { config: normalized } = normalizeAppOnboardingPolicy(merged);
+  localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
   emitUpdate();
-  return merged;
+  return normalized;
 }
 
 export function updateLoanProductConfig(

@@ -873,14 +873,25 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   }, [client.id, client.phone]);
 
   // Profile Editor State
-  const [isEditing, setIsEditing] = useState(Boolean(requestedView?.openEditor));
-  const [editCity, setEditCity] = useState(client.city);
+  const isNewProfileIncomplete =
+    client.kycStatus !== 'Verified' &&
+    (!client.panNumber || !client.city?.trim() || client.profileCompleted === false);
+  const [isEditing, setIsEditing] = useState<boolean>(
+    Boolean(requestedView?.openEditor) ||
+      (isNewProfileIncomplete && appCfg.expandProfileEditorForNewUsers !== false && appCfg.allowProfileEditAfterLogin !== false)
+  );
+  const [editFullName, setEditFullName] = useState(
+    `${client.firstName} ${client.lastName || ''}`.trim()
+  );
+  const [editCity, setEditCity] = useState(client.city || '');
+  const [editPincode, setEditPincode] = useState(client.pincode || '');
   const [editSalary, setEditSalary] = useState(client.monthlySalary);
   const [editEmployment, setEditEmployment] = useState(client.employmentType);
   const [editPan, setEditPan] = useState(client.panNumber || '');
+  const [editError, setEditError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
-  // UPI Input & Collapsible Section Toggles (All collapsed by default for clean FinTech UX)
+  // UPI Input & Collapsible Section Toggles (Auto-open profile details for unverified new users when enabled by Admin)
   const [upiInput, setUpiInput] = useState(prefs.upiId);
   const [copiedCode, setCopiedCode] = useState(false);
   const [payoutUpiInput, setPayoutUpiInput] = useState(
@@ -889,7 +900,10 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   const [payoutBusy, setPayoutBusy] = useState(false);
   const [payoutBanner, setPayoutBanner] = useState<string | null>(null);
   const [cbTicket, setCbTicket] = useState<string | null>(null);
-  const [showProfileDetails, setShowProfileDetails] = useState<boolean>(Boolean(requestedView?.openEditor));
+  const [showProfileDetails, setShowProfileDetails] = useState<boolean>(
+    Boolean(requestedView?.openEditor) ||
+      (isNewProfileIncomplete && appCfg.expandProfileEditorForNewUsers !== false)
+  );
   const [showAllKycDetails, setShowAllKycDetails] = useState<boolean>(false);
   const [showBiometricDetails, setShowBiometricDetails] = useState<boolean>(false);
   const [showCloudSyncDetails, setShowCloudSyncDetails] = useState<boolean>(false);
@@ -1000,19 +1014,54 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   }, []);
 
   const isProfileLocked = client.kycStatus === 'Verified';
+  const canEditProfile = !isProfileLocked && appCfg.allowProfileEditAfterLogin !== false;
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isProfileLocked) return;
+    setEditError(null);
+    if (!canEditProfile) return;
+    const cleanName = editFullName.trim().replace(/\s+/g, ' ');
+    if (cleanName.length < 2) {
+      setEditError(t('Please enter your Full Legal Name (as per PAN).', 'कृपया PAN के अनुसार पूरा नाम दर्ज करें।'));
+      return;
+    }
+    const cleanPan = editPan.trim().toUpperCase();
+    if (cleanPan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+      setEditError(
+        t(
+          'Enter a valid 10-character PAN number (e.g., ABCPS8912K) or leave blank.',
+          'कृपया सही 10-अक्षरों का PAN नंबर दर्ज करें (जैसे ABCPS8912K)।'
+        )
+      );
+      return;
+    }
+    const cleanPin = editPincode.replace(/\D/g, '').slice(0, 6);
+    if (editPincode.trim() && cleanPin.length !== 6) {
+      setEditError(
+        t(
+          'PIN code must be 6 digits (or leave blank).',
+          'पिन कोड पूरे 6 अंकों का होना चाहिए (या खाली छोड़ दें)।'
+        )
+      );
+      return;
+    }
+    const nameTokens = cleanName.split(' ').filter(Boolean);
+    const firstName = nameTokens[0] || client.firstName;
+    const lastName = nameTokens.slice(1).join(' ');
     const updated = updateRegisteredClient(client.id, {
-      city: editCity,
-      monthlySalary: Number(editSalary) || client.monthlySalary,
+      firstName,
+      lastName,
+      city: editCity.trim(),
+      pincode: cleanPin || undefined,
+      monthlySalary: Math.max(0, Number(editSalary) || 0),
       employmentType: editEmployment,
-      panNumber: editPan.trim().toUpperCase() || undefined,
+      panNumber: cleanPan || undefined,
+      profileCompleted: Boolean(cleanName.length >= 2 && editCity.trim()),
     });
     if (updated) {
       onClientUpdated(updated);
       setIsEditing(false);
+      setEditError(null);
       setSavedBanner(t('Profile & PAN KYC updated and synced.', 'प्रोफाइल और PAN KYC अपडेट हो गया।'));
       setTimeout(() => setSavedBanner(null), 3000);
     }
@@ -1174,7 +1223,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                         <span>·</span>
                         <span>{appItem.id}</span>
                         <span>·</span>
-                        <span>{appItem.assignedPartner}</span>
+                        <span>
+                          {showPartners && appItem.assignedPartner !== 'Unassigned'
+                            ? appItem.assignedPartner
+                            : t('Udaan Credit Desk', 'उड़ान क्रेडिट डेस्क')}
+                        </span>
                       </div>
                       <h3 className="text-sm sm:text-base font-extrabold text-slate-950 dark:text-white mt-0.5">
                         {appItem.loanRequest.loanType}
@@ -1267,7 +1320,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             <button
               type="button"
               onClick={() =>
-                onApplyProduct('Personal Loan', Math.min(client.preApprovedLimit, 500000), client.preferredPartner)
+                onApplyProduct(
+                  'Personal Loan',
+                  Math.min(client.preApprovedLimit, 500000),
+                  showPartners ? client.preferredPartner : 'Best Match'
+                )
               }
               className="min-h-[44px] px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl"
             >
@@ -2470,7 +2527,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           clientApps={clientApps}
           onClientUpdated={onClientUpdated}
           onApplyFirstLoan={() =>
-            onApplyProduct('Personal Loan', Math.min(client.preApprovedLimit, 500000), client.preferredPartner)
+            onApplyProduct(
+              'Personal Loan',
+              Math.min(client.preApprovedLimit, 500000),
+              showPartners ? client.preferredPartner : 'Best Match'
+            )
           }
           onViewLoanStatus={onViewLoanStatus}
         />
@@ -2638,13 +2699,13 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] font-black text-sm flex items-center justify-center shadow-xs shrink-0">
-                      {client.firstName[0]}
-                      {client.lastName[0]}
+                      {(client.firstName?.[0] || 'U').toUpperCase()}
+                      {(client.lastName?.[0] || '').toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <h2 className="text-[15px] sm:text-base font-black text-white truncate">
-                          {client.firstName} {client.lastName}
+                          {`${client.firstName} ${client.lastName || ''}`.trim()}
                         </h2>
                         <span
                           className={`inline-flex items-center gap-1 text-[11px] font-bold shrink-0 ${
@@ -2719,6 +2780,16 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                           )}
                         </span>
                       </div>
+                    ) : !canEditProfile ? (
+                      <div className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-white/10 border border-white/20 text-[11px] font-bold text-slate-200 flex items-center justify-center gap-1.5 text-center">
+                        <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>
+                          {t(
+                            'Profile editing is currently locked by Admin Desk.',
+                            'प्रोफाइल बदलाव अभी एडमिन द्वारा बंद है।'
+                          )}
+                        </span>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -2726,7 +2797,13 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                         className="w-full min-h-[40px] px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-amber-300/35 text-xs font-bold text-amber-200 flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Edit3 className="w-3.5 h-3.5 text-amber-300" />
-                        <span>{isEditing ? t('Close Editor', 'एडिटर बंद करें') : t('Edit Profile & PAN', 'प्रोफाइल व PAN बदलें')}</span>
+                        <span>
+                          {isEditing
+                            ? t('Close Editor', 'एडिटर बंद करें')
+                            : !client.panNumber || !client.city?.trim()
+                            ? t('Complete Profile & PAN Details', 'प्रोफाइल व PAN पूरा करें')
+                            : t('Edit Profile & PAN', 'प्रोफाइल व PAN बदलें')}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -2739,7 +2816,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                   onClick={() =>
                     headerBalApp
                       ? setScreen('my_balance')
-                      : onApplyProduct('Personal Loan', Math.min(client.preApprovedLimit, 500000), client.preferredPartner)
+                      : onApplyProduct(
+                          'Personal Loan',
+                          Math.min(client.preApprovedLimit, 500000),
+                          showPartners ? client.preferredPartner : 'Best Match'
+                        )
                   }
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -2747,7 +2828,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                       if (headerBalApp) {
                         setScreen('my_balance');
                       } else {
-                        onApplyProduct('Personal Loan', Math.min(client.preApprovedLimit, 500000), client.preferredPartner);
+                        onApplyProduct(
+                          'Personal Loan',
+                          Math.min(client.preApprovedLimit, 500000),
+                          showPartners ? client.preferredPartner : 'Best Match'
+                        );
                       }
                     }
                   }}
@@ -2757,7 +2842,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                     <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-200/90 min-w-0">
                       <span className="truncate">
                         {headerBalApp
-                          ? headerBalApp.assignedPartner
+                          ? showPartners && headerBalApp.assignedPartner !== 'Unassigned'
+                            ? headerBalApp.assignedPartner
+                            : t('Approved Credit Desk', 'स्वीकृत क्रेडिट डेस्क')
                           : clientApps[0]
                           ? t('Application Under Review', 'आवेदन समीक्षाधीन')
                           : t('Fresh Borrower Account', 'नया खाता · कोई लोन नहीं')}
@@ -2801,7 +2888,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                       } else if (clientApps[0]) {
                         onViewLoanStatus?.(clientApps[0].id);
                       } else {
-                        onApplyProduct('Personal Loan', Math.min(client.preApprovedLimit, 500000), client.preferredPartner);
+                        onApplyProduct(
+                          'Personal Loan',
+                          Math.min(client.preApprovedLimit, 500000),
+                          showPartners ? client.preferredPartner : 'Best Match'
+                        );
                       }
                     }}
                     className="min-h-[40px] px-3.5 py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] group-hover:brightness-105 text-[#07142B] font-black text-xs rounded-xl shrink-0 inline-flex items-center gap-1 shadow-sm transition-all"
@@ -2824,25 +2915,47 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 </div>
               )}
 
-              {isEditing && !isProfileLocked && (
+              {isEditing && canEditProfile && (
                 <form
                   onSubmit={handleSaveProfile}
                   className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 space-y-3 text-xs"
                 >
+                  {editError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 font-bold text-xs">
+                      {editError}
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">PAN Number</label>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        {t('Full Name (as per PAN)', 'पूरा नाम (PAN के अनुसार)')}
+                      </label>
+                      <input
+                        type="text"
+                        value={editFullName}
+                        onChange={(e) => setEditFullName(e.target.value)}
+                        placeholder="e.g. Rahul Kumar"
+                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        {t('PAN Number', 'PAN नंबर')}
+                      </label>
                       <input
                         type="text"
                         maxLength={10}
                         value={editPan}
                         onChange={(e) => setEditPan(e.target.value.toUpperCase())}
-                        placeholder="ABCDE1234F"
+                        placeholder="ABCPS8912K"
                         className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono uppercase text-base sm:text-sm"
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">Employment Type</label>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        {t('Employment Type', 'रोजगार का प्रकार')}
+                      </label>
                       <select
                         value={editEmployment}
                         onChange={(e) => setEditEmployment(e.target.value as any)}
@@ -2854,7 +2967,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                       </select>
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">Monthly Income (₹)</label>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        {t('Monthly Income (₹)', 'मासिक आय (₹)')}
+                      </label>
                       <input
                         type="number"
                         value={editSalary}
@@ -2863,12 +2978,29 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">City</label>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        {t('City / Town', 'शहर / कस्बा')}
+                      </label>
                       <input
                         type="text"
                         value={editCity}
                         onChange={(e) => setEditCity(e.target.value)}
+                        placeholder="e.g. Jaipur, Patna, Surat"
                         className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        {t('PIN Code (Optional)', 'पिन कोड (वैकल्पिक)')}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={editPincode}
+                        onChange={(e) => setEditPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="e.g. 302017"
+                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono text-base sm:text-sm"
                       />
                     </div>
                   </div>
@@ -2876,7 +3008,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                     type="submit"
                     className="w-full min-h-[44px] py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] font-black rounded-xl transition-all"
                   >
-                    Save &amp; Sync Details
+                    {t('Save & Sync Profile Details', 'प्रोफाइल विवरण सेव करें')}
                   </button>
                 </form>
               )}
@@ -3037,9 +3169,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                             </strong>
                           </div>
                           <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">Preferred Partner</span>
+                            <span className="text-slate-500 dark:text-slate-400 block">
+                              {showPartners ? 'Preferred Partner' : 'Credit Processing Desk'}
+                            </span>
                             <strong className="text-slate-900 dark:text-slate-100 truncate block">
-                              {client.preferredPartner}
+                              {showPartners ? client.preferredPartner : 'Udaan Direct Desk'}
                             </strong>
                           </div>
                         </div>
@@ -3474,7 +3608,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                   clientApps={clientApps}
                   onClientUpdated={onClientUpdated}
                   onApplyFirstLoan={() =>
-                    onApplyProduct('Personal Loan', Math.min(client.preApprovedLimit, 500000), client.preferredPartner)
+                    onApplyProduct(
+                      'Personal Loan',
+                      Math.min(client.preApprovedLimit, 500000),
+                      showPartners ? client.preferredPartner : 'Best Match'
+                    )
                   }
                   onViewLoanStatus={onViewLoanStatus}
                 />

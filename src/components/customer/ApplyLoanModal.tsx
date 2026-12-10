@@ -421,7 +421,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       setEmail(prefillClient.email);
       setCity(prefillClient.city || '');
       const pinMatch = prefillClient.adminNote?.match(/\bPIN[:\s]+([1-8][0-9]{5})\b/i);
-      if (pinMatch?.[1]) {
+      if (prefillClient.pincode && /^[1-8][0-9]{5}$/.test(prefillClient.pincode)) {
+        setPincode(prefillClient.pincode);
+      } else if (pinMatch?.[1]) {
         setPincode(pinMatch[1]);
       }
       setEmploymentType(prefillClient.employmentType);
@@ -985,7 +987,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         return;
       }
       const pinCityMatch = doesCityMatchPincode(city, pincodeData);
-      if (!pinCityMatch.matched) {
+      if (!pinCityMatch.matched && appConfig.strictPincodeCityMatch === true) {
         setValidationError(
           pinCityMatch.reason ||
             `Entered City "${city.trim()}" does not match PIN ${cleanPin} (${pincodeData.city}, ${pincodeData.state}).`
@@ -1502,7 +1504,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           employmentType: newApp.financials.employmentType,
           monthlySalary: monthlySal,
           city: newApp.customer.city || 'Mumbai',
+          pincode: newApp.customer.pincode || undefined,
           panNumber: newApp.customer.panNumber,
+          profileCompleted: true,
           createdAt: nowIso,
           kycStatus: 'Pending KYC',
           accountStatus: 'Active',
@@ -1550,12 +1554,17 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         });
         resolvedClientId = savedClient.id;
       } else {
-        const enrichPatch: Partial<RegisteredClient> = {};
+        const enrichPatch: Partial<RegisteredClient> = {
+          profileCompleted: true,
+        };
         if (!existingClientProfile.panNumber && newApp.customer.panNumber) {
           enrichPatch.panNumber = newApp.customer.panNumber;
         }
         if (!existingClientProfile.city && newApp.customer.city) {
           enrichPatch.city = newApp.customer.city;
+        }
+        if (!existingClientProfile.pincode && newApp.customer.pincode) {
+          enrichPatch.pincode = newApp.customer.pincode;
         }
         if (selfiePreviewUrl && existingClientProfile.selfieStatus !== 'Verified') {
           enrichPatch.kycSelfieDataUrl = selfiePreviewUrl;

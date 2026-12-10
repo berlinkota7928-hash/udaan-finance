@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   addClientNotification,
@@ -7,9 +7,11 @@ import {
   ensureClientSyncedToServer,
   findClientByPhoneOrEmail,
   formatFormalEmailText,
+  getAppConfig,
   getApplications,
   getLastClientHint,
   getRegisteredClients,
+  getShowLendingPartners,
   getWebsiteConfig,
   isStandaloneAppContext,
   mergeCloudApplications,
@@ -20,6 +22,7 @@ import {
   setActiveClientSession,
   setActiveCustomerId,
 } from '../../utils/storage';
+import { markPortalBiometricUnlocked } from '../../utils/biometricAuth';
 import { deriveUniqueQrToken, generateUniqueClientId } from '../../utils/hdDocumentGenerator';
 import { recordClientSecurityEvent } from '../../utils/fraudTelemetry';
 import { isZeroProcessingFeeActive, shouldShowRbi } from '../../utils/presentationFilter';
@@ -149,6 +152,22 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   const [otpLiveDispatched, setOtpLiveDispatched] = useState<boolean>(false);
   const [resendSeconds, setResendSeconds] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [celebrationStage, setCelebrationStage] = useState<
+    'none' | 'boxes_spin' | 'verified_circle'
+  >('none');
+  const [celebrationClientName, setCelebrationClientName] = useState<string>('');
+  const celebrationTimersRef = useRef<number[]>([]);
+
+  const clearCelebrationTimers = useCallback(() => {
+    celebrationTimersRef.current.forEach((id) => window.clearTimeout(id));
+    celebrationTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearCelebrationTimers();
+    };
+  }, [clearCelebrationTimers]);
 
   // Subtle crossfade between custom Udaan 3D illustrations
   useEffect(() => {
@@ -161,7 +180,11 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
 
   // Reset & initialize modal state on open
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearCelebrationTimers();
+      return;
+    }
+    clearCelebrationTimers();
     const hint = getLastClientHint();
     const prefillId = defaultLoginIdentifier || hint?.email || hint?.phone || '';
 
@@ -188,6 +211,8 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     setMaskedTargetLabel('');
     setResolvedViaMobileHint(null);
     setConsentAccepted(true);
+    setCelebrationStage('none');
+    setCelebrationClientName('');
 
     try {
       const refParam = new URLSearchParams(window.location.search).get('ref');
@@ -197,7 +222,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     } catch {
       // ignore URL parse errors
     }
-  }, [isOpen, initialMode, defaultLoginIdentifier, sessionNotice]);
+  }, [isOpen, initialMode, defaultLoginIdentifier, sessionNotice, clearCelebrationTimers]);
 
   // Countdown timer for Resend Email OTP
   useEffect(() => {
@@ -511,12 +536,50 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   };
 
   /* -------------------- STEP 2: VERIFY 6-DIGIT EMAIL OTP & COMPLETE LOGIN / REGISTRATION -------------------- */
+  const triggerSuccessCelebration = useCallback(
+    (resolvedClient: RegisteredClient, linkedAppId?: string) => {
+      clearCelebrationTimers();
+      setBusy(false);
+      setErrorMsg(null);
+      setCelebrationClientName(
+        `${resolvedClient.firstName} ${resolvedClient.lastName}`.trim() || resolvedClient.firstName
+      );
+      setCelebrationStage('boxes_spin');
+
+      const spinDurationMs = prefersReducedMotion ? 160 : 880;
+      const badgeDurationMs = prefersReducedMotion ? 320 : 1100;
+
+      const t1 = window.setTimeout(() => {
+        setCelebrationStage('verified_circle');
+      }, spinDurationMs);
+
+      const t2 = window.setTimeout(() => {
+        setCelebrationStage('none');
+        onLoginSuccess(resolvedClient, linkedAppId);
+        onClose();
+      }, spinDurationMs + badgeDurationMs);
+
+      celebrationTimersRef.current = [t1, t2];
+    },
+    [clearCelebrationTimers, onClose, onLoginSuccess, prefersReducedMotion]
+  );
+
   const finalizeVerifiedRegistration = async (verificationResult: VerifyAuthOtpResponse) => {
     const cleanPhone = (targetPhone || phone).replace(/\D/g, '').slice(-10);
     const cleanEmail = (verificationResult.email || targetEmail || email).trim().toLowerCase();
     const { firstName, lastName } = splitPanFullName(fullName);
-    const defaultSalary = 45000;
-    const computedLimit = 300000;
+    const appCfg = getAppConfig();
+    const showPartners = getShowLendingPartners();
+    const defaultSalary =
+      typeof appCfg.defaultNewUserSalary === 'number' && appCfg.defaultNewUserSalary >= 0
+        ? appCfg.defaultNewUserSalary
+        : 45000;
+    const computedLimit =
+      typeof appCfg.defaultPreApprovedLimitNewUser === 'number' && appCfg.defaultPreApprovedLimitNewUser >= 0
+        ? appCfg.defaultPreApprovedLimitNewUser
+        : 300000;
+    const defaultCity = (appCfg.defaultNewUserCity || '').trim();
+    const defaultEmp = appCfg.defaultNewUserEmployment || 'Salaried';
     const codePrefix = firstName.slice(0, 3).toUpperCase() || 'CLI';
     const latestClients = getRegisteredClients();
     const uniqueClientId = generateUniqueClientId(latestClients.map((c) => c.id));
@@ -528,14 +591,15 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       lastName,
       email: cleanEmail,
       phone: cleanPhone,
-      employmentType: 'Salaried',
+      employmentType: defaultEmp,
       monthlySalary: defaultSalary,
-      city: 'Mumbai',
+      city: defaultCity,
+      profileCompleted: false,
       createdAt: new Date().toISOString(),
       kycStatus: 'Pending KYC',
       accountStatus: 'Active',
       preApprovedLimit: computedLimit,
-      preferredPartner: 'Aditya Birla Capital',
+      preferredPartner: showPartners ? 'Aditya Birla Capital' : 'Best Match',
       referralCode: `UF-${codePrefix}${Math.floor(10 + Math.random() * 89)}`,
       referralEarnings: 0,
       verifiedReferralsCount: 0,
@@ -545,6 +609,9 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
     };
 
     const saved = registerClient(newClient);
+    if (appCfg.skipBiometricOnFreshLogin !== false) {
+      markPortalBiometricUnlocked(saved.id);
+    }
     await Promise.race([
       ensureClientSyncedToServer(saved),
       new Promise((resolve) => window.setTimeout(resolve, 2500)),
@@ -573,13 +640,12 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       eventType: 'REGISTER',
     });
 
-    onLoginSuccess(saved, linkedAppId);
-    onClose();
+    triggerSuccessCelebration(saved, linkedAppId);
   };
 
   const verifyOtpCode = useCallback(
     async (codeOverride?: string) => {
-      if (busy) return;
+      if (busy || celebrationStage !== 'none') return;
       setErrorMsg(null);
       const cleanOtp = (codeOverride ?? otp).replace(/\D/g, '').slice(0, 6);
       if (cleanOtp.length !== 6) {
@@ -615,7 +681,6 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
           setErrorMsg(
             err instanceof Error ? err.message : 'Unable to activate your profile. Please retry.'
           );
-        } finally {
           setBusy(false);
         }
         return;
@@ -657,8 +722,8 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       }
 
       if (foundClient) {
-        setBusy(false);
         if (foundClient.accountStatus === 'Suspended') {
+          setBusy(false);
           void recordClientSecurityEvent({
             clientId: foundClient.id,
             clientName: `${foundClient.firstName} ${foundClient.lastName}`.trim(),
@@ -675,6 +740,9 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
           return;
         }
         setActiveClientSession(foundClient.id);
+        if (getAppConfig().skipBiometricOnFreshLogin !== false) {
+          markPortalBiometricUnlocked(foundClient.id);
+        }
         const linkedAppId = findLinkedAppId(foundClient.phone, foundClient.email);
         if (linkedAppId) setActiveCustomerId(linkedAppId);
         void recordClientSecurityEvent({
@@ -687,8 +755,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
           accountStatus: foundClient.accountStatus,
           eventType: 'LOGIN_OTP',
         });
-        onLoginSuccess(foundClient, linkedAppId);
-        onClose();
+        triggerSuccessCelebration(foundClient, linkedAppId);
         return;
       }
 
@@ -696,7 +763,10 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       if (fullName.trim().length >= 2 && cleanOtp.length === 6) {
         try {
           await finalizeVerifiedRegistration(verifyResult);
-        } finally {
+        } catch (err) {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Unable to activate your profile. Please retry.'
+          );
           setBusy(false);
         }
         return;
@@ -707,7 +777,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
       setOtpStep(false);
       setQuickLookupMode(false);
     },
-    [busy, otp, targetEmail, targetPhone, pendingPurpose, fullName]
+    [busy, celebrationStage, otp, targetEmail, targetPhone, pendingPurpose, fullName, triggerSuccessCelebration]
   );
 
   const handleOtpFormSubmit = (e: React.FormEvent) => {
@@ -729,7 +799,9 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-6"
-      onClick={onClose}
+      onClick={() => {
+        if (celebrationStage === 'none') onClose();
+      }}
     >
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, y: 20, scale: 0.98 }}
@@ -781,14 +853,16 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-slate-950/45 text-white hover:bg-slate-950/65 backdrop-blur-sm transition-colors shrink-0"
-              aria-label="Close login"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {celebrationStage === 'none' && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-slate-950/45 text-white hover:bg-slate-950/65 backdrop-blur-sm transition-colors shrink-0"
+                aria-label="Close login"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
 
           {/* Desktop Left Panel Footer Copy */}
@@ -808,15 +882,17 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
         <div className="md:col-span-7 flex flex-col justify-between overflow-y-auto flex-1 bg-white dark:bg-slate-900">
           <div className="px-5 pt-2 pb-5 sm:px-8 sm:pt-6 sm:pb-6 space-y-5 flex-1">
             {/* Desktop Top-Right Close Button */}
-            <div className="hidden md:flex items-center justify-end -mt-1">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
-                aria-label="Close login modal"
-              >
-                <X className="w-5 h-5" />
-              </button>
+            <div className="hidden md:flex items-center justify-end -mt-1 min-h-[44px]">
+              {celebrationStage === 'none' && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  aria-label="Close login modal"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              )}
             </div>
 
             {sessionNotice && (
@@ -1029,6 +1105,84 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                     </div>
                   </motion.form>
                 )
+              ) : celebrationStage === 'verified_circle' ? (
+                /* STAGE 2 CELEBRATION: ANIMATED CIRCLE WITH CHECKMARK SIGN -> AUTO-ENTER PORTAL */
+                <motion.div
+                  key="verified-circle-celebration"
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.32, ease: 'easeOut' }}
+                  className="py-10 sm:py-14 flex flex-col items-center justify-center text-center space-y-5"
+                >
+                  <div className="relative flex items-center justify-center">
+                    {/* Expanding concentric emerald confirmation ripple */}
+                    {!prefersReducedMotion && (
+                      <motion.span
+                        aria-hidden="true"
+                        initial={{ scale: 0.75, opacity: 0.65 }}
+                        animate={{ scale: [0.85, 1.55], opacity: [0.55, 0] }}
+                        transition={{ duration: 1.0, repeat: Infinity, ease: 'easeOut' }}
+                        className="absolute w-24 h-24 rounded-full bg-emerald-400/35"
+                      />
+                    )}
+
+                    {/* Main Glowing Emerald Checkmark Circle */}
+                    <motion.div
+                      initial={prefersReducedMotion ? false : { scale: 0.35, rotate: -25 }}
+                      animate={{ scale: [0.35, 1.12, 1], rotate: 0 }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                      className="relative w-24 h-24 rounded-full bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 shadow-xl shadow-emerald-500/30 flex items-center justify-center border-4 border-emerald-200/60 dark:border-emerald-300/30"
+                    >
+                      <svg
+                        viewBox="0 0 52 52"
+                        className="w-14 h-14 text-white"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <motion.circle
+                          cx="26"
+                          cy="26"
+                          r="22"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeOpacity="0.35"
+                          initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+                          animate={{ pathLength: 1 }}
+                          transition={{ duration: 0.4, ease: 'easeOut' }}
+                        />
+                        <motion.path
+                          d="M15 27.5L22.5 35L37.5 18.5"
+                          stroke="currentColor"
+                          strokeWidth="4.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+                          animate={{ pathLength: 1 }}
+                          transition={{ duration: 0.38, delay: 0.14, ease: 'easeOut' }}
+                        />
+                      </svg>
+                    </motion.div>
+                  </div>
+
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3, delay: 0.18 }}
+                    className="space-y-1.5 max-w-xs"
+                  >
+                    <h3 className="text-2xl font-bold text-slate-950 dark:text-white tracking-tight">
+                      Verification Complete
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Welcome,{' '}
+                      <strong className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                        {celebrationClientName || 'Valued Client'}
+                      </strong>
+                      ! Opening your Udaan Finance® portal...
+                    </p>
+                  </motion.div>
+                </motion.div>
               ) : (
                 /* STEP 2: EMAIL OTP VERIFICATION WITH ANIMATED 6-DIGIT BOXES */
                 <motion.form
@@ -1052,17 +1206,19 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                         </strong>
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpStep(false);
-                        setOtp('');
-                        setErrorMsg(null);
-                      }}
-                      className="min-h-[36px] px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0 transition-colors"
-                    >
-                      Edit
-                    </button>
+                    {celebrationStage === 'none' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpStep(false);
+                          setOtp('');
+                          setErrorMsg(null);
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0 transition-colors"
+                      >
+                        Edit
+                      </button>
+                    )}
                   </div>
 
                   {/* Delivery confirmation */}
@@ -1082,7 +1238,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                     </div>
                   </div>
 
-                  {/* ANIMATED 6-DIGIT OTP BOXES (animating until all 6 digits are entered) */}
+                  {/* ANIMATED 6-DIGIT OTP BOXES (pulse while waiting -> 3D spin cascade when matched) */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1090,7 +1246,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                       </label>
                       <button
                         type="button"
-                        disabled={busy || resendSeconds > 0}
+                        disabled={busy || resendSeconds > 0 || celebrationStage !== 'none'}
                         onClick={handleResendOtp}
                         className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 tabular-nums"
                       >
@@ -1107,6 +1263,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                       }}
                       disabled={busy}
                       isVerifying={busy}
+                      isSpinningSuccess={celebrationStage === 'boxes_spin'}
                       hasError={Boolean(errorMsg)}
                       onComplete={(completedCode) => {
                         void verifyOtpCode(completedCode);
@@ -1124,22 +1281,33 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                   <div className="flex items-center gap-2.5 pt-1">
                     <button
                       type="button"
+                      disabled={celebrationStage !== 'none'}
                       onClick={() => {
                         setOtpStep(false);
                         setOtp('');
                         setErrorMsg(null);
                       }}
-                      className="px-4 py-3 min-h-[50px] rounded-full border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      className="px-4 py-3 min-h-[50px] rounded-full border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>Back</span>
                     </button>
                     <button
                       type="submit"
-                      disabled={busy || otp.replace(/\D/g, '').length < 6}
+                      disabled={
+                        busy ||
+                        celebrationStage !== 'none' ||
+                        otp.replace(/\D/g, '').length < 6
+                      }
                       className="flex-1 min-h-[50px] py-3 px-5 rounded-full bg-[#0B1E3D] hover:bg-[#132E5C] dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-50 text-white dark:text-slate-950 font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm"
                     >
-                      <span>{busy ? 'Verifying OTP...' : 'Verify & Continue'}</span>
+                      <span>
+                        {celebrationStage === 'boxes_spin'
+                          ? 'Verified!'
+                          : busy
+                          ? 'Verifying OTP...'
+                          : 'Verify & Continue'}
+                      </span>
                       <CheckCircle2 className="w-4 h-4" />
                     </button>
                   </div>

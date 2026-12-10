@@ -534,10 +534,12 @@ function sanitizeClientProfileUpdate(
     if (incoming.firstName !== undefined) next.firstName = incoming.firstName;
     if (incoming.lastName !== undefined) next.lastName = incoming.lastName;
     if (incoming.city !== undefined) next.city = incoming.city;
+    if (incoming.pincode !== undefined) next.pincode = incoming.pincode;
     if (incoming.employmentType !== undefined) next.employmentType = incoming.employmentType;
     if (incoming.monthlySalary !== undefined) next.monthlySalary = incoming.monthlySalary;
     if (incoming.panNumber !== undefined) next.panNumber = incoming.panNumber;
     if (incoming.preferredPartner !== undefined) next.preferredPartner = incoming.preferredPartner;
+    if (incoming.profileCompleted !== undefined) next.profileCompleted = incoming.profileCompleted;
   }
 
   if (String(existing.gpsStatus || '') !== 'Verified') {

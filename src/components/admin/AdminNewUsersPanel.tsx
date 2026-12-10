@@ -1078,6 +1078,15 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                       >
                         KYC: {client.kycStatus}
                       </span>
+                      {client.profileCompleted === false || !client.panNumber?.trim() || !client.city?.trim() ? (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700">
+                          Profile Pending
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 border-sky-300 dark:border-sky-700">
+                          Profile Complete
+                        </span>
+                      )}
                       {client.accountStatus === 'Suspended' && (
                         <span className="px-2 py-0.5 rounded bg-rose-600 text-white border border-rose-700 text-[10px] font-black inline-flex items-center gap-1">
                           <Ban className="w-3 h-3" />
@@ -1107,7 +1116,10 @@ export const AdminNewUsersPanel: React.FC<AdminNewUsersPanelProps> = ({
                       <span>+91 {phone10 || client.phone}</span>
                       <span>· {client.email}</span>
                       <span>· PAN: {client.panNumber || latestApp?.customer.panNumber || 'Not Entered'}</span>
-                      <span>· {client.city}</span>
+                      <span>
+                        · {client.city || 'City Pending'}
+                        {client.pincode ? ` (${client.pincode})` : ''}
+                      </span>
                       <span>· Registered: {formatDate(client.createdAt)} IST</span>
                     </div>
 

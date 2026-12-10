@@ -1407,7 +1407,8 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                           <span>+91 {client.phone}</span>
                           <span>·</span>
                           <span className="font-sans font-semibold text-slate-800 dark:text-slate-200">
-                            {client.city || 'India'}
+                            {client.city || 'City Pending'}
+                            {client.pincode ? ` (${client.pincode})` : ''}
                           </span>
                         </div>
 
@@ -1436,6 +1437,11 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                             {client.kycStatus === 'Verified' && <Lock className="w-2.5 h-2.5" />}
                             <span>{client.kycStatus}</span>
                           </span>
+                          {(client.profileCompleted === false || !client.panNumber?.trim() || !client.city?.trim()) && (
+                            <span className="px-1.5 py-0.5 rounded font-bold border bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">
+                              Profile Pending
+                            </span>
+                          )}
                           <span
                             className={`px-1.5 py-0.5 rounded font-mono font-bold ${
                               client.gpsStatus === 'Verified'

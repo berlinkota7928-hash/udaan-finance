@@ -604,7 +604,7 @@ export default function App() {
       setApplyDefaultLoanType('Instant Cash Loan');
       setApplyDefaultAmount(50000);
       setApplyDefaultTenure(12);
-      setApplyDefaultPartner('Si Creva Capital');
+      setApplyDefaultPartner(getShowLendingPartners() ? 'Si Creva Capital' : 'Best Match');
       setPrefillForApply(loggedInClient);
       setIsApplyModalOpen(true);
     };

@@ -161,8 +161,8 @@ export const BiometricLockGate: React.FC<BiometricLockGateProps> = ({
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shrink-0">
-              {client.firstName[0]}
-              {client.lastName[0]}
+              {(client.firstName?.[0] || 'U').toUpperCase()}
+              {(client.lastName?.[0] || '').toUpperCase()}
             </div>
             <div className="min-w-0">
               <strong className="text-sm font-extrabold text-white block truncate">
