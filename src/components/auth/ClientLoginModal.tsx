@@ -113,6 +113,50 @@ function splitPanFullName(rawFullName: string): { firstName: string; lastName: s
   };
 }
 
+const PoweredByCreditBureaus: React.FC = () => (
+  <div
+    aria-label="Credit bureau verification powered by TransUnion CIBIL and Experian"
+    className="flex flex-wrap items-center justify-center gap-4 sm:gap-5 py-1.5 select-none"
+  >
+    {/* TransUnion CIBIL Mark */}
+    <div className="flex flex-col items-start leading-none">
+      <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 tracking-tight mb-0.5">
+        Powered by
+      </span>
+      <div className="flex items-center gap-1">
+        <span className="text-[17px] sm:text-[18px] font-extrabold tracking-tight text-[#009CDE] dark:text-[#38BDF8] leading-none">
+          CIBIL
+        </span>
+      </div>
+      <span className="text-[8.5px] font-semibold text-[#0077B6] dark:text-sky-300/90 tracking-tight mt-0.5">
+        Part of TransUnion
+      </span>
+    </div>
+
+    <span aria-hidden="true" className="h-7 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+    {/* Experian Mark */}
+    <div className="flex items-center gap-1.5">
+      <svg
+        viewBox="0 0 28 28"
+        className="w-6 h-6 shrink-0"
+        fill="none"
+        aria-hidden="true"
+      >
+        <rect x="3" y="4" width="4.5" height="4.5" rx="1.2" fill="#0EA5E9" />
+        <rect x="9.5" y="2" width="4.5" height="4.5" rx="1.2" fill="#2563EB" />
+        <rect x="2" y="10.5" width="5" height="5" rx="1.2" fill="#1D4ED8" />
+        <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1.2" fill="#7C3AED" />
+        <rect x="4" y="17.5" width="4.5" height="4.5" rx="1.2" fill="#C026D3" />
+        <rect x="10.5" y="16" width="4.5" height="4.5" rx="1.2" fill="#EC4899" />
+      </svg>
+      <span className="text-[17px] sm:text-[18px] font-bold tracking-tight text-[#1E3A8A] dark:text-slate-100 leading-none">
+        experian<span className="text-[#0EA5E9]">.</span>
+      </span>
+    </div>
+  </div>
+);
+
 export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   isOpen,
   initialMode = 'register',
@@ -950,6 +994,16 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                       </div>
                     )}
 
+                    <div className="space-y-2.5 pt-0.5">
+                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 text-center">
+                        Secured{' '}
+                        <strong className="font-semibold text-emerald-700 dark:text-emerald-400">TUCIBIL</strong> &amp;{' '}
+                        <strong className="font-semibold text-emerald-700 dark:text-emerald-400">Experian</strong>{' '}
+                        credit check authorized under Udaan Finance® Terms &amp; Privacy Policy.
+                      </p>
+                      <PoweredByCreditBureaus />
+                    </div>
+
                     <button
                       type="submit"
                       disabled={busy}
@@ -1056,7 +1110,7 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Clean Branded Consent Checkbox */}
+                    {/* TransUnion CIBIL & Experian CIC Consent Checkbox */}
                     <label className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5">
                       <button
                         type="button"
@@ -1072,7 +1126,12 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                         <Check className="w-3.5 h-3.5 stroke-[3]" />
                       </button>
                       <span className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                        I agree to the Udaan Finance® Terms &amp; Privacy Policy and authorize digital credit verification &amp; account access via Email OTP.
+                        I agree to the T&amp;Cs of{' '}
+                        <strong className="font-semibold text-emerald-700 dark:text-emerald-400">TUCIBIL</strong>,{' '}
+                        <strong className="font-semibold text-emerald-700 dark:text-emerald-400">Experian</strong>{' '}
+                        (each a &ldquo;CIC&rdquo;) and explicitly consent to{' '}
+                        <strong className="font-semibold text-slate-800 dark:text-slate-200">Udaan Finance®</strong>{' '}
+                        fetching my Credit Information from all or any of the above CICs and sharing the same with me for loan eligibility &amp; credit assessment.
                       </span>
                     </label>
 
@@ -1082,6 +1141,9 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                         <span>{errorMsg}</span>
                       </div>
                     )}
+
+                    {/* Powered by TransUnion CIBIL & Experian Trust Row */}
+                    <PoweredByCreditBureaus />
 
                     {/* Smooth Rounded Primary CTA */}
                     <button
