@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_uris"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.udaanlaon.finance",
+      "sha256_cert_fingerprints": [
+        "22:F2:AC:ED:BD:B6:E6:49:24:E2:DD:57:50:6D:61:EA:81:6E:D6:FC:FD:C0:64:57:8B:26:4B:74:9D:F0:BC:81"
+      ]
+    }
+  }
+]
