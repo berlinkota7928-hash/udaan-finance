@@ -115,31 +115,31 @@ function splitPanFullName(rawFullName: string): { firstName: string; lastName: s
 
 const PoweredByCreditBureaus: React.FC = () => (
   <div
-    aria-label="Credit bureau verification powered by TransUnion CIBIL and Experian"
-    className="flex flex-wrap items-center justify-center gap-4 sm:gap-5 py-1.5 select-none"
+    aria-label="Credit bureau verification powered by TransUnion CIBIL, Experian, and CRIF Highmark"
+    className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 py-2 select-none"
   >
-    {/* TransUnion CIBIL Mark */}
+    {/* TransUnion CIBIL */}
     <div className="flex flex-col items-start leading-none">
-      <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 tracking-tight mb-0.5">
+      <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500 tracking-tight mb-0.5">
         Powered by
       </span>
       <div className="flex items-center gap-1">
-        <span className="text-[17px] sm:text-[18px] font-extrabold tracking-tight text-[#009CDE] dark:text-[#38BDF8] leading-none">
+        <span className="text-[16px] sm:text-[17px] font-extrabold tracking-tight text-[#009CDE] dark:text-[#38BDF8] leading-none">
           CIBIL
         </span>
       </div>
-      <span className="text-[8.5px] font-semibold text-[#0077B6] dark:text-sky-300/90 tracking-tight mt-0.5">
-        Part of TransUnion
+      <span className="text-[8px] font-semibold text-[#0077B6] dark:text-sky-300/90 tracking-tight mt-0.5">
+        TransUnion
       </span>
     </div>
 
-    <span aria-hidden="true" className="h-7 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+    <span aria-hidden="true" className="h-6 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
 
-    {/* Experian Mark */}
+    {/* Experian */}
     <div className="flex items-center gap-1.5">
       <svg
         viewBox="0 0 28 28"
-        className="w-6 h-6 shrink-0"
+        className="w-5 h-5 shrink-0"
         fill="none"
         aria-hidden="true"
       >
@@ -150,8 +150,25 @@ const PoweredByCreditBureaus: React.FC = () => (
         <rect x="4" y="17.5" width="4.5" height="4.5" rx="1.2" fill="#C026D3" />
         <rect x="10.5" y="16" width="4.5" height="4.5" rx="1.2" fill="#EC4899" />
       </svg>
-      <span className="text-[17px] sm:text-[18px] font-bold tracking-tight text-[#1E3A8A] dark:text-slate-100 leading-none">
+      <span className="text-[16px] sm:text-[17px] font-bold tracking-tight text-[#1E3A8A] dark:text-slate-100 leading-none">
         experian<span className="text-[#0EA5E9]">.</span>
+      </span>
+    </div>
+
+    <span aria-hidden="true" className="h-6 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+    {/* CRIF Highmark */}
+    <div className="flex flex-col items-start leading-none">
+      <div className="flex items-center gap-1">
+        <span className="text-[15px] sm:text-[16px] font-black tracking-tight text-[#D97706] dark:text-amber-400 leading-none">
+          CRIF
+        </span>
+        <span className="text-[11px] sm:text-[12px] font-extrabold tracking-tight text-slate-700 dark:text-slate-200 leading-none">
+          HIGHMARK
+        </span>
+      </div>
+      <span className="text-[8px] font-semibold text-slate-500 dark:text-slate-400 tracking-tight mt-0.5">
+        Credit Information
       </span>
     </div>
   </div>
@@ -164,7 +181,6 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
   defaultLoginIdentifier = '',
   onClose,
   onLoginSuccess,
-  onTrackStatusWithoutLogin,
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const websiteCfg = getWebsiteConfig();
@@ -1378,22 +1394,6 @@ export const ClientLoginModal: React.FC<ClientLoginModalProps> = ({
                 </motion.form>
               )}
             </AnimatePresence>
-
-            {onTrackStatusWithoutLogin && (
-              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onTrackStatusWithoutLogin();
-                  }}
-                  className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 inline-flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <span>Only checking loan status? Track by File ID</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
           </div>
 
           {/* Minimal Security Footer */}

@@ -65,9 +65,12 @@ export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
+): void {
+  const errMsg = error instanceof Error ? error.message : String(error);
+  const isQuotaError = /quota|exhausted|RESOURCE_EXHAUSTED/i.test(errMsg);
+  
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: errMsg,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -83,6 +86,12 @@ export function handleFirestoreError(
     operationType,
     path,
   };
+
+  if (isQuotaError) {
+    console.warn('Firestore Quota Exceeded (falling back to local storage): ', JSON.stringify(errInfo));
+    return;
+  }
+
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }

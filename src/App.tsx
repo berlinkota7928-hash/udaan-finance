@@ -38,6 +38,7 @@ const ClientLoginModal = lazy(() =>
 const AdminLoginModal = lazy(() =>
   import('./components/auth/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
 );
+import { OnboardingWelcomeScreen } from './components/customer/OnboardingWelcomeScreen';
 import { LendingPartnerName, LoanType, RegisteredClient } from './types/loan';
 import {
   applyCloudSnapshotAppConfig,
@@ -100,6 +101,7 @@ export default function App() {
   const [loggedInClient, setLoggedInClient] = useState<RegisteredClient | null>(() =>
     getActiveClientSession()
   );
+  const [showWelcomeSplash, setShowWelcomeSplash] = useState<boolean>(() => !getActiveClientSession());
   const [activeCustomerTab, setActiveCustomerTab] = useState<
     'home' | 'partners' | 'calculator' | 'track' | 'app'
   >(() => (getActiveClientSession() ? 'app' : 'home'));
@@ -702,6 +704,22 @@ export default function App() {
   const isWebsiteBlockedWallActive =
     Boolean(accessLockout?.blocked && accessLockout.blockWebsite) &&
     !(isAdminAuthenticated && currentView === 'admin');
+
+  if (showWelcomeSplash && currentView === 'customer' && !loggedInClient) {
+    return (
+      <OnboardingWelcomeScreen
+        onGetStarted={() => {
+          setShowWelcomeSplash(false);
+          setClientAuthMode('register');
+          setIsClientLoginOpen(true);
+        }}
+        onTrackStatus={() => {
+          setShowWelcomeSplash(false);
+          setActiveCustomerTab('track');
+        }}
+      />
+    );
+  }
 
   if (isWebsiteBlockedWallActive && accessLockout) {
     return (

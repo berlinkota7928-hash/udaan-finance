@@ -171,6 +171,7 @@ export async function fetchVerificationRecordFromCloud(
     return snap.data() as VerificationRecord;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
+    return null;
   }
 }
 
