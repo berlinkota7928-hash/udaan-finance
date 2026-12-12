@@ -1052,6 +1052,12 @@ export function getAppConfig(): AppAdminConfig {
         ...loanProducts.slice(insertAt),
       ];
     }
+    const defaultCreditCard = DEFAULT_APP_CONFIG.loanProducts.find(
+      (p) => p.id === 'prod-credit-card'
+    );
+    if (defaultCreditCard && !loanProducts.some((p) => p.id === 'prod-credit-card')) {
+      loanProducts = [...loanProducts, defaultCreditCard];
+    }
     const merged: AppAdminConfig = {
       ...DEFAULT_APP_CONFIG,
       ...parsed,

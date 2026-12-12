@@ -799,6 +799,7 @@ export type HubScreen =
   | 'my_qr'
   | 'my_upi'
   | 'rewards'
+  | 'security'
   | 'settings'
   | 'comm_prefs'
   | 'about_us'
@@ -877,14 +878,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     return () => window.removeEventListener('vittriddhi_storage_update', onCfgSync);
   }, [client.id, client.phone]);
 
-  // Profile Editor State
+  // Profile Editor State (opens cleanly on explicit Edit tap or requestedView.openEditor)
   const isNewProfileIncomplete =
     client.kycStatus !== 'Verified' &&
     (!client.panNumber || !client.city?.trim() || client.profileCompleted === false);
-  const [isEditing, setIsEditing] = useState<boolean>(
-    Boolean(requestedView?.openEditor) ||
-      (isNewProfileIncomplete && appCfg.expandProfileEditorForNewUsers !== false && appCfg.allowProfileEditAfterLogin !== false)
-  );
+  const [isEditing, setIsEditing] = useState<boolean>(Boolean(requestedView?.openEditor));
   const [editFullName, setEditFullName] = useState(
     `${client.firstName} ${client.lastName || ''}`.trim()
   );
@@ -896,7 +894,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   const [editError, setEditError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
-  // UPI Input & Collapsible Section Toggles (Auto-open profile details for unverified new users when enabled by Admin)
+  // UPI Input & Referral Payout State
   const [upiInput, setUpiInput] = useState(prefs.upiId);
   const [copiedCode, setCopiedCode] = useState(false);
   const [payoutUpiInput, setPayoutUpiInput] = useState(
@@ -905,20 +903,6 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   const [payoutBusy, setPayoutBusy] = useState(false);
   const [payoutBanner, setPayoutBanner] = useState<string | null>(null);
   const [cbTicket, setCbTicket] = useState<string | null>(null);
-  const [showProfileDetails, setShowProfileDetails] = useState<boolean>(
-    Boolean(requestedView?.openEditor) ||
-      (isNewProfileIncomplete && appCfg.expandProfileEditorForNewUsers !== false)
-  );
-  const [showAllKycDetails, setShowAllKycDetails] = useState<boolean>(false);
-  const [showBiometricDetails, setShowBiometricDetails] = useState<boolean>(false);
-  const [showCloudSyncDetails, setShowCloudSyncDetails] = useState<boolean>(false);
-  const [showUtilitiesDetails, setShowUtilitiesDetails] = useState<boolean>(false);
-  const [showInlineKycWizard, setShowInlineKycWizard] = useState<boolean>(() =>
-    buildRequiredKycChecklist(client, clientApps[0]).some(
-      (s) => s.status === 'Not Uploaded' || s.status === 'Re-upload Requested'
-    )
-  );
-  const [showInlineRmDesk, setShowInlineRmDesk] = useState<boolean>(false);
 
   // My Loan Balance (Approved/Disbursed Sanctioned Balance + 3% + 18% GST QR Payment & Transfer to Bank)
   const balanceEligibleApps = clientApps.filter(
@@ -1007,7 +991,6 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       setScreen(requestedView.screen);
       if (requestedView.openEditor !== undefined) {
         setIsEditing(requestedView.openEditor);
-        if (requestedView.openEditor) setShowProfileDetails(true);
       }
     }
   }, [requestedView]);
@@ -2544,7 +2527,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     );
   }
 
-  /* ==================== MAIN ACCOUNT HUB VIEW ==================== */
+  /* ==================== CLEAN, UNCLUTTERED ACCOUNT HUB VIEW ==================== */
   if (screen === 'account') {
     const kycChecklist = buildRequiredKycChecklist(client, clientApps[0]);
     const pendingKycDocsCount = kycChecklist.filter(
@@ -2571,29 +2554,30 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           appCfg.enableDocFeePaymentPage === true)
     );
 
-    const accountRows: {
-      id: HubScreen | 'cibil' | 'refer';
+    type HubMenuRow = {
+      id: HubScreen | 'cibil';
       label: string;
+      sub?: string;
       rightNote?: string;
       icon: React.ElementType;
       visible: boolean;
-    }[] = [
+    };
+
+    const loanAndKycRows: HubMenuRow[] = ([
       {
         id: 'loan_overview',
-        label: t('Active Loan', 'एक्टिव लोन'),
+        label: t('My Loans & Applications', 'मेरे लोन व आवेदन'),
         rightNote: headerBalApp
-          ? `${formatINR(headerBalanceAmt)} · ${headerBalanceIsDisbursed ? t('Credited ✓', 'जमा ✓') : t('Approved', 'मंजूर')}`
+          ? `${formatINR(headerBalanceAmt)} · ${headerBalanceIsDisbursed ? t('Credited', 'जमा') : t('Approved', 'मंजूर')}`
           : clientApps[0]
-          ? `${formatINR(clientApps[0].loanRequest.requestedAmount)} · ${
-              clientApps[0].status === 'rejected' ? t('Rejected', 'अस्वीकृत') : t('Under Review', 'समीक्षाधीन')
-            }`
-          : t('No Active Loan', 'कोई लोन नहीं'),
+          ? `${formatINR(clientApps[0].loanRequest.requestedAmount)}`
+          : t('Apply Now', 'नया लोन'),
         icon: FileCheck2,
         visible: true,
       },
       {
         id: 'my_balance',
-        label: t('Loan Balance & Transfer', 'लोन बैलेंस व ट्रांसफर'),
+        label: t('Loan Balance & Bank Transfer', 'लोन बैलेंस व बैंक ट्रांसफर'),
         rightNote: headerBalApp
           ? headerBalanceIsDisbursed
             ? `${formatINR(headerBalanceAmt)} ✓`
@@ -2605,25 +2589,23 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       {
         id: 'disbursal_desk',
         label: effectiveFeeRowEnabled
-          ? t('₹999 Stamp QR & Disbursal', '₹999 स्टांप QR व डिस्बर्सल')
+          ? t('Stamp QR & Disbursal Steps', 'स्टांप QR व डिस्बर्सल चरण')
           : t('Disbursal & Bank Steps', 'डिस्बर्सल व बैंक चरण'),
         rightNote: effectiveFeeRowApp
           ? headerBalanceIsDisbursed
             ? t('Completed ✓', 'पूर्ण ✓')
             : effectiveFeeRowEnabled
             ? effectiveFeeRowApp.disbursalChecklist?.docFeeStatus === 'Verified Paid'
-              ? t(`₹${appCfg.documentationFeeAmount ?? 999} Paid ✓`, `₹${appCfg.documentationFeeAmount ?? 999} पूर्ण ✓`)
-              : effectiveFeeRowApp.disbursalChecklist?.docFeeStatus === 'Under Verification'
-              ? t('UTR / Proof Sent', 'UTR / स्क्रीनशॉट जमा')
-              : t(`Pay ₹${appCfg.documentationFeeAmount ?? 999}`, `₹${appCfg.documentationFeeAmount ?? 999} भरें`)
+              ? t('Verified ✓', 'सत्यापित ✓')
+              : t('Action Needed', 'पूरा करें')
             : t('3 Steps', '3 चरण')
-          : t('After Approval', 'अप्रूवल के बाद'),
+          : undefined,
         icon: Landmark,
         visible: Boolean(effectiveFeeRowApp),
       },
       {
         id: 'kyc_wizard',
-        label: t('KYC Documents', 'KYC दस्तावेज़'),
+        label: t('KYC Documents & Live Selfie', 'KYC दस्तावेज़ व सेल्फी'),
         rightNote:
           pendingKycDocsCount > 0
             ? `${pendingKycDocsCount} ${t('Pending', 'बाकी')}`
@@ -2632,26 +2614,15 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
         visible: appCfg.showKycDocumentWizard !== false,
       },
       {
-        id: 'my_qr',
-        label: t('Borrower QR Pass', 'मेरा QR पास'),
-        rightNote: client.id,
-        icon: QrCode,
-        visible: appCfg.showBorrowerQrPass !== false,
-      },
-      {
         id: 'my_upi',
         label: t('UPI & Payout Handle', 'UPI व बैंक हैंडल'),
-        rightNote: prefs.upiId || t('Link UPI', 'UPI जोड़ें'),
+        rightNote: prefs.upiId || t('Add UPI', 'UPI जोड़ें'),
         icon: Wallet,
         visible: appCfg.showUdaanPayUpiBanner !== false,
       },
-      {
-        id: 'refer',
-        label: t('Refer & Earn', 'रेफर और कमाई'),
-        rightNote: `Earn ₹${appCfg.referralBonusAmount}`,
-        icon: Gift,
-        visible: appCfg.showReferAndEarn !== false,
-      },
+    ] as HubMenuRow[]).filter((r) => r.visible);
+
+    const creditAndRewardsRows: HubMenuRow[] = ([
       {
         id: 'cibil',
         label: t('Credit Score & Report', 'क्रेडिट स्कोर व रिपोर्ट'),
@@ -2661,1021 +2632,450 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       },
       {
         id: 'rewards',
-        label: t('Udaan Reward Points', 'उड़ान रिवॉर्ड पॉइंट्स'),
-        rightNote: `${prefs.udaanPoints} Pts`,
-        icon: Star,
-        visible: appCfg.showRewardPoints !== false,
+        label: t('Refer & Earn · Rewards', 'रेफर कमाई और पॉइंट्स'),
+        rightNote:
+          (client.referralEarnings || 0) > 0
+            ? formatINR(client.referralEarnings || 0)
+            : `${prefs.udaanPoints} Pts`,
+        icon: Gift,
+        visible: appCfg.showReferAndEarn !== false || appCfg.showRewardPoints !== false,
+      },
+      {
+        id: 'my_qr',
+        label: t('Digital Borrower QR Pass', 'मेरा डिजिटल QR पास'),
+        rightNote: client.id,
+        icon: QrCode,
+        visible: appCfg.showBorrowerQrPass !== false,
+      },
+    ] as HubMenuRow[]).filter((r) => r.visible);
+
+    const accountAndSupportRows: HubMenuRow[] = ([
+      {
+        id: 'security',
+        label: t('App Lock, Security & GPS', 'ऐप लॉक, सुरक्षा व GPS'),
+        rightNote: bioPrefs.enabled ? t('Lock On ✓', 'चालू ✓') : t('Paused', 'बंद'),
+        icon: Fingerprint,
+        visible: true,
       },
       {
         id: 'help',
-        label: t('Help & 15-Min RM Support', 'हेल्प और RM सपोर्ट'),
+        label: t('RM Support & Grievance Desk', 'RM सहायता और शिकायत डेस्क'),
+        rightNote: t('15-Min Call', '15 मिनट कॉल'),
         icon: HelpCircle,
         visible: appCfg.showHelpSupportShortcut !== false,
       },
       {
         id: 'settings',
-        label: t('Settings & Policies', 'सेटिंग्स और नीतियां'),
+        label: t('Settings, Cloud Sync & Policies', 'सेटिंग्स, क्लाउड सिंक व नीतियां'),
+        rightNote: cloudAuth.user ? t('Synced ✓', 'सिंक ✓') : undefined,
         icon: Settings,
         visible: true,
       },
-    ];
+    ] as HubMenuRow[]).filter((r) => r.visible);
 
-    const visibleAccountRows = accountRows.filter((r) => r.visible);
+    const handleHubRowClick = (id: HubMenuRow['id']) => {
+      if (id === 'cibil') {
+        onGoToCibil();
+      } else {
+        setScreen(id);
+      }
+    };
 
-    return (
-      <div className="space-y-5 pb-12 sm:pb-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
-          {/* Left 7 Cols: Compact Authentic Profile & Loan Summary + Unified Control List */}
-          <div className="lg:col-span-7 space-y-4">
-            {/* Compact Midnight Navy Member & Balance Header */}
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
-              className="rounded-3xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#122952] text-white border border-amber-400/30 shadow-lg overflow-hidden"
-            >
-              <div className="p-4 space-y-3">
-                {/* Compact Identity Row */}
+    const renderSectionCard = (heading: string, rows: HubMenuRow[]) => {
+      if (rows.length === 0) return null;
+      return (
+        <section className="space-y-2">
+          <h3 className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            {heading}
+          </h3>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden shadow-2xs">
+            {rows.map((row) => {
+              const Icon = row.icon;
+              return (
                 <button
+                  key={row.id}
                   type="button"
-                  onClick={() => setShowProfileDetails((prev) => !prev)}
-                  aria-expanded={showProfileDetails}
-                  className="w-full flex items-center justify-between gap-3 rounded-xl p-1 -m-1 hover:bg-white/5 transition-colors text-left"
+                  onClick={() => handleHubRowClick(row.id)}
+                  className="group w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] font-black text-sm flex items-center justify-center shadow-xs shrink-0">
-                      {(client.firstName?.[0] || 'U').toUpperCase()}
-                      {(client.lastName?.[0] || '').toUpperCase()}
+                    <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-slate-800 text-amber-800 dark:text-amber-400 border border-amber-200/70 dark:border-slate-700 flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-[15px] sm:text-base font-black text-white truncate">
-                          {`${client.firstName} ${client.lastName || ''}`.trim()}
-                        </h2>
-                        <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-bold shrink-0 ${
-                            client.kycStatus === 'Verified' ? 'text-emerald-300' : 'text-amber-300'
-                          }`}
-                        >
-                          {client.kycStatus === 'Verified' ? (
-                            <>
-                              <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>{t('Verified', 'वेरिफाइड')}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Clock className="w-3.5 h-3.5 shrink-0" />
-                              <span>{t('Pending', 'बाकी')}</span>
-                            </>
-                          )}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-mono text-slate-300 block truncate">
-                        +91 {client.phone}{client.panNumber ? ` · ${client.panNumber}` : ''}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span className="w-8 h-8 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center text-amber-300 shrink-0">
-                    {showProfileDetails || isEditing ? (
-                      <ChevronUp className="w-4 h-4" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4" />
-                    )}
-                  </span>
-                </button>
-
-                {/* Expandable Contact / Email / PAN Summary & Edit Trigger */}
-                {(showProfileDetails || isEditing) && (
-                  <div className="pt-2.5 border-t border-white/10 space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                      <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/10">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-300 block">
-                          {t('Mobile', 'मोबाइल')}
-                        </span>
-                        <strong className="font-mono font-bold text-white block truncate">
-                          +91 {client.phone}
-                        </strong>
-                      </div>
-                      <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/10">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-300 block">
-                          {t('Email ID', 'ईमेल आईडी')}
-                        </span>
-                        <strong className="font-medium text-white block truncate">
-                          {client.email}
-                        </strong>
-                      </div>
-                      <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/10">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-300 block">
-                          {t('PAN No', 'PAN नंबर')}
-                        </span>
-                        <strong className="font-mono font-bold text-amber-300 block truncate uppercase">
-                          {client.panNumber || t('Not Linked', 'लिंक नहीं')}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {isProfileLocked ? (
-                      <div className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-200 flex items-center justify-center gap-1.5 text-center">
-                        <Lock className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                        <span>
-                          {t(
-                            'Profile & PAN Verified & Locked · Edit disabled until Admin enables it',
-                            'प्रोफाइल व PAN सत्यापित व लॉक है · एडमिन अनुमति के बिना बदलाव बंद है'
-                          )}
-                        </span>
-                      </div>
-                    ) : !canEditProfile ? (
-                      <div className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-white/10 border border-white/20 text-[11px] font-bold text-slate-200 flex items-center justify-center gap-1.5 text-center">
-                        <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                        <span>
-                          {t(
-                            'Profile editing is currently locked by Admin Desk.',
-                            'प्रोफाइल बदलाव अभी एडमिन द्वारा बंद है।'
-                          )}
-                        </span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditing((p) => !p)}
-                        className="w-full min-h-[40px] px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-amber-300/35 text-xs font-bold text-amber-200 flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Edit3 className="w-3.5 h-3.5 text-amber-300" />
-                        <span>
-                          {isEditing
-                            ? t('Close Editor', 'एडिटर बंद करें')
-                            : !client.panNumber || !client.city?.trim()
-                            ? t('Complete Profile & PAN Details', 'प्रोफाइल व PAN पूरा करें')
-                            : t('Edit Profile & PAN', 'प्रोफाइल व PAN बदलें')}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Compact Sanctioned Balance Strip */}
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() =>
-                    headerBalApp
-                      ? setScreen('my_balance')
-                      : onApplyProduct(
-                          'Personal Loan',
-                          Math.min(client.preApprovedLimit, 500000),
-                          showPartners ? client.preferredPartner : 'Best Match'
-                        )
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      if (headerBalApp) {
-                        setScreen('my_balance');
-                      } else {
-                        onApplyProduct(
-                          'Personal Loan',
-                          Math.min(client.preApprovedLimit, 500000),
-                          showPartners ? client.preferredPartner : 'Best Match'
-                        );
-                      }
-                    }
-                  }}
-                  className="pt-3 border-t border-white/12 flex items-center justify-between gap-3 cursor-pointer group"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-200/90 min-w-0">
-                      <span className="truncate">
-                        {headerBalApp
-                          ? showPartners && headerBalApp.assignedPartner !== 'Unassigned'
-                            ? headerBalApp.assignedPartner
-                            : t('Approved Credit Desk', 'स्वीकृत क्रेडिट डेस्क')
-                          : clientApps[0]
-                          ? t('Application Under Review', 'आवेदन समीक्षाधीन')
-                          : t('Fresh Borrower Account', 'नया खाता · कोई लोन नहीं')}
-                      </span>
-                      <span className="text-white/30 shrink-0">·</span>
-                      <span
-                        className={`shrink-0 font-bold ${
-                          headerBalApp &&
-                          (headerBalanceIsDisbursed || headerBalApp.disbursalChecklist?.transferEnabledByAdmin)
-                            ? 'text-emerald-300'
-                            : 'text-amber-300'
-                        }`}
-                      >
-                        {headerBalApp
-                          ? headerBalanceIsDisbursed
-                            ? t('Credited', 'जमा')
-                            : headerBalApp.disbursalChecklist?.transferEnabledByAdmin
-                            ? t('Ready', 'तैयार')
-                            : t('Approved', 'मंजूर')
-                          : clientApps[0]
-                          ? t('Pending Approval', 'अप्रूवल बाकी')
-                          : t('No Active Loan', '₹0 स्वीकृत')}
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-2.5">
-                      <strong className="text-2xl font-black font-mono text-white tabular-nums tracking-tight leading-none">
-                        {formatINR(headerBalanceAmt)}
-                      </strong>
-                      <span className="text-[11px] font-mono text-slate-300 truncate">
-                        {headerBalApp ? deriveLoanAccountId(headerBalApp) : client.id}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (headerBalApp) {
-                        setScreen('my_balance');
-                      } else if (clientApps[0]) {
-                        onViewLoanStatus?.(clientApps[0].id);
-                      } else {
-                        onApplyProduct(
-                          'Personal Loan',
-                          Math.min(client.preApprovedLimit, 500000),
-                          showPartners ? client.preferredPartner : 'Best Match'
-                        );
-                      }
-                    }}
-                    className="min-h-[40px] px-3.5 py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] group-hover:brightness-105 text-[#07142B] font-black text-xs rounded-xl shrink-0 inline-flex items-center gap-1 shadow-sm transition-all"
-                  >
-                    <span>
-                      {headerBalApp
-                        ? t('Transfer', 'ट्रांसफर')
-                        : clientApps[0]
-                        ? t('Track', 'स्टेटस')
-                        : t('Apply Loan', 'अप्लाई करें')}
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {row.label}
                     </span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                  </button>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {row.rightNote && (
+                      <span className="text-xs font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                        {row.rightNote}
+                      </span>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      );
+    };
+
+    return (
+      <div className="max-w-2xl mx-auto space-y-5 pb-12 sm:pb-6">
+        {/* Clean Midnight Navy Member Identity Card */}
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, ease: 'easeOut' }}
+          className="rounded-3xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#122952] text-white border border-amber-400/30 shadow-lg overflow-hidden"
+        >
+          <div className="p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] font-black text-base flex items-center justify-center shadow-xs shrink-0">
+                  {(client.firstName?.[0] || 'U').toUpperCase()}
+                  {(client.lastName?.[0] || '').toUpperCase()}
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-black text-white truncate">
+                      {`${client.firstName} ${client.lastName || ''}`.trim()}
+                    </h2>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-bold shrink-0 ${
+                        client.kycStatus === 'Verified' ? 'text-emerald-300' : 'text-amber-300'
+                      }`}
+                    >
+                      {client.kycStatus === 'Verified' ? (
+                        <>
+                          <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t('Verified', 'वेरिफाइड')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t('KYC Pending', 'KYC बाकी')}</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-xs font-mono text-slate-300 truncate">
+                    +91 {client.phone}
+                    {client.panNumber ? ` · ${client.panNumber}` : ''}
+                    {client.city ? ` · ${client.city}` : ''}
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {client.email} · ID {client.id}
+                  </p>
                 </div>
               </div>
 
-              {savedBanner && (
-                <div className="mx-4 mb-4 p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">
-                  {savedBanner}
+              {canEditProfile ? (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing((p) => !p)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-amber-300 font-bold text-xs inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>
+                    {isEditing
+                      ? t('Close', 'बंद करें')
+                      : isNewProfileIncomplete
+                      ? t('Complete', 'पूरा करें')
+                      : t('Edit', 'बदलें')}
+                  </span>
+                </button>
+              ) : (
+                <span className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-slate-300 inline-flex items-center gap-1 shrink-0">
+                  <Lock className="w-3 h-3 text-emerald-300" />
+                  <span>{t('Locked', 'लॉक')}</span>
+                </span>
+              )}
+            </div>
+
+            {/* Approved Loan Balance Shortcut (Shown ONLY when customer has an approved/disbursed loan) */}
+            {headerBalApp && (
+              <button
+                type="button"
+                onClick={() => setScreen('my_balance')}
+                className="w-full pt-3.5 border-t border-white/12 flex items-center justify-between gap-3 text-left group"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <span className="text-[11px] font-semibold text-amber-200/90 block">
+                    {headerBalanceIsDisbursed
+                      ? t('Disbursed Loan Account', 'जमा लोन खाता')
+                      : t('Sanctioned Loan Ready', 'स्वीकृत लोन बैलेंस')}{' '}
+                    · {deriveLoanAccountId(headerBalApp)}
+                  </span>
+                  <strong className="text-2xl font-black font-mono text-white tabular-nums tracking-tight block">
+                    {formatINR(headerBalanceAmt)}
+                  </strong>
+                </div>
+                <span className="min-h-[40px] px-4 py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] group-hover:brightness-105 text-[#07142B] font-black text-xs rounded-xl shrink-0 inline-flex items-center gap-1 shadow-sm transition-all">
+                  <span>{t('Transfer', 'ट्रांसफर')}</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                </span>
+              </button>
+            )}
+          </div>
+
+          {savedBanner && (
+            <div className="mx-4 mb-4 p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">
+              {savedBanner}
+            </div>
+          )}
+
+          {isEditing && canEditProfile && (
+            <form
+              onSubmit={handleSaveProfile}
+              className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 space-y-3 text-xs"
+            >
+              {editError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 font-bold text-xs">
+                  {editError}
                 </div>
               )}
-
-              {isEditing && canEditProfile && (
-                <form
-                  onSubmit={handleSaveProfile}
-                  className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 space-y-3 text-xs"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    {t('Full Name (as per PAN)', 'पूरा नाम (PAN के अनुसार)')}
+                  </label>
+                  <input
+                    type="text"
+                    value={editFullName}
+                    onChange={(e) => setEditFullName(e.target.value)}
+                    placeholder="e.g. Rahul Kumar"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    {t('PAN Number', 'PAN नंबर')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={editPan}
+                    onChange={(e) => setEditPan(e.target.value.toUpperCase())}
+                    placeholder="ABCPS8912K"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono uppercase text-base sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    {t('Employment Type', 'रोजगार का प्रकार')}
+                  </label>
+                  <select
+                    value={editEmployment}
+                    onChange={(e) => setEditEmployment(e.target.value as any)}
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
+                  >
+                    <option value="Salaried">Salaried</option>
+                    <option value="Self Employed Professional">Self Employed Professional</option>
+                    <option value="Business Owner / MSME">Business Owner / MSME</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    {t('Monthly Income (₹)', 'मासिक आय (₹)')}
+                  </label>
+                  <input
+                    type="number"
+                    value={editSalary}
+                    onChange={(e) => setEditSalary(Number(e.target.value))}
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono text-base sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    {t('City / Town', 'शहर / कस्बा')}
+                  </label>
+                  <input
+                    type="text"
+                    value={editCity}
+                    onChange={(e) => setEditCity(e.target.value)}
+                    placeholder="e.g. Jaipur, Patna, Surat"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                    {t('PIN Code (Optional)', 'पिन कोड (वैकल्पिक)')}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={editPincode}
+                    onChange={(e) => setEditPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="e.g. 302017"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono text-base sm:text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[44px] py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] font-black rounded-xl transition-all"
                 >
-                  {editError && (
-                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 font-bold text-xs">
-                      {editError}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        {t('Full Name (as per PAN)', 'पूरा नाम (PAN के अनुसार)')}
-                      </label>
-                      <input
-                        type="text"
-                        value={editFullName}
-                        onChange={(e) => setEditFullName(e.target.value)}
-                        placeholder="e.g. Rahul Kumar"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        {t('PAN Number', 'PAN नंबर')}
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={10}
-                        value={editPan}
-                        onChange={(e) => setEditPan(e.target.value.toUpperCase())}
-                        placeholder="ABCPS8912K"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono uppercase text-base sm:text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        {t('Employment Type', 'रोजगार का प्रकार')}
-                      </label>
-                      <select
-                        value={editEmployment}
-                        onChange={(e) => setEditEmployment(e.target.value as any)}
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
-                      >
-                        <option value="Salaried">Salaried</option>
-                        <option value="Self Employed Professional">Self Employed Professional</option>
-                        <option value="Business Owner / MSME">Business Owner / MSME</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        {t('Monthly Income (₹)', 'मासिक आय (₹)')}
-                      </label>
-                      <input
-                        type="number"
-                        value={editSalary}
-                        onChange={(e) => setEditSalary(Number(e.target.value))}
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono text-base sm:text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        {t('City / Town', 'शहर / कस्बा')}
-                      </label>
-                      <input
-                        type="text"
-                        value={editCity}
-                        onChange={(e) => setEditCity(e.target.value)}
-                        placeholder="e.g. Jaipur, Patna, Surat"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl text-base sm:text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        {t('PIN Code (Optional)', 'पिन कोड (वैकल्पिक)')}
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={editPincode}
-                        onChange={(e) => setEditPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="e.g. 302017"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl font-mono text-base sm:text-sm"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full min-h-[44px] py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] font-black rounded-xl transition-all"
-                  >
-                    {t('Save & Sync Profile Details', 'प्रोफाइल विवरण सेव करें')}
-                  </button>
-                </form>
-              )}
-            </motion.div>
+                  {t('Save Profile', 'प्रोफाइल सेव करें')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className="min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl transition-colors"
+                >
+                  {t('Cancel', 'रद्द करें')}
+                </button>
+              </div>
+            </form>
+          )}
+        </motion.div>
 
-            {/* Unified Individual Edged FinTech Menu Boxes with Soft Elegant Tint */}
-            <div className="space-y-2.5">
-              {visibleAccountRows.map((row) => {
-                const Icon = row.icon;
-                return (
-                  <button
-                    key={row.id}
-                    type="button"
-                    onClick={() => {
-                      if (row.id === 'cibil') {
-                        onGoToCibil();
-                      } else if (row.id === 'refer') {
-                        setScreen('rewards');
-                      } else {
-                        setScreen(row.id as HubScreen);
-                      }
-                    }}
-                    className="group w-full min-h-[58px] px-4 sm:px-5 py-3 rounded-2xl bg-gradient-to-r from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/75 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 border border-amber-200/85 dark:border-slate-800 hover:border-amber-400/90 dark:hover:border-amber-500/45 ring-1 ring-inset ring-white/90 dark:ring-white/5 shadow-2xs hover:shadow-xs flex items-center justify-between gap-3 transition-all text-left"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FFFDF7] to-[#FEF2CC] dark:from-slate-800 dark:to-slate-800 text-[#0A1E40] dark:text-amber-400 border border-amber-200/90 dark:border-amber-500/25 shadow-2xs flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <span className="text-[13px] sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                        {row.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {row.rightNote && (
-                        <span className="text-xs font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {row.rightNote}
-                        </span>
-                      )}
-                      <ChevronRight className="w-4 h-4 text-amber-500 dark:text-amber-400 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </button>
-                );
-              })}
+        {/* Clean 3-Section Organized Account Menu */}
+        {renderSectionCard(t('Loans & KYC', 'लोन और KYC'), loanAndKycRows)}
+        {renderSectionCard(t('Credit Score & Rewards', 'क्रेडिट स्कोर व रिवॉर्ड्स'), creditAndRewardsRows)}
+        {renderSectionCard(t('Security, Support & Settings', 'सुरक्षा, सहायता व सेटिंग्स'), accountAndSupportRows)}
+
+        {appCfg.showInstallAppBanner !== false && <PWAInstallButton fullWidthCard />}
+
+        <button
+          type="button"
+          onClick={() => {
+            clearClientSession();
+            onLogout();
+          }}
+          className="w-full min-h-[48px] py-2.5 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 font-bold text-xs rounded-2xl border border-rose-200 dark:border-rose-800 flex items-center justify-center gap-2 transition-colors"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>{t('Logout from Udaan Finance App', 'उड़ान फाइनेंस ऐप से लॉगआउट करें')}</span>
+        </button>
+      </div>
+    );
+  }
+
+  /* ==================== DEDICATED SECURITY, APP LOCK & GPS SUB-SCREEN ==================== */
+  if (screen === 'security') {
+    return (
+      <div className="max-w-2xl mx-auto space-y-4 pb-8">
+        {renderSubHeader(t('App Lock, Security & GPS', 'ऐप लॉक, सुरक्षा व GPS'), 'account')}
+
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 text-xs shadow-xs">
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 space-y-2">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">{t('Biometric Modality', 'बायोमेट्रिक')}</span>
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{bioPrefs.modalityLabel}</strong>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">{t('App Lock Status', 'लॉक स्टेटस')}</span>
+              <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                {bioPrefs.enabled ? t('Active ✓', 'चालू ✓') : t('Paused', 'बंद')}
+              </strong>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">{t('Device ID', 'डिवाइस ID')}</span>
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{getOrCreateDeviceFingerprint()}</strong>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">{t('Last Login City / IP', 'पिछला लॉगिन शहर')}</span>
+              <strong className="font-mono text-slate-800 dark:text-slate-200">
+                {lastSecLog ? `${lastSecLog.city} (${lastSecLog.ipAddress})` : client.city || 'India'}
+              </strong>
             </div>
           </div>
 
-          {/* Right 5 Cols: Quick KYC Readiness, Cloud Sync & Utilities */}
-          <div className="lg:col-span-5 space-y-5">
-            {(() => {
-              const latestApp = clientApps[0];
-              const bankLast4 = latestApp?.disbursalChecklist?.bankAccountLast4;
-              const bankIfsc = latestApp?.disbursalChecklist?.ifscCode;
-              const pennyOk = latestApp?.disbursalChecklist?.pennyDropVerified;
-              const mandateStatus = latestApp?.disbursalChecklist?.eMandateStatus || 'Not Started';
-
-              return (
-                <div className="bg-gradient-to-br from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border border-amber-200/85 dark:border-slate-800 ring-1 ring-inset ring-white/90 dark:ring-white/5 p-5 space-y-3 text-xs shadow-2xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <div className="min-w-0">
-                        <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate block">
-                          {t('KYC & Verification Summary', 'KYC और वेरिफिकेशन स्टेटस')}
-                        </strong>
-                        <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 truncate block">
-                          {client.kycStatus} · {t('Mobile, PAN, Income & Bank', 'मोबाइल, PAN, आय व बैंक')}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowAllKycDetails((prev) => !prev)}
-                      className="min-h-[34px] px-3 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-300 font-extrabold text-[11px] flex items-center gap-1 shrink-0 transition-colors"
-                    >
-                      <span>{showAllKycDetails ? t('Hide', 'बंद करें') : t('View All', 'पूरा देखें')}</span>
-                      {showAllKycDetails ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Expanded Full Verification Dossier (Everything shows ONLY when View All is clicked) */}
-                  {showAllKycDetails && (
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3.5 text-[11px]">
-                      {/* Core 4 Verification Rows */}
-                      <div className="space-y-2 text-xs">
-                        {[
-                          {
-                            label: t('Mobile Verified', 'मोबाइल वेरिफाइड'),
-                            val: `+91 ${client.phone}`,
-                            ok: true,
-                          },
-                          {
-                            label: t('NSDL PAN Linked', 'PAN लिंक स्टेटस'),
-                            val: client.panNumber || t('Not Linked Yet', 'अभी लिंक नहीं'),
-                            ok: !!client.panNumber,
-                          },
-                          {
-                            label: t('Monthly Income', 'मासिक आय'),
-                            val: `${formatINR(client.monthlySalary)}/mo`,
-                            ok: true,
-                          },
-                          {
-                            label: t('UPI Handle', 'UPI आईडी'),
-                            val: prefs.upiId || t('Link UPI Handle', 'UPI जोड़ें'),
-                            ok: !!prefs.upiId,
-                          },
-                        ].map((item) => (
-                          <div
-                            key={item.label}
-                            className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2"
-                          >
-                            <span className="text-slate-600 dark:text-slate-400">{item.label}</span>
-                            <strong className={`font-mono ${item.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                              {item.val}
-                            </strong>
-                          </div>
-                        ))}
-                      </div>
-                      {/* Section A: Borrower Identity & Standing */}
-                      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
-                        <span className="font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wider text-[10px] block">
-                          {t('1. Identity & Compliance Profile', '1. पहचान और प्रोफाइल विवरण')}
-                        </span>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">Client ID</span>
-                            <strong className="font-mono text-slate-900 dark:text-slate-100">{client.id}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">KYC Standing</span>
-                            <strong
-                              className={
-                                client.kycStatus === 'Verified'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-amber-800 dark:text-amber-400'
-                              }
-                            >
-                              {client.kycStatus}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">Registered Email</span>
-                            <strong className="text-slate-900 dark:text-slate-100 truncate block">{client.email}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">City / Employment</span>
-                            <strong className="text-slate-900 dark:text-slate-100 truncate block">
-                              {client.city} · {client.employmentType.split(' ')[0]}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">Pre-Approved Cap</span>
-                            <strong className="font-mono text-emerald-700 dark:text-emerald-400">
-                              {formatINR(client.preApprovedLimit)}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 dark:text-slate-400 block">
-                              {showPartners ? 'Preferred Partner' : 'Credit Processing Desk'}
-                            </span>
-                            <strong className="text-slate-900 dark:text-slate-100 truncate block">
-                              {showPartners ? client.preferredPartner : 'Udaan Direct Desk'}
-                            </strong>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Section B: Disbursal Bank Account & Mandate Readiness */}
-                      <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-emerald-950 dark:text-emerald-300 uppercase tracking-wider text-[10px] flex items-center gap-1">
-                            <Landmark className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                            <span>{t('2. Disbursal Bank & Payout Readiness', '2. बैंक खाता व पेआउट स्टेटस')}</span>
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                              pennyOk
-                                ? 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-300'
-                                : 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-300'
-                            }`}
-                          >
-                            {pennyOk ? 'IMPS Verified ✓' : bankLast4 ? 'Linked' : 'Pending'}
-                          </span>
-                        </div>
-
-                        {latestApp ? (
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <span className="text-slate-500 dark:text-slate-400 block">Disbursal Bank</span>
-                              <strong className="text-slate-900 dark:text-slate-100 truncate block">
-                                {latestApp.financials.salaryCreditBank}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500 dark:text-slate-400 block">Account &amp; IFSC</span>
-                              <strong className="font-mono text-slate-900 dark:text-slate-100 block">
-                                {bankLast4 ? `**${bankLast4}` : 'Not Added'}{' '}
-                                {bankIfsc ? `· ${bankIfsc}` : ''}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500 dark:text-slate-400 block">NPCI e-Mandate</span>
-                              <strong
-                                className={
-                                  mandateStatus === 'Verified Active'
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-amber-800 dark:text-amber-400'
-                                }
-                              >
-                                {mandateStatus}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500 dark:text-slate-400 block">Linked Loan File</span>
-                              <strong className="font-mono text-slate-900 dark:text-slate-100">{latestApp.id}</strong>
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                            Disbursal Bank Account (IFSC + A/C) &amp; ₹1 IMPS Penny-Drop are added during Step 4 of your loan application.
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Section C: Document & Live Selfie KYC Checklist Breakdown */}
-                      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wider text-[10px] flex items-center gap-1">
-                            <FileCheck2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                            <span>
-                              {t(
-                                `3. KYC Documents & Selfie Checklist (${kycChecklist.length})`,
-                                `3. KYC दस्तावेज़ व सेल्फी सूची (${kycChecklist.length})`
-                              )}
-                            </span>
-                          </span>
-                          <span className="font-mono font-bold text-slate-600 dark:text-slate-400">
-                            {kycChecklist.filter((d) => d.status === 'Verified' || d.status === 'Pending Review').length}/
-                            {kycChecklist.length} Ready
-                          </span>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          {kycChecklist.map((doc) => (
-                            <div
-                              key={doc.key}
-                              className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <strong className="text-slate-900 dark:text-slate-100 block truncate">
-                                  {doc.name}
-                                </strong>
-                                <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 block truncate">
-                                  {doc.existingDoc?.fileName || doc.category}
-                                </span>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded font-bold text-[10px] shrink-0 ${
-                                  doc.status === 'Verified'
-                                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
-                                    : doc.status === 'Pending Review'
-                                    ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300'
-                                    : doc.status === 'Re-upload Requested'
-                                    ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                                }`}
-                              >
-                                {doc.status === 'Verified'
-                                  ? 'Verified ✓'
-                                  : doc.status === 'Not Uploaded'
-                                  ? 'Pending'
-                                  : doc.status}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Quick Action Row inside Expanded Summary */}
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setScreen('kyc_wizard')}
-                          className="min-h-[38px] px-3 py-1.5 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black rounded-xl text-[11px] transition-colors"
-                        >
-                          {t('Upload / Update KYC →', 'KYC अपलोड करें →')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setScreen('my_upi')}
-                          className="min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold rounded-xl text-[11px] transition-colors"
-                        >
-                          {t('Manage UPI & Bank →', 'UPI व बैंक बदलें →')}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Live Biometric App Lock (FaceID/Fingerprint) & Fraud Protection Shield (Collapsed by default) */}
-            <div className="bg-gradient-to-br from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border border-amber-200/85 dark:border-slate-800 ring-1 ring-inset ring-white/90 dark:ring-white/5 p-5 space-y-3 text-xs shadow-2xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Fingerprint className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  <div className="min-w-0">
-                    <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate block">
-                      {t('Biometric Lock & Security', 'बायोमेट्रिक लॉक व सुरक्षा')}
-                    </strong>
-                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                      {bioPrefs.enabled ? t('Lock Active ✓', 'लॉक चालू ✓') : t('Paused', 'बंद')} ·{' '}
-                      {lastSecLog ? lastSecLog.city : client.city}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowBiometricDetails((prev) => !prev)}
-                  className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 hover:border-amber-300 text-slate-900 dark:text-slate-100 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  <span>{showBiometricDetails ? t('Hide', 'बंद करें') : t('View All', 'खोलें')}</span>
-                  {showBiometricDetails ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              {showBiometricDetails && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 space-y-1.5 text-[11px]">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Biometric Modality:</span>
-                      <strong className="font-mono text-slate-900 dark:text-slate-100">{bioPrefs.modalityLabel}</strong>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Passkey Status:</span>
-                      <strong className="font-mono text-emerald-700 dark:text-emerald-400">
-                        {bioPrefs.credentialId ? 'WebAuthn Enrolled ✓' : '4-Digit mPIN + Prompt'}
-                      </strong>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Device Fingerprint:</span>
-                      <strong className="font-mono text-slate-900 dark:text-slate-100">{getOrCreateDeviceFingerprint()}</strong>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Last Login City / IP:</span>
-                      <strong className="font-mono text-slate-800 dark:text-slate-200">
-                        {lastSecLog ? `${lastSecLog.city} (${lastSecLog.ipAddress})` : client.city}
-                      </strong>
-                    </div>
-                  </div>
-
-                  {bioMsg && (
-                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300 font-semibold text-[11px]">
-                      {bioMsg}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={bioBusy}
-                      onClick={() => void handleEnrollBiometric()}
-                      className="min-h-[40px] px-3 py-2 bg-amber-100 dark:bg-slate-800 hover:bg-amber-200 dark:hover:bg-slate-700 border border-amber-300 dark:border-slate-700 text-amber-950 dark:text-amber-400 font-bold rounded-xl flex items-center justify-center gap-1.5"
-                    >
-                      <Fingerprint className="w-3.5 h-3.5" />
-                      <span>{bioBusy ? 'Checking...' : bioPrefs.credentialId ? 'Re-Sync Passkey' : 'Enroll Biometric'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleToggleBiometricLock}
-                      className="min-h-[40px] px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl"
-                    >
-                      {bioPrefs.enabled ? 'Disable App Lock' : 'Enable App Lock'}
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleUpdateSecurityPin} className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={4}
-                        value={pinDraft}
-                        onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                        placeholder="4-digit mPIN"
-                        className="w-full min-h-[40px] pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-900 dark:text-slate-100 text-base sm:text-xs"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="min-h-[40px] px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl shrink-0"
-                    >
-                      Save mPIN
-                    </button>
-                  </form>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={gpsBusy}
-                      onClick={() => void handleVerifyGpsLocation()}
-                      className="min-h-[40px] px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-colors"
-                    >
-                      {gpsBusy ? 'Verifying GPS...' : 'Verify GPS Location'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        lockPortalBiometricSession(client.id);
-                        onLockApp?.();
-                      }}
-                      className="min-h-[40px] px-3 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold rounded-xl flex items-center justify-center gap-1.5"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Lock My App Now</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+          {bioMsg && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300 font-semibold">
+              {bioMsg}
             </div>
+          )}
 
-            {/* Cross-Device Cloud Sync Card (Collapsed by default) */}
-            <div className="p-5 bg-gradient-to-br from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border border-amber-200/85 dark:border-slate-800 ring-1 ring-inset ring-white/90 dark:ring-white/5 space-y-3 text-xs shadow-2xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate block">
-                    {t('Cross-Device Cloud Sync', 'क्लाउड सिंक (मोबाइल ↔ लैपटॉप)')}
-                  </strong>
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate block">
-                    {cloudAuth.user
-                      ? `${cloudAuth.user.email}`
-                      : t('Connect Google for cross-device backup', 'Google से सिंक करने के लिए खोलें')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCloudSyncDetails((prev) => !prev)}
-                  className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 hover:border-amber-300 text-slate-900 dark:text-slate-100 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  <span>{showCloudSyncDetails ? t('Hide', 'बंद करें') : t('View All', 'खोलें')}</span>
-                  {showCloudSyncDetails ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              {showCloudSyncDetails && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                  <span className="text-slate-600 dark:text-slate-300 block leading-relaxed">
-                    {cloudAuth.user
-                      ? t(
-                          'Your loan files, notifications, e-Mandate & GRO tickets sync live via Firebase Cloud.',
-                          'आपकी लोन फाइलें, नोटिफिकेशन और टिकट क्लाउड पर लाइव सिंक हैं।'
-                        )
-                      : t(
-                          'Connect Google so your approvals and documents follow you across mobile and laptop devices.',
-                          'अपना Google जोड़ें ताकि किसी भी फोन या लैपटॉप पर फाइल खुल सके।'
-                        )}
-                  </span>
-                  {cloudAuth.user ? (
-                    <button
-                      type="button"
-                      onClick={() => void signOutFromGoogleCloud()}
-                      className="w-full min-h-[40px] px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl"
-                    >
-                      {t('Disconnect Google Sync', 'Google सिंक हटाएं')}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={cloudBusy}
-                      onClick={async () => {
-                        setCloudBusy(true);
-                        try {
-                          await signInWithGoogleCloud();
-                        } finally {
-                          setCloudBusy(false);
-                        }
-                      }}
-                      className="w-full min-h-[42px] px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-extrabold rounded-xl"
-                    >
-                      {cloudBusy ? t('Connecting...', 'कनेक्ट हो रहा है...') : t('Connect Google Cloud Sync', 'Google क्लाउड सिंक जोड़ें')}
-                    </button>
-                  )}
-                </div>
-              )}
+          {savedBanner && (
+            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold">
+              {savedBanner}
             </div>
+          )}
 
-            {/* Quick Account Utilities (Collapsed by default) */}
-            <div className="bg-gradient-to-br from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border border-amber-200/85 dark:border-slate-800 ring-1 ring-inset ring-white/90 dark:ring-white/5 p-5 space-y-3 text-xs shadow-2xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <div className="min-w-0">
-                    <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate block">
-                      {t('Quick Account Utilities', 'त्वरित उपयोगिता')}
-                    </strong>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate block">
-                      {cibilEnabled
-                        ? t('CIBIL Soft Check · Letter Verifier', 'CIBIL जांच · लेटर वेरिफिकेशन')
-                        : t('Official Letter Verifier & Docs', 'आधिकारिक लेटर वेरिफिकेशन')}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowUtilitiesDetails((prev) => !prev)}
-                  className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 hover:border-amber-300 text-slate-900 dark:text-slate-100 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  <span>{showUtilitiesDetails ? t('Hide', 'बंद करें') : t('View All', 'खोलें')}</span>
-                  {showUtilitiesDetails ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              disabled={bioBusy}
+              onClick={() => void handleEnrollBiometric()}
+              className="min-h-[44px] px-4 py-2 bg-amber-100 dark:bg-slate-800 hover:bg-amber-200 dark:hover:bg-slate-700 border border-amber-300 dark:border-slate-700 text-amber-950 dark:text-amber-400 font-bold rounded-xl flex items-center justify-center gap-1.5"
+            >
+              <Fingerprint className="w-4 h-4" />
+              <span>{bioBusy ? 'Checking...' : bioPrefs.credentialId ? 'Re-Sync Passkey' : 'Enroll Biometric'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleBiometricLock}
+              className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl"
+            >
+              {bioPrefs.enabled ? t('Pause App Lock', 'ऐप लॉक बंद करें') : t('Enable App Lock', 'ऐप लॉक चालू करें')}
+            </button>
+          </div>
 
-              {showUtilitiesDetails && (
-                <div className={`pt-3 border-t border-slate-100 dark:border-slate-800 grid ${cibilEnabled ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
-                  {cibilEnabled && (
-                    <button
-                      type="button"
-                      onClick={onGoToCibil}
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-bold text-left"
-                    >
-                      {t('CIBIL Check →', 'CIBIL जांचें →')}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('udaan_open_verifier'))}
-                    className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold text-left"
-                  >
-                    {t('Verify Letter →', 'लेटर जांचें →')}
-                  </button>
-                </div>
-              )}
+          <form onSubmit={handleUpdateSecurityPin} className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinDraft}
+                onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="4-digit mPIN"
+                className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-900 dark:text-slate-100 text-base sm:text-sm"
+              />
             </div>
+            <button
+              type="submit"
+              className="min-h-[44px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl shrink-0"
+            >
+              {t('Save mPIN', 'mPIN सेव करें')}
+            </button>
+          </form>
 
-            {appCfg.showInstallAppBanner !== false && <PWAInstallButton fullWidthCard />}
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={gpsBusy}
+              onClick={() => void handleVerifyGpsLocation()}
+              className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-colors"
+            >
+              {gpsBusy ? t('Verifying GPS...', 'GPS जांच जारी...') : t('Verify GPS Location', 'GPS लोकेशन सत्यापित करें')}
+            </button>
             <button
               type="button"
               onClick={() => {
-                clearClientSession();
-                onLogout();
+                lockPortalBiometricSession(client.id);
+                onLockApp?.();
               }}
-              className="w-full min-h-[48px] py-2.5 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 font-bold text-xs rounded-2xl border border-rose-200 dark:border-rose-800 flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[44px] px-4 py-2 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold rounded-xl flex items-center justify-center gap-1.5"
             >
-              <LogOut className="w-4 h-4" />
-              <span>{t('Logout from Udaan Finance App', 'उड़ान फाइनेंस ऐप से लॉगआउट करें')}</span>
+              <Lock className="w-4 h-4" />
+              <span>{t('Lock App Now', 'अभी ऐप लॉक करें')}</span>
             </button>
           </div>
-        </div>
-
-        {/* Collapsible KYC Document Upload Wizard (Closed by default — opens on View All / Open) */}
-        {appCfg.showKycDocumentWizard !== false && (
-          <div className="bg-gradient-to-br from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border border-amber-200/85 dark:border-slate-800 ring-1 ring-inset ring-white/90 dark:ring-white/5 overflow-hidden shadow-2xs">
-            <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <UploadCloud className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 block truncate">
-                    {t('Step-by-Step KYC & Live Selfie Upload Wizard', 'KYC दस्तावेज़ व लाइव सेल्फी अपलोड विज़ार्ड')}
-                  </strong>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block truncate">
-                    {kycChecklist.length - pendingKycDocsCount}/{kycChecklist.length} {t('Completed · Aadhaar, PAN, Live Selfie & Income Docs', 'पूर्ण · आधार, PAN, सेल्फी व इनकम डॉक्यूमेंट्स')}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInlineKycWizard((prev) => !prev)}
-                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 shrink-0 transition-colors"
-              >
-                <span>{showInlineKycWizard ? t('Hide Wizard', 'बंद करें') : t('View All / Open', 'पूरा खोलें')}</span>
-                {showInlineKycWizard ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
-            </div>
-            {showInlineKycWizard && (
-              <div className="border-t border-slate-200 dark:border-slate-800 p-4 sm:p-5 bg-slate-50/50 dark:bg-slate-950/60">
-                <KycDocumentWizard
-                  client={client}
-                  clientApps={clientApps}
-                  onClientUpdated={onClientUpdated}
-                  onApplyFirstLoan={() =>
-                    onApplyProduct(
-                      'Personal Loan',
-                      Math.min(client.preApprovedLimit, 500000),
-                      showPartners ? client.preferredPartner : 'Best Match'
-                    )
-                  }
-                  onViewLoanStatus={onViewLoanStatus}
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Collapsible RM Digital ID & Grievance Desk (Closed by default — opens on View All / Open) */}
-        <div className="bg-gradient-to-br from-[#FFFFFF] via-[#FDFCF8] to-[#FFF6E0]/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border border-amber-200/85 dark:border-slate-800 ring-1 ring-inset ring-white/90 dark:ring-white/5 overflow-hidden shadow-2xs">
-          <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center shrink-0">
-                <ShieldAlert className="w-5 h-5 text-amber-700 dark:text-amber-400" />
-              </div>
-              <div className="min-w-0">
-                <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 block truncate">
-                  {t('Dedicated RM Digital ID & Grievance Desk', 'आपका RM डिजिटल ID और शिकायत निवारण डेस्क')}
-                </strong>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block truncate">
-                  RM {cms.rmDirectory[0]?.name || 'Shivam Singh Rajput'} ({cms.rmDirectory[0]?.code || 'UF-RM101'}) · {cms.groSla} GRO SLA
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowInlineRmDesk((prev) => !prev)}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-300 font-extrabold text-xs flex items-center gap-1.5 shrink-0 transition-colors"
-            >
-              <span>{showInlineRmDesk ? t('Hide Desk', 'बंद करें') : t('View All / Open', 'पूरा खोलें')}</span>
-              {showInlineRmDesk ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-          </div>
-          {showInlineRmDesk && (
-            <div className="border-t border-slate-200 dark:border-slate-800 p-4 sm:p-5 bg-slate-50/50 dark:bg-slate-950/60">
-              <RmDigitalIdAndGrievanceDesk
-                applicationId={clientApps[0]?.id || client.id}
-                clientName={`${client.firstName} ${client.lastName}`}
-                clientPhone={client.phone}
-                clientEmail={client.email}
-              />
-            </div>
-          )}
         </div>
       </div>
     );
   }
 
-  /* ==================== SETTINGS DIRECTORY VIEW (SCREENSHOTS 4 & 5) ==================== */
+  /* ==================== SETTINGS DIRECTORY VIEW ==================== */
   if (screen === 'settings') {
     const allSettingsRows: {
-      id: HubScreen | 'lang' | 'logout';
+      id: HubScreen | 'lang' | 'logout' | 'verify_letter';
       label: string;
       icon: React.ElementType;
       right?: string;
       visible: boolean;
     }[] = [
       { id: 'comm_prefs', label: t('Communication Preferences', 'संदेश व अलर्ट सेटिंग्स'), icon: SlidersHorizontal, visible: appCfg.showCommPreferences !== false },
+      { id: 'verify_letter', label: t('Verify Official Sanction Letter', 'सैंक्शन लेटर की सत्यता जांचें'), icon: ShieldCheck, visible: true },
       { id: 'help', label: t('Help & Customer Support', 'सहायता और सपोर्ट'), icon: HelpCircle, visible: appCfg.showHelpSupportShortcut !== false },
       { id: 'about_us', label: t('About Udaan Finance', 'हमारे बारे में (About Us)'), icon: Info, visible: appCfg.showPolicyReader !== false },
       { id: 'legal', label: t('Legal & Fair Practices', 'कानूनी व नियम (Legal)'), icon: Scale, visible: appCfg.showPolicyReader !== false },
@@ -3693,14 +3093,55 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     const settingsRows = allSettingsRows.filter((r) => r.visible);
 
     return (
-      <div className="max-w-2xl mx-auto space-y-4">
+      <div className="max-w-2xl mx-auto space-y-4 pb-8">
         {renderSubHeader(
-          t('Settings', 'सेटिंग्स'),
+          t('Settings & Policies', 'सेटिंग्स और नीतियां'),
           'account',
           <span className="text-[11px] font-mono font-bold text-slate-400">
             {appCfg.appVersionLabel || 'v2.5.0'}
           </span>
         )}
+
+        {/* Cross-Device Google Cloud Sync Card */}
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <strong className="text-sm font-extrabold text-slate-900 dark:text-slate-100 block">
+                {t('Cross-Device Cloud Sync', 'क्लाउड सिंक (मोबाइल ↔ लैपटॉप)')}
+              </strong>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                {cloudAuth.user
+                  ? `${cloudAuth.user.email} · ${t('Active ✓', 'चालू ✓')}`
+                  : t('Sync approvals & KYC across all your devices', 'किसी भी फोन या लैपटॉप पर फाइल खोलें')}
+              </span>
+            </div>
+            {cloudAuth.user ? (
+              <button
+                type="button"
+                onClick={() => void signOutFromGoogleCloud()}
+                className="min-h-[38px] px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl shrink-0"
+              >
+                {t('Disconnect', 'हटाएं')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={cloudBusy}
+                onClick={async () => {
+                  setCloudBusy(true);
+                  try {
+                    await signInWithGoogleCloud();
+                  } finally {
+                    setCloudBusy(false);
+                  }
+                }}
+                className="min-h-[38px] px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl shrink-0"
+              >
+                {cloudBusy ? t('Connecting...', 'जोड़ रहा है...') : t('Connect Google', 'Google जोड़ें')}
+              </button>
+            )}
+          </div>
+        </div>
 
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden shadow-xs">
           {settingsRows.map((row) => {
@@ -3712,6 +3153,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 onClick={() => {
                   if (row.id === 'lang') {
                     setLang(lang === 'en' ? 'hi' : 'en');
+                  } else if (row.id === 'verify_letter') {
+                    window.dispatchEvent(new CustomEvent('udaan_open_verifier'));
                   } else if (row.id === 'logout') {
                     clearClientSession();
                     onLogout();
@@ -3719,7 +3162,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                     setScreen(row.id);
                   }
                 }}
-                className="w-full min-h-[58px] px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-amber-50/40 dark:hover:bg-slate-800/70 transition-colors text-left"
+                className="w-full min-h-[56px] px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-amber-50/40 dark:hover:bg-slate-800/70 transition-colors text-left"
               >
                 <div className="flex items-center gap-3.5">
                   <Icon className={`w-5 h-5 ${row.id === 'logout' ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-400'}`} />

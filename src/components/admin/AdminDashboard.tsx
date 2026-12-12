@@ -1393,6 +1393,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <option value="Business Loan">Business Loan</option>
                   <option value="Two Wheeler Loan">Two Wheeler Loan</option>
                   <option value="Loan Against Property (LAP)">LAP</option>
+                  <option value="Credit Card">Credit Card</option>
                 </select>
 
                 <button

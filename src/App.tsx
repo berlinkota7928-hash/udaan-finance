@@ -91,6 +91,7 @@ import {
   Lock,
   ShieldAlert,
   RefreshCw,
+  CreditCard,
 } from 'lucide-react';
 
 export default function App() {
@@ -116,6 +117,7 @@ export default function App() {
   const [verifierInitialQuery, setVerifierInitialQuery] = useState<string>('');
   const [showAutoInstallBanner, setShowAutoInstallBanner] = useState<boolean>(false);
   const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
+  const [appConfig, setAppConfig] = useState(() => getAppConfig());
   const [isFullDisplay, setIsFullDisplay] = useState<boolean>(() => {
     try {
       return localStorage.getItem('udaan_full_display_view') === 'true';
@@ -611,6 +613,22 @@ export default function App() {
       setIsApplyModalOpen(true);
     };
 
+    const handleOpenCreditCard = (e: Event) => {
+      const detail = (e as CustomEvent<{ amount?: number }>).detail;
+      const liveCfg = getAppConfig();
+      const maxLim = liveCfg.creditCardMaxLimit ?? 500000;
+      const minLim = liveCfg.creditCardMinLimit ?? 25000;
+      const chosenAmt = detail?.amount
+        ? Math.min(maxLim, Math.max(minLim, detail.amount))
+        : Math.min(maxLim, Math.max(minLim, 150000));
+      setApplyDefaultLoanType('Credit Card');
+      setApplyDefaultAmount(chosenAmt);
+      setApplyDefaultTenure(12);
+      setApplyDefaultPartner(getShowLendingPartners() ? 'Axis Bank' : 'Best Match');
+      setPrefillForApply(loggedInClient);
+      setIsApplyModalOpen(true);
+    };
+
     const handleOpenVerifier = (e: Event) => {
       const detail = (e as CustomEvent<{ query?: string }>).detail;
       if (detail?.query) setVerifierInitialQuery(detail.query);
@@ -618,6 +636,7 @@ export default function App() {
     };
 
     const handleStorageSync = () => {
+      setAppConfig(getAppConfig());
       const updatedSession = getActiveClientSession();
       setLoggedInClient((prev) => {
         if (prev === updatedSession) return prev;
@@ -632,11 +651,13 @@ export default function App() {
 
     window.addEventListener('vittriddhi_open_new_application', handleOpenNew);
     window.addEventListener('udaan_open_instant_loan', handleOpenInstantMicro);
+    window.addEventListener('udaan_open_credit_card', handleOpenCreditCard);
     window.addEventListener('udaan_open_verifier', handleOpenVerifier);
     window.addEventListener('vittriddhi_storage_update', handleStorageSync);
     return () => {
       window.removeEventListener('vittriddhi_open_new_application', handleOpenNew);
       window.removeEventListener('udaan_open_instant_loan', handleOpenInstantMicro);
+      window.removeEventListener('udaan_open_credit_card', handleOpenCreditCard);
       window.removeEventListener('udaan_open_verifier', handleOpenVerifier);
       window.removeEventListener('vittriddhi_storage_update', handleStorageSync);
     };
@@ -1022,6 +1043,25 @@ export default function App() {
                       >
                         <span>Track Existing File</span>
                       </button>
+
+                      {appConfig.showCreditCardChecker !== false && (
+                        <button
+                          onClick={() => {
+                            const maxLim = appConfig.creditCardMaxLimit ?? 500000;
+                            const minLim = appConfig.creditCardMinLimit ?? 25000;
+                            setApplyDefaultLoanType('Credit Card');
+                            setApplyDefaultAmount(Math.min(maxLim, Math.max(minLim, 150000)));
+                            setApplyDefaultTenure(12);
+                            setApplyDefaultPartner(showPartners ? 'Axis Bank' : 'Best Match');
+                            setPrefillForApply(loggedInClient);
+                            setIsApplyModalOpen(true);
+                          }}
+                          className="min-h-[48px] px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm rounded-xl border border-indigo-400/50 transition-colors flex items-center gap-2 shadow-sm"
+                        >
+                          <CreditCard className="w-4 h-4 shrink-0" />
+                          <span>{appConfig.creditCardCtaLabel || 'Check Credit Limit →'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </section>

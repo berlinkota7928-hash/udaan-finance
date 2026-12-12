@@ -6,7 +6,8 @@ export type LoanType =
   | 'Two Wheeler Loan'
   | 'Home Loan'
   | 'Loan Against Property (LAP)'
-  | 'MSME / Machinery Loan';
+  | 'MSME / Machinery Loan'
+  | 'Credit Card';
 
 export type LendingPartnerName =
   | 'Aditya Birla Capital'
@@ -333,7 +334,7 @@ export interface LoanProductConfig {
   maxAmountNumeric: number;
   tenureOrRateSubtext: string;
   ctaLabel: 'Get now' | 'Apply now' | 'Know more';
-  iconType: 'personal' | 'instant_cash' | 'mutual_fund' | 'business' | 'two_wheeler' | 'property';
+  iconType: 'personal' | 'instant_cash' | 'mutual_fund' | 'business' | 'two_wheeler' | 'property' | 'credit_card';
   isEnabled: boolean;
   defaultPartner: LendingPartnerName | 'Best Match';
 }
@@ -354,6 +355,16 @@ export interface AppAdminConfig {
   showBorrowerQrPass?: boolean;
   showHelpSupportShortcut?: boolean;
   showCibilChecker?: boolean;
+  showCreditCardChecker?: boolean;
+  creditCardProgramTitle?: string;
+  creditCardMaxLimit?: number;
+  creditCardMinLimit?: number;
+  creditCardCashbackText?: string;
+  creditCardDefaultPartner?: string;
+  creditCardBadgeText?: string;
+  creditCardCtaLabel?: string;
+  creditCardAnnualFeeText?: string;
+  creditCardEligibilityNote?: string;
   showBankCompare?: boolean;
   showEmiCalculator?: boolean;
   showRepaymentPlanner?: boolean;

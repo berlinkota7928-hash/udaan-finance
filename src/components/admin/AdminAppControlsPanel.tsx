@@ -37,6 +37,7 @@ import {
   Smartphone,
   ToggleRight,
   QrCode,
+  CreditCard,
   Upload,
   RotateCcw,
   Fingerprint,
@@ -513,6 +514,11 @@ export const AdminAppControlsPanel: React.FC = () => {
       desc: 'Referral code sharing & cash bonus strip',
     },
     {
+      key: 'showCreditCardChecker',
+      label: 'Lifetime Free Credit Card & Limit Checker',
+      desc: 'Instant credit card limit & Rupay/Visa card application widget',
+    },
+    {
       key: 'showRewardPoints',
       label: 'Udaan Reward Points Wallet',
       desc: 'Loyalty points wallet redeemable against fees',
@@ -910,6 +916,219 @@ export const AdminAppControlsPanel: React.FC = () => {
                 <option value="Business Owner / MSME">Business Owner / MSME</option>
               </select>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Credit Card Program & Check Credit Limit Settings */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-indigo-200 dark:border-indigo-700/60 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <CreditCard className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                <span>Credit Card Program &amp; Bottom &quot;Check Credit Limit&quot; Settings</span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                    config.showCreditCardChecker !== false
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {config.showCreditCardChecker !== false ? 'LIVE AT BOTTOM' : 'HIDDEN'}
+                </span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Yahan se Credit Card offer, Limit Range, Badge, Cashback aur Button text edit karke Save karein — sab kuch Client App ke niche &quot;Check Credit Limit&quot; me live update &amp; save hota hai.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() =>
+                handleQuickToggle(
+                  'showCreditCardChecker',
+                  'Credit Card & Check Credit Limit',
+                  true
+                )
+              }
+              className={`min-h-[38px] px-3.5 py-2 rounded-xl font-black text-xs transition-colors whitespace-nowrap ${
+                config.showCreditCardChecker !== false
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-800 dark:text-slate-100'
+              }`}
+            >
+              {config.showCreditCardChecker !== false ? 'Widget: ON' : 'Widget: OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const safeMin = Math.max(5000, Number(config.creditCardMinLimit) || 25000);
+                const safeMax = Math.max(safeMin, Number(config.creditCardMaxLimit) || 500000);
+                const updatedProducts = config.loanProducts.map((p) =>
+                  p.id === 'prod-credit-card'
+                    ? {
+                        ...p,
+                        maxAmountNumeric: safeMax,
+                        maxAmountDisplay: formatINR(safeMax),
+                        tenureOrRateSubtext:
+                          config.creditCardCashbackText || p.tenureOrRateSubtext,
+                      }
+                    : p
+                );
+                const nextConfig: AppAdminConfig = {
+                  ...config,
+                  creditCardMinLimit: safeMin,
+                  creditCardMaxLimit: safeMax,
+                  loanProducts: updatedProducts,
+                };
+                setConfig(nextConfig);
+                saveAppConfig(nextConfig);
+                flashNotice(
+                  'Credit Card & Check Credit Limit settings saved & synced live across Admin, Client App & Website!'
+                );
+              }}
+              className="min-h-[38px] px-4 py-2 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-400 dark:text-slate-950 font-black text-xs rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save &amp; Publish Credit Card</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Card Program Title
+            </label>
+            <input
+              type="text"
+              value={config.creditCardProgramTitle ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardProgramTitle: e.target.value })}
+              placeholder="Lifetime Free Credit Card & Pre-Approved Limit"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Card Variant / Brand Name
+            </label>
+            <input
+              type="text"
+              value={config.creditCardDefaultPartner ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardDefaultPartner: e.target.value })}
+              placeholder="Udaan Platinum Visa Card"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Top Highlight Badge
+            </label>
+            <input
+              type="text"
+              value={config.creditCardBadgeText ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardBadgeText: e.target.value })}
+              placeholder="Lifetime Free · ₹0 Joining Fee"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Minimum Card Limit (₹)
+            </label>
+            <input
+              type="number"
+              min={5000}
+              step={5000}
+              value={config.creditCardMinLimit ?? 25000}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  creditCardMinLimit: Math.max(5000, Number(e.target.value) || 25000),
+                })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono font-bold tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Max Pre-Approved Limit (₹)
+            </label>
+            <input
+              type="number"
+              min={10000}
+              step={10000}
+              value={config.creditCardMaxLimit ?? 500000}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  creditCardMaxLimit: Math.max(10000, Number(e.target.value) || 500000),
+                })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono font-bold tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              CTA Button Text
+            </label>
+            <input
+              type="text"
+              value={config.creditCardCtaLabel ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardCtaLabel: e.target.value })}
+              placeholder="Check Credit Limit →"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Rewards / Cashback Subtext
+            </label>
+            <input
+              type="text"
+              value={config.creditCardCashbackText ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardCashbackText: e.target.value })}
+              placeholder="5% Cashback on Shopping, Fuel & Dining"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Annual / Joining Fee Note
+            </label>
+            <input
+              type="text"
+              value={config.creditCardAnnualFeeText ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardAnnualFeeText: e.target.value })}
+              placeholder="₹0 Joining & ₹0 Annual Fee"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Eligibility &amp; Soft-Check Note
+            </label>
+            <input
+              type="text"
+              value={config.creditCardEligibilityNote ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardEligibilityNote: e.target.value })}
+              placeholder="Instant soft limit check · Zero CIBIL impact"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
           </div>
         </div>
       </div>

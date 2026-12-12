@@ -82,6 +82,9 @@ const EligibilityJourneyView = lazy(() =>
 const HelpDeskFAQView = lazy(() =>
   import('./HelpDeskFAQView').then((m) => ({ default: m.HelpDeskFAQView }))
 );
+const CreditCardLimitChecker = lazy(() =>
+  import('./CreditCardLimitChecker').then((m) => ({ default: m.CreditCardLimitChecker }))
+);
 import { useLanguage } from '../../utils/i18n';
 import { useTheme } from '../../utils/theme';
 import { PWAInstallButton } from '../common/PWAInstallButton';
@@ -96,6 +99,7 @@ import {
   Home,
   FileCheck2,
   User,
+  CreditCard,
   ChevronRight,
   ChevronLeft,
   Zap,
@@ -771,6 +775,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
   const [showStatusActiveRow, setShowStatusActiveRow] = useState<boolean>(false);
   const [showSavedLetters, setShowSavedLetters] = useState<boolean>(false);
 
+  // Bottom Check Credit Limit (Credit Card) Interactive Flow Toggle
+  const [isCreditCardCheckerOpen, setIsCreditCardCheckerOpen] = useState<boolean>(false);
+
   useEffect(() => {
     if (isHeroGalleryOpen) return;
     const timer = window.setInterval(() => {
@@ -1295,6 +1302,23 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         action: () => openProfileTab(),
       },
       {
+        id: 'tool-credit-limit',
+        title: t('Check Credit Limit (Lifetime Free Card)', 'क्रेडिट कार्ड लिमिट जांचें (Check Credit Limit)'),
+        subtitle:
+          appConfig.creditCardProgramTitle ||
+          t('Instant Credit Card Limit Check · Zero CIBIL Impact', 'तुरंत क्रेडिट कार्ड लिमिट जांचें · बिना CIBIL असर'),
+        keywords: 'credit card check credit limit visa rupay platinum cashback lifetime free',
+        action: () => {
+          setSubTab('home');
+          setIsCreditCardCheckerOpen(true);
+          setTimeout(() => {
+            document
+              .getElementById('check-credit-limit-section')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        },
+      },
+      {
         id: 'tool-verify',
         title: t('Verify Official Sanction Letter (QR/Checksum)', 'असली सैंक्शन लेटर जांचें'),
         subtitle: t('Verify authenticity of any Udaan Finance letter', 'सैंक्शन लेटर की सत्यता जांचें'),
@@ -1307,13 +1331,14 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         (item.id !== 'tool-emi' || (canShowCibil && appConfig.showEmiCalculator !== false)) &&
         (item.id !== 'tool-repayment' || (canShowCibil && appConfig.showRepaymentPlanner !== false)) &&
         (item.id !== 'tool-kyc-wizard' || appConfig.showKycDocumentWizard !== false) &&
+        (item.id !== 'tool-credit-limit' || appConfig.showCreditCardChecker !== false) &&
         (item.title.toLowerCase().includes(q) ||
           item.subtitle.toLowerCase().includes(q) ||
           item.keywords.includes(q))
     );
 
     return { matchedApps, matchedProducts, matchedPartners, quickTools };
-  }, [searchQuery, clientApps, appConfig.loanProducts, appConfig.showCibilChecker, appConfig.showEmiCalculator, appConfig.showRepaymentPlanner, appConfig.showKycDocumentWizard, partners, canShowCibil, showPartners]);
+  }, [searchQuery, clientApps, appConfig.loanProducts, appConfig.showCibilChecker, appConfig.showEmiCalculator, appConfig.showRepaymentPlanner, appConfig.showKycDocumentWizard, appConfig.showCreditCardChecker, appConfig.creditCardProgramTitle, partners, canShowCibil, showPartners]);
 
   const renderProductIcon = (type: LoanProductConfig['iconType']) => {
     switch (type) {
@@ -1345,6 +1370,12 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         return (
           <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/70 flex items-center justify-center text-indigo-700 dark:text-indigo-300 shrink-0">
             <Bike className="w-5 h-5" />
+          </div>
+        );
+      case 'credit_card':
+        return (
+          <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/70 flex items-center justify-center text-blue-700 dark:text-blue-300 shrink-0">
+            <CreditCard className="w-5 h-5" />
           </div>
         );
       case 'property':
@@ -2119,7 +2150,8 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               return (
                 prod.iconType === 'personal' ||
                 prod.iconType === 'instant_cash' ||
-                prod.iconType === 'business'
+                prod.iconType === 'business' ||
+                prod.iconType === 'credit_card'
               );
             }
             if (productFilter === 'secured') {
@@ -3484,6 +3516,21 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   </div>
                 )}
               </div>
+            )}
+
+            {/* 6. BOTTOM CREDIT CARD & INTERACTIVE "CHECK CREDIT LIMIT" SECTION (ADMIN EDITABLE) */}
+            {appConfig.showCreditCardChecker !== false && (
+              <Suspense fallback={null}>
+                <CreditCardLimitChecker
+                  client={client}
+                  appConfig={appConfig}
+                  showPartners={showPartners}
+                  isOpen={isCreditCardCheckerOpen}
+                  onToggleOpen={setIsCreditCardCheckerOpen}
+                  onClientUpdated={onClientUpdated}
+                  onApplyProduct={onApplyProduct}
+                />
+              </Suspense>
             )}
           </div>
           );

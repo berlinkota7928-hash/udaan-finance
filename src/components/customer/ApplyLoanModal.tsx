@@ -97,6 +97,7 @@ import {
   Languages,
   Volume2,
   Zap,
+  CreditCard,
 } from 'lucide-react';
 
 interface ApplyLoanModalProps {
@@ -384,6 +385,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     setLoanType(defaultLoanType);
     setAmount(defaultAmount);
     setTenure(defaultTenure);
+    if (defaultLoanType === 'Credit Card') {
+      setPurpose('Credit Card Limit & Daily Spends');
+    }
     setPreferredPartner(defaultPartner);
     setIsPurposePickerOpen(false);
     setIsCustomPurposeMode(false);
@@ -1905,12 +1909,16 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     {[
                       'Personal Loan',
                       'Instant Cash Loan',
+                      'Credit Card',
                       'Loan Against Mutual Funds',
                       'Business Loan',
                       'Two Wheeler Loan',
                       'Loan Against Property (LAP)',
                       'MSME / Machinery Loan',
-                    ].map((type) => (
+                    ].map((type) => {
+                      const ccMin = appConfig.creditCardMinLimit ?? 25000;
+                      const ccMax = appConfig.creditCardMaxLimit ?? 500000;
+                      return (
                       <button
                         key={type}
                         type="button"
@@ -1921,6 +1929,14 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                               prev >= 10000 && prev <= 100000 ? prev : 50000
                             );
                             setTenure((prev) => (prev > 18 ? 12 : prev));
+                          } else if (type === 'Credit Card') {
+                            setAmount((prev) =>
+                              prev >= ccMin && prev <= ccMax ? prev : Math.min(ccMax, Math.max(ccMin, 150000))
+                            );
+                            setTenure(12);
+                            if (!purpose.trim()) {
+                              setPurpose('Credit Card Limit & Daily Spends');
+                            }
                           }
                         }}
                         className={`min-h-[44px] p-2.5 rounded-xl border text-left font-bold transition-all ${
@@ -1929,14 +1945,23 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
                         }`}
                       >
-                        <span>{type}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          {type === 'Credit Card' && <CreditCard className="w-3.5 h-3.5 shrink-0" />}
+                          <span>{type}</span>
+                        </span>
                         {type === 'Instant Cash Loan' && (
                           <span className="block text-[10px] font-mono text-emerald-800 dark:text-emerald-950 font-extrabold mt-0.5">
                             ₹10,000 – ₹1,00,000
                           </span>
                         )}
+                        {type === 'Credit Card' && (
+                          <span className="block text-[10px] font-mono text-indigo-800 dark:text-indigo-950 font-extrabold mt-0.5">
+                            {appConfig.creditCardAnnualFeeText || 'Lifetime Free · ₹0 Fee'}
+                          </span>
+                        )}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1945,12 +1970,20 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
                       {loanType === 'Instant Cash Loan'
                         ? t('Requested Instant Loan (₹10,000 – ₹1,00,000)', 'इंस्टेंट लोन राशि (₹10,000 – ₹1,00,000)')
+                        : loanType === 'Credit Card'
+                        ? t('Requested Credit Card Limit (₹)', 'क्रेडिट कार्ड की अनुमानित लिमिट (₹)')
                         : t('Requested Loan Amount (₹)', 'लोन राशि (₹)')}
                     </label>
                     <input
                       type="number"
-                      min={10000}
-                      max={loanType === 'Instant Cash Loan' ? 100000 : 10000000}
+                      min={loanType === 'Credit Card' ? appConfig.creditCardMinLimit ?? 25000 : 10000}
+                      max={
+                        loanType === 'Instant Cash Loan'
+                          ? 100000
+                          : loanType === 'Credit Card'
+                          ? appConfig.creditCardMaxLimit ?? 500000
+                          : 10000000
+                      }
                       step={5000}
                       value={amount}
                       onChange={(e) => setAmount(Number(e.target.value))}
@@ -1960,6 +1993,11 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 mt-2">
                       {(loanType === 'Instant Cash Loan'
                         ? [10000, 25000, 50000, 75000, 100000]
+                        : loanType === 'Credit Card'
+                        ? [25000, 50000, 100000, 250000, appConfig.creditCardMaxLimit ?? 500000].filter(
+                            (v, i, arr) =>
+                              v <= (appConfig.creditCardMaxLimit ?? 500000) && arr.indexOf(v) === i
+                          )
                         : [10000, 50000, 100000, 500000, 1000000]
                       ).map((preset) => (
                         <button
@@ -1980,7 +2018,9 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
 
                   <div>
                     <label className="text-slate-700 dark:text-slate-300 font-bold block mb-1">
-                      Repayment Tenure
+                      {loanType === 'Credit Card'
+                        ? t('Preferred Card EMI / Flexi Plan', 'कार्ड EMI / रीपेमेंट विकल्प')
+                        : 'Repayment Tenure'}
                     </label>
                     <select
                       value={tenure}
