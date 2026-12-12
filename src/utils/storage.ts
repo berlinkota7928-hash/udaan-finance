@@ -1029,6 +1029,31 @@ function normalizeAppOnboardingPolicy(cfg: AppAdminConfig): {
   };
 }
 
+function mergeBuiltInLoanProducts(rawProducts: unknown): AppAdminConfig['loanProducts'] {
+  let loanProducts = Array.isArray(rawProducts)
+    ? [...rawProducts]
+    : [...DEFAULT_APP_CONFIG.loanProducts];
+  const defaultInstantCash = DEFAULT_APP_CONFIG.loanProducts.find(
+    (p) => p.id === 'prod-instant-cash'
+  );
+  if (defaultInstantCash && !loanProducts.some((p) => p.id === 'prod-instant-cash')) {
+    const personalIdx = loanProducts.findIndex((p) => p.id === 'prod-personal');
+    const insertAt = personalIdx >= 0 ? personalIdx + 1 : 0;
+    loanProducts = [
+      ...loanProducts.slice(0, insertAt),
+      defaultInstantCash,
+      ...loanProducts.slice(insertAt),
+    ];
+  }
+  const defaultCreditCard = DEFAULT_APP_CONFIG.loanProducts.find(
+    (p) => p.id === 'prod-credit-card'
+  );
+  if (defaultCreditCard && !loanProducts.some((p) => p.id === 'prod-credit-card')) {
+    loanProducts = [...loanProducts, defaultCreditCard];
+  }
+  return loanProducts;
+}
+
 export function getAppConfig(): AppAdminConfig {
   try {
     const raw = localStorage.getItem(APP_CONFIG_KEY);
@@ -1037,27 +1062,7 @@ export function getAppConfig(): AppAdminConfig {
       return DEFAULT_APP_CONFIG;
     }
     const parsed = JSON.parse(raw) as Partial<AppAdminConfig>;
-    let loanProducts = Array.isArray(parsed.loanProducts)
-      ? parsed.loanProducts
-      : DEFAULT_APP_CONFIG.loanProducts;
-    const defaultInstantCash = DEFAULT_APP_CONFIG.loanProducts.find(
-      (p) => p.id === 'prod-instant-cash'
-    );
-    if (defaultInstantCash && !loanProducts.some((p) => p.id === 'prod-instant-cash')) {
-      const personalIdx = loanProducts.findIndex((p) => p.id === 'prod-personal');
-      const insertAt = personalIdx >= 0 ? personalIdx + 1 : 0;
-      loanProducts = [
-        ...loanProducts.slice(0, insertAt),
-        defaultInstantCash,
-        ...loanProducts.slice(insertAt),
-      ];
-    }
-    const defaultCreditCard = DEFAULT_APP_CONFIG.loanProducts.find(
-      (p) => p.id === 'prod-credit-card'
-    );
-    if (defaultCreditCard && !loanProducts.some((p) => p.id === 'prod-credit-card')) {
-      loanProducts = [...loanProducts, defaultCreditCard];
-    }
+    const loanProducts = mergeBuiltInLoanProducts(parsed.loanProducts);
     const merged: AppAdminConfig = {
       ...DEFAULT_APP_CONFIG,
       ...parsed,
@@ -1089,13 +1094,14 @@ export function saveAppConfig(config: AppAdminConfig): void {
 export async function refreshAppAdminConfigFromCloudSafe(): Promise<AppAdminConfig | null> {
   const cloudCfg = await fetchAppAdminConfigFromCloud();
   if (!cloudCfg) return null;
+  const localCfg = getAppConfig();
   const merged: AppAdminConfig = {
     ...DEFAULT_APP_CONFIG,
-    ...getAppConfig(),
+    ...localCfg,
     ...cloudCfg,
-    loanProducts: Array.isArray(cloudCfg.loanProducts)
-      ? cloudCfg.loanProducts
-      : getAppConfig().loanProducts,
+    loanProducts: mergeBuiltInLoanProducts(
+      Array.isArray(cloudCfg.loanProducts) ? cloudCfg.loanProducts : localCfg.loanProducts
+    ),
   };
   const { config: normalized } = normalizeAppOnboardingPolicy(merged);
   localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
@@ -2524,7 +2530,13 @@ export function applyCloudSnapshotWebsiteCms(cfg: WebsiteCmsConfig): void {
 }
 
 export function applyCloudSnapshotAppConfig(cfg: AppAdminConfig): void {
-  localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(cfg));
+  const merged: AppAdminConfig = {
+    ...DEFAULT_APP_CONFIG,
+    ...cfg,
+    loanProducts: mergeBuiltInLoanProducts(cfg?.loanProducts),
+  };
+  const { config: normalized } = normalizeAppOnboardingPolicy(merged);
+  localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
   emitUpdate();
 }
 

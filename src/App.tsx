@@ -39,6 +39,7 @@ const AdminLoginModal = lazy(() =>
   import('./components/auth/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
 );
 import { OnboardingWelcomeScreen } from './components/customer/OnboardingWelcomeScreen';
+import { CreditCardLimitChecker } from './components/customer/CreditCardLimitChecker';
 import { LendingPartnerName, LoanType, RegisteredClient } from './types/loan';
 import {
   applyCloudSnapshotAppConfig,
@@ -114,6 +115,7 @@ export default function App() {
   const [clientAuthMode, setClientAuthMode] = useState<'login' | 'register'>('register');
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState<boolean>(false);
   const [isVerifierOpen, setIsVerifierOpen] = useState<boolean>(false);
+  const [isPublicCreditCardOpen, setIsPublicCreditCardOpen] = useState<boolean>(false);
   const [verifierInitialQuery, setVerifierInitialQuery] = useState<string>('');
   const [showAutoInstallBanner, setShowAutoInstallBanner] = useState<boolean>(false);
   const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
@@ -1046,16 +1048,7 @@ export default function App() {
 
                       {appConfig.showCreditCardChecker !== false && (
                         <button
-                          onClick={() => {
-                            const maxLim = appConfig.creditCardMaxLimit ?? 500000;
-                            const minLim = appConfig.creditCardMinLimit ?? 25000;
-                            setApplyDefaultLoanType('Credit Card');
-                            setApplyDefaultAmount(Math.min(maxLim, Math.max(minLim, 150000)));
-                            setApplyDefaultTenure(12);
-                            setApplyDefaultPartner(showPartners ? 'Axis Bank' : 'Best Match');
-                            setPrefillForApply(loggedInClient);
-                            setIsApplyModalOpen(true);
-                          }}
+                          onClick={() => setIsPublicCreditCardOpen(true)}
                           className="min-h-[48px] px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm rounded-xl border border-indigo-400/50 transition-colors flex items-center gap-2 shadow-sm"
                         >
                           <CreditCard className="w-4 h-4 shrink-0" />
@@ -1197,6 +1190,26 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {appConfig.showCreditCardChecker !== false && (
+        <CreditCardLimitChecker
+          client={loggedInClient}
+          appConfig={appConfig}
+          showPartners={showPartners}
+          isOpen={isPublicCreditCardOpen}
+          onToggleOpen={setIsPublicCreditCardOpen}
+          hideEntryCard
+          onClientUpdated={(updated) => setLoggedInClient(updated)}
+          onApplyProduct={(loanType, amount, partner) => {
+            setApplyDefaultLoanType(loanType);
+            setApplyDefaultAmount(amount);
+            setApplyDefaultTenure(12);
+            setApplyDefaultPartner(partner);
+            setPrefillForApply(loggedInClient);
+            setIsApplyModalOpen(true);
+          }}
+        />
+      )}
 
       <SideDisplayControl
         isFullDisplay={isFullDisplay}

@@ -82,9 +82,7 @@ const EligibilityJourneyView = lazy(() =>
 const HelpDeskFAQView = lazy(() =>
   import('./HelpDeskFAQView').then((m) => ({ default: m.HelpDeskFAQView }))
 );
-const CreditCardLimitChecker = lazy(() =>
-  import('./CreditCardLimitChecker').then((m) => ({ default: m.CreditCardLimitChecker }))
-);
+import { CreditCardLimitChecker } from './CreditCardLimitChecker';
 import { useLanguage } from '../../utils/i18n';
 import { useTheme } from '../../utils/theme';
 import { PWAInstallButton } from '../common/PWAInstallButton';
@@ -3015,7 +3013,20 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               </div>
             )}
 
-            {/* 6. INSTANT LOAN OFFERS FOR YOU (ALL 5 PRODUCTS + ALL LOANS / INSTANT / ASSET TABS + VIEW ALL) */}
+            {/* PROMINENT UDAAN CREDIT CARD & CHECK CREDIT LIMIT SECTION */}
+            {appConfig.showCreditCardChecker !== false && (
+              <CreditCardLimitChecker
+                client={client}
+                appConfig={appConfig}
+                showPartners={showPartners}
+                isOpen={isCreditCardCheckerOpen}
+                onToggleOpen={setIsCreditCardCheckerOpen}
+                onClientUpdated={onClientUpdated}
+                onApplyProduct={onApplyProduct}
+              />
+            )}
+
+            {/* 6. INSTANT LOAN OFFERS FOR YOU (ALL PRODUCTS + ALL LOANS / INSTANT / ASSET TABS + VIEW ALL) */}
             <div id="instant-loan-offers-section" className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-0.5">
                 <div className="flex items-start justify-between gap-2">
@@ -3104,13 +3115,17 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     return (
                       <div
                         key={prod.id}
-                        onClick={() =>
+                        onClick={() => {
+                          if (prod.loanType === 'Credit Card' && appConfig.showCreditCardChecker !== false) {
+                            setIsCreditCardCheckerOpen(true);
+                            return;
+                          }
                           onApplyProduct(
                             prod.loanType,
                             Math.min(prod.maxAmountNumeric, client.preApprovedLimit || 500000),
                             showPartners ? prod.defaultPartner : 'Best Match'
-                          )
-                        }
+                          );
+                        }}
                         className="bg-gradient-to-br from-[#FFFDF8] via-white to-[#FFF8E3] dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 rounded-2xl border border-amber-200/90 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500/70 transition-all cursor-pointer overflow-hidden shadow-xs group"
                       >
                         <div className="px-4 py-2.5 bg-gradient-to-r from-[#FFF6D6]/90 via-[#FFFBF0] to-white dark:from-slate-800/80 dark:to-slate-900 border-b border-amber-100 dark:border-slate-800 flex items-center justify-between gap-2">
@@ -3170,6 +3185,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              if (prod.loanType === 'Credit Card' && appConfig.showCreditCardChecker !== false) {
+                                setIsCreditCardCheckerOpen(true);
+                                return;
+                              }
                               onApplyProduct(
                                 prod.loanType,
                                 Math.min(prod.maxAmountNumeric, client.preApprovedLimit || 500000),
@@ -3518,20 +3537,6 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               </div>
             )}
 
-            {/* 6. BOTTOM CREDIT CARD & INTERACTIVE "CHECK CREDIT LIMIT" SECTION (ADMIN EDITABLE) */}
-            {appConfig.showCreditCardChecker !== false && (
-              <Suspense fallback={null}>
-                <CreditCardLimitChecker
-                  client={client}
-                  appConfig={appConfig}
-                  showPartners={showPartners}
-                  isOpen={isCreditCardCheckerOpen}
-                  onToggleOpen={setIsCreditCardCheckerOpen}
-                  onClientUpdated={onClientUpdated}
-                  onApplyProduct={onApplyProduct}
-                />
-              </Suspense>
-            )}
           </div>
           );
         })()}
@@ -4697,6 +4702,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             }}
             onApplyProduct={onApplyProduct}
             onGoToCibil={openCibilTools}
+            onOpenCreditCard={() => {
+              setSubTab('home');
+              setIsCreditCardCheckerOpen(true);
+              window.setTimeout(() => {
+                document
+                  .getElementById('check-credit-limit-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 120);
+            }}
             onViewLoanStatus={(appId) => openStatusTracker(appId)}
             onLockApp={handleLockPortalNow}
             onLogout={handleSecureLogout}

@@ -26,12 +26,13 @@ import { useLanguage } from '../../utils/i18n';
 type CardFlowStep = 'intro' | 'name' | 'dob' | 'pan' | 'confirm' | 'result';
 
 interface CreditCardLimitCheckerProps {
-  client: RegisteredClient;
+  client?: RegisteredClient | null;
   appConfig: AppAdminConfig;
   showPartners: boolean;
   isOpen: boolean;
   onToggleOpen: (nextOpen: boolean) => void;
-  onClientUpdated: (updated: RegisteredClient) => void;
+  onClientUpdated?: (updated: RegisteredClient) => void;
+  hideEntryCard?: boolean;
   onApplyProduct: (
     loanType: LoanType,
     amount: number,
@@ -90,6 +91,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
   isOpen,
   onToggleOpen,
   onClientUpdated,
+  hideEntryCard = false,
   onApplyProduct,
 }) => {
   const { t } = useLanguage();
@@ -103,12 +105,14 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
   const cardBrandTitle =
     appConfig.creditCardDefaultPartner || 'Udaan Platinum Card';
 
-  const initialFullName = `${client.firstName || ''} ${client.lastName || ''}`.trim();
+  const initialFullName = client
+    ? `${client.firstName || ''} ${client.lastName || ''}`.trim()
+    : '';
 
   const [step, setStep] = useState<CardFlowStep>('intro');
   const [fullName, setFullName] = useState<string>(initialFullName);
   const [dob, setDob] = useState<string>('');
-  const [pan, setPan] = useState<string>((client.panNumber || '').toUpperCase());
+  const [pan, setPan] = useState<string>((client?.panNumber || '').toUpperCase());
   const [consentAccepted, setConsentAccepted] = useState<boolean>(true);
   const [showConsentInfo, setShowConsentInfo] = useState<boolean>(false);
 
@@ -119,19 +123,22 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
   const [panSheetError, setPanSheetError] = useState<string | null>(null);
 
   // Income & Limit calculation state (Final Result step)
-  const [monthlyIncome, setMonthlyIncome] = useState<number>(client.monthlySalary || 45000);
+  const [monthlyIncome, setMonthlyIncome] = useState<number>(client?.monthlySalary || 45000);
   const [employmentType, setEmploymentType] = useState<RegisteredClient['employmentType']>(
-    client.employmentType || 'Salaried'
+    client?.employmentType || 'Salaried'
   );
   const [existingEmis, setExistingEmis] = useState<number>(0);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setStep('intro');
+      return;
+    }
     setFullName((prev) => prev || initialFullName);
-    setPan((prev) => prev || (client.panNumber || '').toUpperCase());
-    setMonthlyIncome((prev) => prev || client.monthlySalary || 45000);
-    setEmploymentType(client.employmentType || 'Salaried');
-  }, [isOpen, initialFullName, client.panNumber, client.monthlySalary, client.employmentType]);
+    setPan((prev) => prev || (client?.panNumber || '').toUpperCase());
+    setMonthlyIncome((prev) => prev || client?.monthlySalary || 45000);
+    setEmploymentType(client?.employmentType || 'Salaried');
+  }, [isOpen, initialFullName, client?.panNumber, client?.monthlySalary, client?.employmentType]);
 
   const computeEligibleCardLimit = () => {
     const netIncome = Math.max(8000, Number(monthlyIncome) || 35000);
@@ -174,8 +181,8 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
 
   const handleProceedToResult = () => {
     if (!consentAccepted) return;
-    // Persist Name & PAN back to client profile if KYC isn't locked
-    if (client.kycStatus !== 'Verified') {
+    // Persist Name & PAN back to client profile when signed in and KYC isn't locked
+    if (client && client.kycStatus !== 'Verified') {
       const parts = fullName.trim().replace(/\s+/g, ' ').split(' ');
       const firstName = parts[0] || client.firstName;
       const lastName = parts.slice(1).join(' ');
@@ -184,7 +191,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
         lastName,
         panNumber: pan.trim().toUpperCase(),
       });
-      if (updated) onClientUpdated(updated);
+      if (updated && onClientUpdated) onClientUpdated(updated);
     }
     setStep('result');
   };
@@ -307,10 +314,15 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
     );
   };
 
+  if (hideEntryCard && !isOpen) {
+    return null;
+  }
+
   return (
-    <div id="check-credit-limit-section">
-      {/* Compact Bottom Entry Card on Home (100% Udaan Finance, clean & uncluttered) */}
-      <div className="rounded-2xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#122952] text-white p-4 sm:p-5 border border-amber-400/35 shadow-md">
+    <div id={hideEntryCard ? undefined : 'check-credit-limit-section'}>
+      {/* Compact Entry Card on Home (100% Udaan Finance, clean & uncluttered) */}
+      {!hideEntryCard && (
+        <div className="rounded-2xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#122952] text-white p-4 sm:p-5 border border-amber-400/35 shadow-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] flex items-center justify-center shrink-0 shadow-sm">
@@ -355,6 +367,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Focused Step-by-Step Udaan Credit Card Experience Modal (Clean UX from Screenshots) */}
       {isOpen && (

@@ -824,6 +824,7 @@ interface FintechAccountAndSettingsHubProps {
   onOpenMyLoan?: () => void;
   onApplyProduct: (loanType: any, amount: number, partner: LendingPartnerName | 'Best Match') => void;
   onGoToCibil: () => void;
+  onOpenCreditCard?: () => void;
   onViewLoanStatus?: (appId: string) => void;
   onLockApp?: () => void;
   onLogout: () => void;
@@ -839,6 +840,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
   onOpenMyLoan,
   onApplyProduct,
   onGoToCibil,
+  onOpenCreditCard,
   onViewLoanStatus,
   onLockApp,
   onLogout,
@@ -2555,7 +2557,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     );
 
     type HubMenuRow = {
-      id: HubScreen | 'cibil';
+      id: HubScreen | 'cibil' | 'credit_card';
       label: string;
       sub?: string;
       rightNote?: string;
@@ -2624,6 +2626,13 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
     const creditAndRewardsRows: HubMenuRow[] = ([
       {
+        id: 'credit_card',
+        label: t('Udaan Credit Card · Check Limit', 'उड़ान क्रेडिट कार्ड · लिमिट जांचें'),
+        rightNote: appCfg.creditCardBadgeText ? t('Lifetime Free', 'लाइफटाइम फ्री') : t('Check Limit', 'जांचें'),
+        icon: CreditCard,
+        visible: appCfg.showCreditCardChecker !== false && Boolean(onOpenCreditCard),
+      },
+      {
         id: 'cibil',
         label: t('Credit Score & Report', 'क्रेडिट स्कोर व रिपोर्ट'),
         rightNote: t('Free Check', 'फ्री जांच'),
@@ -2676,6 +2685,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     const handleHubRowClick = (id: HubMenuRow['id']) => {
       if (id === 'cibil') {
         onGoToCibil();
+      } else if (id === 'credit_card') {
+        onOpenCreditCard?.();
       } else {
         setScreen(id);
       }
