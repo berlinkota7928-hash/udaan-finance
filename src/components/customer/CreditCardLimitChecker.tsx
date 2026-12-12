@@ -4,13 +4,10 @@ import {
   BadgeCheck,
   Calendar,
   Check,
-  ChevronRight,
   CreditCard,
   Edit3,
   Pencil,
   ShieldCheck,
-  Sparkles,
-  Wallet,
   X,
 } from 'lucide-react';
 import type {
@@ -23,7 +20,7 @@ import { updateRegisteredClient } from '../../utils/storage';
 import { formatINR } from '../../utils/formatters';
 import { useLanguage } from '../../utils/i18n';
 
-type CardFlowStep = 'intro' | 'name' | 'dob' | 'pan' | 'confirm' | 'result';
+type CardFlowStep = 'name' | 'dob' | 'pan' | 'confirm' | 'result';
 
 interface CreditCardLimitCheckerProps {
   client?: RegisteredClient | null;
@@ -109,7 +106,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
     ? `${client.firstName || ''} ${client.lastName || ''}`.trim()
     : '';
 
-  const [step, setStep] = useState<CardFlowStep>('intro');
+  const [step, setStep] = useState<CardFlowStep>('name');
   const [fullName, setFullName] = useState<string>(initialFullName);
   const [dob, setDob] = useState<string>('');
   const [pan, setPan] = useState<string>((client?.panNumber || '').toUpperCase());
@@ -131,7 +128,8 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
-      setStep('intro');
+      setStep('name');
+      setIsPanSheetOpen(false);
       return;
     }
     setFullName((prev) => prev || initialFullName);
@@ -197,10 +195,8 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
   };
 
   const handleStepBack = () => {
-    if (step === 'intro') {
+    if (step === 'name') {
       onToggleOpen(false);
-    } else if (step === 'name') {
-      setStep('intro');
     } else if (step === 'dob') {
       setStep('name');
     } else if (step === 'pan') {
@@ -220,59 +216,46 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
     const attachedPanFooter = options?.attachedPanFooter ?? false;
 
     return (
-      <div className="w-full max-w-[360px] mx-auto">
+      <div className="w-full max-w-[350px] mx-auto">
         <div
-          className={`relative overflow-hidden bg-gradient-to-br from-[#07142B] via-[#0F274F] to-[#0A3A2E] text-white p-5 sm:p-6 shadow-xl border border-amber-400/35 ${
+          className={`relative overflow-hidden bg-gradient-to-br from-[#C8FB3A] via-[#96E618] to-[#5CC007] text-[#173A05] p-5 sm:p-6 shadow-[0_14px_34px_-10px_rgba(92,192,7,0.55)] border border-[#7ED312] ${
             attachedPanFooter ? 'rounded-t-2xl' : 'rounded-2xl'
           } aspect-[1.62/1] flex flex-col justify-between`}
         >
-          {/* Subtle geometric card sheen */}
-          <div className="pointer-events-none absolute -right-12 -top-10 w-44 h-44 rounded-full bg-gradient-to-br from-amber-300/20 to-emerald-400/10 blur-xl" />
-          <div className="pointer-events-none absolute right-5 bottom-12 w-24 h-24 rounded-full border border-white/10" />
-          <div className="pointer-events-none absolute right-9 bottom-16 w-16 h-16 rounded-full border border-amber-300/15" />
+          {/* Metallic diagonal light sheen + crisp geometric wing lines like reference card */}
+          <div className="pointer-events-none absolute -left-8 -top-12 w-36 h-[170%] rotate-[22deg] bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+          <div className="pointer-events-none absolute right-2 -top-6 w-36 h-36 rotate-45 border-l-2 border-b-2 border-[#1A4304]/10" />
+          <div className="pointer-events-none absolute right-8 top-4 w-28 h-28 rotate-45 border-l border-b border-[#1A4304]/10" />
 
-          {/* Top Row: Udaan Brand + Card Tier */}
+          {/* Top Row: Udaan Brand (Dark Forest Green on Lime Card) */}
           <div className="relative flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] flex items-center justify-center font-black text-xs shadow-xs">
-                U
-              </div>
-              <div className="leading-none">
-                <span className="text-sm font-black tracking-tight text-white block">
-                  udaan
-                </span>
-                <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">
-                  Finance
-                </span>
-              </div>
+              <span className="text-xl font-black italic tracking-tighter text-[#1F5405] leading-none">
+                udaan
+              </span>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#265E09]/80">
+                Finance
+              </span>
             </div>
-            <span className="text-[10px] font-semibold tracking-wide text-slate-200/90 text-right truncate max-w-[150px]">
+            <span className="text-[10px] font-bold tracking-wide text-[#1D4A07]/80 text-right truncate max-w-[140px]">
               {cardBrandTitle}
             </span>
           </div>
 
-          {/* Card Chip */}
-          <div className="relative flex items-center gap-2 my-auto pt-2">
-            <div className="w-9 h-7 rounded-md bg-gradient-to-br from-amber-200 via-amber-400 to-amber-600/90 border border-amber-100/50 opacity-90" />
-            <span className="text-[10px] font-mono tracking-widest text-emerald-300/90 uppercase">
-              RuPay · UPI Credit
-            </span>
-          </div>
-
-          {/* Bottom Row: Cardholder Name + DOB + Edit Button */}
-          <div className="relative flex items-end justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
+          {/* Bottom Row: Live Cardholder Name + Live DOB + White Edit Pill */}
+          <div className="relative flex items-end justify-between gap-3 pt-6">
+            <div className="min-w-0 space-y-1">
               {fullName.trim() ? (
-                <p className="text-sm sm:text-[15px] font-bold tracking-wide text-white truncate">
+                <p className="text-[15px] sm:text-base font-mono font-semibold tracking-wide text-[#153903] truncate">
                   {fullName.trim()}
                 </p>
               ) : (
-                <p className="text-xs font-medium text-white/40 tracking-wide">
-                  {t('Cardholder Name', 'कार्डधारक का नाम')}
+                <p className="text-xs font-mono text-[#1E4A07]/40 tracking-wide">
+                  {t('Full Name', 'पूरा नाम')}
                 </p>
               )}
               {dob.trim() && (
-                <p className="text-xs font-mono text-amber-200/95 tabular-nums tracking-wider">
+                <p className="text-sm font-mono font-medium text-[#183E05] tabular-nums tracking-wider">
                   {dob.trim()}
                 </p>
               )}
@@ -282,7 +265,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
               <button
                 type="button"
                 onClick={() => setStep('name')}
-                className="min-h-[34px] px-3 py-1 rounded-full bg-white text-slate-950 hover:bg-amber-50 font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shrink-0 transition-colors"
+                className="min-h-[32px] px-3 py-1 rounded-full bg-white text-slate-900 hover:bg-slate-50 font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shrink-0 transition-colors"
               >
                 <Pencil className="w-3 h-3" />
                 <span>{t('Edit', 'बदलें')}</span>
@@ -291,10 +274,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
           </div>
         </div>
 
-        {/* Attached PAN Footer Strip (Screenshot 2) */}
+        {/* Attached PAN Footer Strip (Matches Reference Screenshot 1) */}
         {attachedPanFooter && (
-          <div className="bg-slate-50 dark:bg-slate-800/90 border-x border-b border-slate-200 dark:border-slate-700 rounded-b-2xl px-4 py-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+          <div className="bg-slate-50 dark:bg-slate-800/90 border-x border-b border-slate-200 dark:border-slate-700 rounded-b-2xl px-4 py-3 flex items-center justify-between gap-2 shadow-sm">
+            <div className="flex items-center gap-3 text-xs sm:text-sm">
               <span className="font-semibold text-slate-500 dark:text-slate-400">PAN</span>
               <strong className="font-mono font-extrabold text-slate-900 dark:text-white tracking-wider uppercase">
                 {pan || '----------'}
@@ -304,7 +287,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
               type="button"
               onClick={openPanEditSheet}
               aria-label="Edit PAN number"
-              className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors"
+              className="min-w-[36px] min-h-[36px] rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors"
             >
               <Pencil className="w-4 h-4" />
             </button>
@@ -320,56 +303,56 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
 
   return (
     <div id={hideEntryCard ? undefined : 'check-credit-limit-section'}>
-      {/* Compact Entry Card on Home (100% Udaan Finance, clean & uncluttered) */}
+      {/* Compact Entry Card on Home (Clean Lime-Green Udaan Card Preview) */}
       {!hideEntryCard && (
-        <div className="rounded-2xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#122952] text-white p-4 sm:p-5 border border-amber-400/35 shadow-md">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] flex items-center justify-center shrink-0 shadow-sm">
-              <CreditCard className="w-6 h-6" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                <span className="text-amber-300">
-                  {appConfig.creditCardBadgeText || 'Lifetime Free · ₹0 Joining Fee'}
-                </span>
-                <span className="text-white/30">·</span>
-                <span className="text-slate-300">{cardBrandTitle}</span>
+        <div className="rounded-2xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#0D2E20] text-white p-4 sm:p-5 border border-lime-400/35 shadow-md">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-16 h-11 rounded-xl bg-gradient-to-br from-[#C8FB3A] via-[#96E618] to-[#5CC007] text-[#153903] flex flex-col justify-between p-1.5 shrink-0 shadow-sm border border-lime-200/60">
+                <span className="text-[8px] font-black italic leading-none">udaan</span>
+                <CreditCard className="w-3.5 h-3.5 self-end opacity-80" />
               </div>
-              <h3 className="text-sm sm:text-base font-black text-white">
-                {appConfig.creditCardProgramTitle ||
-                  t(
-                    'Udaan Lifetime Free Credit Card & Instant Limit',
-                    'उड़ान लाइफटाइम फ्री क्रेडिट कार्ड और इंस्टेंट लिमिट'
-                  )}
-              </h3>
-              <p className="text-xs text-slate-300 tabular-nums">
-                {appConfig.creditCardCashbackText || '5% Cashback on Shopping, Fuel & Dining'} ·{' '}
-                {formatINR(ccMinLimit)} – {formatINR(ccMaxLimit)} ·{' '}
-                {appConfig.creditCardAnnualFeeText || '₹0 Annual Fee'}
-              </p>
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                  <span className="text-lime-300">
+                    {appConfig.creditCardBadgeText || 'Lifetime Free · ₹0 Joining Fee'}
+                  </span>
+                  <span className="text-white/30">·</span>
+                  <span className="text-slate-300">{cardBrandTitle}</span>
+                </div>
+                <h3 className="text-sm sm:text-base font-black text-white truncate">
+                  {appConfig.creditCardProgramTitle ||
+                    t(
+                      'Check Credit Limit · Instant Udaan Card',
+                      'क्रेडिट लिमिट जांचें · उड़ान क्रेडिट कार्ड'
+                    )}
+                </h3>
+                <p className="text-xs text-slate-300 tabular-nums truncate">
+                  {formatINR(ccMinLimit)} – {formatINR(ccMaxLimit)} ·{' '}
+                  {appConfig.creditCardCashbackText || '5% Cashback on Shopping, Fuel & Dining'}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setStep('intro');
-              onToggleOpen(true);
-            }}
-            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] text-xs font-black rounded-xl shrink-0 transition-all shadow-sm flex items-center justify-center gap-2"
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>
-              {appConfig.creditCardCtaLabel ||
-                t('Check Credit Limit →', 'क्रेडिट लिमिट जांचें →')}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStep('name');
+                onToggleOpen(true);
+              }}
+              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-[#C8FB3A] via-[#9AE918] to-[#65C70A] hover:brightness-105 text-[#112E03] text-xs font-black rounded-full shrink-0 transition-all shadow-sm flex items-center justify-center gap-2"
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>
+                {appConfig.creditCardCtaLabel ||
+                  t('Check Credit Limit →', 'क्रेडिट लिमिट जांचें →')}
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
       )}
 
-      {/* Focused Step-by-Step Udaan Credit Card Experience Modal (Clean UX from Screenshots) */}
+      {/* Focused Step-by-Step Udaan Green Card Experience Modal */}
       {isOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
@@ -377,42 +360,35 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
           aria-modal="true"
           aria-label="Udaan Finance Credit Card Limit Check"
         >
-          <div className="relative w-full sm:max-w-[440px] h-[94dvh] sm:h-auto sm:max-h-[90dvh] bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
-            {/* Minimal Top Navigation Bar */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+          <div className="relative w-full sm:max-w-[430px] h-[94dvh] sm:h-auto sm:max-h-[90dvh] bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
+            {/* Minimal Top Bar */}
+            <div className="flex items-center justify-between px-4 py-2.5 bg-transparent shrink-0">
               <button
                 type="button"
                 onClick={handleStepBack}
                 aria-label="Go Back"
-                className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 flex items-center justify-center transition-colors"
+                className="min-w-[38px] min-h-[38px] rounded-full hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 flex items-center justify-center transition-colors"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
 
-              <div className="text-center">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 block">
-                  {t('Udaan Credit Card', 'उड़ान क्रेडिट कार्ड')}
-                </span>
-                {step !== 'intro' && (
-                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                    {step === 'name'
-                      ? t('Step 1 of 4 · Name', 'चरण 1/4 · नाम')
-                      : step === 'dob'
-                      ? t('Step 2 of 4 · Date of Birth', 'चरण 2/4 · जन्म तिथि')
-                      : step === 'pan'
-                      ? t('Step 3 of 4 · PAN', 'चरण 3/4 · PAN नंबर')
-                      : step === 'confirm'
-                      ? t('Step 4 of 4 · Confirm', 'चरण 4/4 · पुष्टि')
-                      : t('Instant Card Limit Ready', 'क्रेडिट लिमिट तैयार')}
-                  </span>
-                )}
-              </div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {step === 'name'
+                  ? '1 / 4'
+                  : step === 'dob'
+                  ? '2 / 4'
+                  : step === 'pan'
+                  ? '3 / 4'
+                  : step === 'confirm'
+                  ? '4 / 4'
+                  : t('Credit Limit', 'क्रेडिट लिमिट')}
+              </span>
 
               <button
                 type="button"
                 onClick={() => onToggleOpen(false)}
                 aria-label="Close"
-                className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-500 dark:text-slate-400 flex items-center justify-center transition-colors"
+                className="min-w-[38px] min-h-[38px] rounded-full hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-500 dark:text-slate-400 flex items-center justify-center transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -420,68 +396,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
 
             {/* Body Content */}
             <div className="flex-1 overflow-y-auto flex flex-col">
-              {/* STEP 0: CLEAN INTRO SPLASH (Screenshot 4 — 100% Udaan Finance) */}
-              {step === 'intro' && (
-                <div className="flex-1 flex flex-col justify-between bg-gradient-to-b from-white via-emerald-50/40 to-emerald-100/70 dark:from-slate-950 dark:via-slate-950 dark:to-emerald-950/35 px-6 pt-8 pb-6 text-center">
-                  <div className="space-y-4 my-auto">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>{appConfig.creditCardBadgeText || 'Lifetime Free · ₹0 Joining Fee'}</span>
-                    </span>
 
-                    <h2 className="text-3xl sm:text-[34px] font-serif font-bold tracking-tight leading-[1.15] text-emerald-950 dark:text-emerald-100">
-                      {t(
-                        'Cashback everywhere, everytime — straight to your bank',
-                        'हर खर्च पर कैशबैक, हर बार सीधे आपके खाते में'
-                      )}
-                    </h2>
-
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-xs mx-auto leading-relaxed">
-                      {appConfig.creditCardCashbackText ||
-                        '5% Cashback on Shopping, Fuel & Dining'} ·{' '}
-                      {appConfig.creditCardAnnualFeeText || '₹0 Joining & ₹0 Annual Fee'}
-                    </p>
-
-                    {/* Clean Udaan Cashback Wallet Visual */}
-                    <div className="pt-4 flex justify-center">
-                      <div className="relative w-52 h-32 rounded-2xl bg-gradient-to-br from-[#07142B] to-[#0E2B4E] border border-amber-400/50 shadow-xl p-4 flex flex-col justify-between text-left text-white">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black tracking-tight text-amber-300">
-                            UDAAN CARD
-                          </span>
-                          <Wallet className="w-4 h-4 text-emerald-300" />
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-slate-300 block">
-                            {t('Pre-Approved Limit Up To', 'अधिकतम क्रेडिट लिमिट')}
-                          </span>
-                          <strong className="text-lg font-black font-mono text-white tabular-nums">
-                            {formatINR(ccMaxLimit)}
-                          </strong>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-6 space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setStep('name')}
-                      className="w-full min-h-[50px] py-3 rounded-full bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] font-black text-sm shadow-md transition-all flex items-center justify-center gap-2"
-                    >
-                      <span>{t('Check My Credit Limit', 'मेरी क्रेडिट लिमिट जांचें')}</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      {t('Zero CIBIL impact · Takes 30 seconds', 'CIBIL स्कोर पर कोई असर नहीं · मात्र 30 सेकंड')}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 1: NAME AS PER PAN (Screenshot 3) */}
+              {/* STEP 1: NAME AS PER PAN (Screenshot 3 - Green Card on top, live updates) */}
               {step === 'name' && (
-                <div className="flex-1 flex flex-col justify-between px-6 pt-6 pb-6">
+                <div className="flex-1 flex flex-col justify-between px-6 pt-3 pb-6">
                   <div className="space-y-8">
                     {renderUdaanVirtualCard()}
 
@@ -499,7 +417,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder={t('Enter your full name', 'पूरा नाम लिखें')}
-                        className="w-full text-center text-2xl sm:text-[26px] font-extrabold text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 bg-transparent border-0 border-b-2 border-slate-200 dark:border-slate-800 focus:border-amber-500 focus:outline-none pb-2 transition-colors"
+                        className="w-full text-center text-2xl sm:text-[26px] font-bold text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 bg-transparent border-0 border-b-2 border-slate-200 dark:border-slate-800 focus:border-[#78D010] focus:outline-none pb-2 transition-colors"
                       />
                     </div>
                   </div>
@@ -509,10 +427,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                       type="button"
                       disabled={!isNameValid}
                       onClick={() => setStep('dob')}
-                      className={`w-full min-h-[50px] py-3 rounded-full font-black text-sm transition-all ${
+                      className={`w-full min-h-[50px] py-3 rounded-full font-bold text-sm transition-all ${
                         isNameValid
-                          ? 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] shadow-md hover:brightness-105'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                          ? 'bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] shadow-sm'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-500 cursor-not-allowed'
                       }`}
                     >
                       {t('Next', 'आगे बढ़ें')}
@@ -521,9 +439,9 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                 </div>
               )}
 
-              {/* STEP 2: DATE OF BIRTH (Screenshot 5) */}
+              {/* STEP 2: DATE OF BIRTH (Screenshot 4 - Live updates DOB on card) */}
               {step === 'dob' && (
-                <div className="flex-1 flex flex-col justify-between px-6 pt-6 pb-6">
+                <div className="flex-1 flex flex-col justify-between px-6 pt-3 pb-6">
                   <div className="space-y-8">
                     {renderUdaanVirtualCard({ showEditButton: true })}
 
@@ -535,7 +453,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         {t('Enter your date of birth', 'अपनी जन्म तिथि दर्ज करें')}
                       </label>
 
-                      <div className="flex items-center justify-center gap-2 max-w-[280px] mx-auto border-b-2 border-slate-200 dark:border-slate-800 focus-within:border-amber-500 pb-2 transition-colors">
+                      <div className="flex items-center justify-center gap-2 max-w-[280px] mx-auto border-b-2 border-slate-200 dark:border-slate-800 focus-within:border-[#78D010] pb-2 transition-colors">
                         <input
                           id="udaan-cc-dob"
                           type="text"
@@ -545,10 +463,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                           value={dob}
                           onChange={(e) => setDob(formatDobInput(e.target.value))}
                           placeholder="DD/MM/YYYY"
-                          className="w-full text-center text-2xl sm:text-[26px] font-extrabold font-mono tabular-nums tracking-wider text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 bg-transparent border-0 focus:outline-none"
+                          className="w-full text-center text-2xl sm:text-[26px] font-bold font-mono tabular-nums tracking-wider text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 bg-transparent border-0 focus:outline-none"
                         />
                         <label
-                          className="relative min-w-[38px] min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+                          className="relative min-w-[38px] min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-lime-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
                           title="Pick from calendar"
                         >
                           <Calendar className="w-4 h-4" />
@@ -578,10 +496,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                       type="button"
                       disabled={!dobCheck.valid}
                       onClick={() => setStep('pan')}
-                      className={`w-full min-h-[50px] py-3 rounded-full font-black text-sm transition-all ${
+                      className={`w-full min-h-[50px] py-3 rounded-full font-bold text-sm transition-all ${
                         dobCheck.valid
-                          ? 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] shadow-md hover:brightness-105'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                          ? 'bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] shadow-sm'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-500 cursor-not-allowed'
                       }`}
                     >
                       {t('Next', 'आगे बढ़ें')}
@@ -590,9 +508,9 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                 </div>
               )}
 
-              {/* STEP 3: PAN NUMBER (Screenshot 6) */}
+              {/* STEP 3: PAN NUMBER (Screenshot 2 - Green Card with Name & DOB + PAN input) */}
               {step === 'pan' && (
-                <div className="flex-1 flex flex-col justify-between px-6 pt-6 pb-6">
+                <div className="flex-1 flex flex-col justify-between px-6 pt-3 pb-6">
                   <div className="space-y-8">
                     {renderUdaanVirtualCard({ showEditButton: true })}
 
@@ -611,7 +529,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         value={pan}
                         onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                         placeholder={t('Enter your PAN number', 'PAN नंबर लिखें')}
-                        className="w-full text-center text-2xl sm:text-[26px] font-extrabold font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 placeholder:font-sans placeholder:tracking-normal placeholder:normal-case placeholder:text-xl bg-transparent border-0 border-b-2 border-slate-200 dark:border-slate-800 focus:border-amber-500 focus:outline-none pb-2 transition-colors"
+                        className="w-full text-center text-2xl sm:text-[26px] font-bold font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 placeholder:font-sans placeholder:tracking-normal placeholder:normal-case placeholder:text-xl bg-transparent border-0 border-b-2 border-slate-200 dark:border-slate-800 focus:border-[#78D010] focus:outline-none pb-2 transition-colors"
                       />
                       {pan.length === 10 && !isPanValid && (
                         <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
@@ -622,18 +540,18 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                   </div>
 
                   <div className="pt-6 space-y-3">
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#5CC007] shrink-0" />
                       <span>{t('Zero CIBIL impact · Trusted across India', 'CIBIL पर कोई असर नहीं · पूरे भारत में विश्वसनीय')}</span>
                     </p>
                     <button
                       type="button"
                       disabled={!isPanValid}
                       onClick={() => setStep('confirm')}
-                      className={`w-full min-h-[50px] py-3 rounded-full font-black text-sm transition-all ${
+                      className={`w-full min-h-[50px] py-3 rounded-full font-bold text-sm transition-all ${
                         isPanValid
-                          ? 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] shadow-md hover:brightness-105'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                          ? 'bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] shadow-sm'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-500 cursor-not-allowed'
                       }`}
                     >
                       {t('Next', 'आगे बढ़ें')}
@@ -642,11 +560,11 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                 </div>
               )}
 
-              {/* STEP 4: CONFIRM YOUR DETAILS (Screenshot 2) */}
+              {/* STEP 4: CONFIRM YOUR DETAILS (Screenshot 1) */}
               {step === 'confirm' && (
-                <div className="flex-1 flex flex-col justify-between px-6 pt-5 pb-6">
+                <div className="flex-1 flex flex-col justify-between bg-gradient-to-b from-emerald-50/75 via-white to-white dark:from-slate-950 dark:via-slate-950 dark:to-slate-950 px-6 pt-3 pb-6">
                   <div className="space-y-5">
-                    <h2 className="text-2xl sm:text-[26px] font-serif font-bold text-center text-emerald-950 dark:text-emerald-100 leading-tight">
+                    <h2 className="text-2xl sm:text-[28px] font-serif font-bold text-center text-[#0A5344] dark:text-emerald-200 leading-tight">
                       {t('Confirm your details', 'अपने विवरण की पुष्टि करें')}
                     </h2>
 
@@ -667,7 +585,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                           onClick={() => setConsentAccepted((p) => !p)}
                           className={`mt-0.5 w-5 h-5 rounded flex items-center justify-center shrink-0 transition-colors ${
                             consentAccepted
-                              ? 'bg-emerald-600 text-white'
+                              ? 'bg-[#7ED312] text-[#112B04]'
                               : 'border-2 border-slate-300 dark:border-slate-600 bg-transparent'
                           }`}
                         >
@@ -675,8 +593,8 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         </button>
                         <span className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                           {t(
-                            'I agree to the T&Cs of TransUnion CIBIL & Experian and explicitly consent to Udaan Finance checking my credit eligibility.',
-                            'मैं TransUnion CIBIL और Experian की शर्तों से सहमत हूँ और उड़ान फाइनेंस को अपनी क्रेडिट कार्ड लिमिट जांचने की अनुमति देता हूँ।'
+                            'I agree to the T&Cs of TransUnion CIBIL, Experian (each a "CIC") and explicitly consent to Udaan Finance fetching my Credit Information.',
+                            'मैं TransUnion CIBIL और Experian की शर्तों से सहमत हूँ और उड़ान फाइनेंस को अपनी क्रेडिट जानकारी जांचने की अनुमति देता हूँ।'
                           )}{' '}
                           <button
                             type="button"
@@ -684,9 +602,9 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                               e.preventDefault();
                               setShowConsentInfo((p) => !p);
                             }}
-                            className="font-bold underline text-slate-800 dark:text-amber-300"
+                            className="font-bold underline text-[#0A5344] dark:text-lime-400"
                           >
-                            {showConsentInfo ? t('Hide', 'छुपाएं') : t('Read More', 'और पढ़ें')}
+                            {showConsentInfo ? t('Hide', 'छुपाएं') : t('Read More.', 'और पढ़ें')}
                           </button>
                         </span>
                       </label>
@@ -694,8 +612,8 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                       {showConsentInfo && (
                         <p className="pl-8 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                           {t(
-                            'This is a soft inquiry used solely to compute your pre-approved Udaan Finance Credit Card limit. It does not reduce your credit score.',
-                            'यह केवल आपकी प्री-अप्रूव्ड क्रेडिट लिमिट देखने के लिए सॉफ्ट चेक है। इससे आपके CIBIL स्कोर में कोई कमी नहीं आती।'
+                            'This is a soft check used solely to calculate your pre-approved Udaan Finance Credit Limit. It does not affect your credit score.',
+                            'यह केवल आपकी प्री-अप्रूव्ड क्रेडिट लिमिट देखने के लिए सॉफ्ट चेक है। इससे आपके CIBIL स्कोर पर कोई असर नहीं पड़ता।'
                           )}
                         </p>
                       )}
@@ -704,14 +622,13 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                     {/* Bureau Trust Row */}
                     <div className="space-y-1.5 pt-1 text-center">
                       <div className="flex items-center justify-center gap-5 text-xs font-extrabold tracking-tight">
-                        <span className="text-sky-700 dark:text-sky-400">
-                          CIBIL <span className="text-[9px] font-medium text-slate-400">TransUnion</span>
+                        <span className="text-sky-600 dark:text-sky-400">
+                          CIBIL <span className="text-[9px] font-medium text-slate-400">Part of TransUnion</span>
                         </span>
-                        <span className="text-slate-300 dark:text-slate-700">|</span>
                         <span className="text-indigo-700 dark:text-indigo-400">experian</span>
                       </div>
-                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center justify-center gap-1.5">
-                        <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+                      <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-400 flex items-center justify-center gap-1.5">
+                        <BadgeCheck className="w-3.5 h-3.5 text-[#5CC007] shrink-0" />
                         <span>{t('Your credit score will not be affected', 'आपके क्रेडिट स्कोर पर कोई असर नहीं होगा')}</span>
                       </p>
                     </div>
@@ -720,10 +637,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                       type="button"
                       disabled={!consentAccepted}
                       onClick={handleProceedToResult}
-                      className={`w-full min-h-[50px] py-3 rounded-full font-black text-sm transition-all ${
+                      className={`w-full min-h-[50px] py-3 rounded-full font-bold text-sm transition-all ${
                         consentAccepted
-                          ? 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] shadow-md hover:brightness-105'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                          ? 'bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] shadow-sm'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-500 cursor-not-allowed'
                       }`}
                     >
                       {t('Proceed', 'आगे बढ़ें')}
@@ -734,24 +651,24 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
 
               {/* STEP 5: INSTANT LIMIT RESULT & APPLY */}
               {step === 'result' && (
-                <div className="flex-1 flex flex-col justify-between px-6 pt-5 pb-6 space-y-5">
+                <div className="flex-1 flex flex-col justify-between px-6 pt-3 pb-6 space-y-5">
                   <div className="space-y-4">
-                    {/* Pre-Approved Limit Card */}
-                    <div className="rounded-2xl bg-gradient-to-br from-[#07142B] via-[#0F274F] to-[#0A3A2E] text-white p-5 border border-amber-400/40 shadow-lg space-y-3">
+                    {/* Pre-Approved Green Card Result */}
+                    <div className="rounded-2xl bg-gradient-to-br from-[#C8FB3A] via-[#96E618] to-[#5CC007] text-[#153903] p-5 border border-[#7ED312] shadow-lg space-y-3">
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold text-amber-300 uppercase tracking-wider">
+                        <span className="font-extrabold uppercase tracking-wider text-[#1C4A05]">
                           {t('Eligible Credit Card Limit', 'स्वीकृत संभावित लिमिट')}
                         </span>
-                        <span className="font-mono text-slate-300 uppercase">{pan}</span>
+                        <span className="font-mono font-bold uppercase text-[#173A05]">{pan}</span>
                       </div>
-                      <div className="text-3xl font-black font-mono text-white tabular-nums">
+                      <div className="text-3xl font-black font-mono text-[#0D2702] tabular-nums">
                         {formatINR(liveLimitPreview)}
                       </div>
-                      <p className="text-xs text-slate-200 leading-relaxed">
+                      <p className="text-xs font-semibold text-[#183E05] leading-relaxed">
                         {appConfig.creditCardCashbackText || '5% Cashback on Shopping, Fuel & Dining'} ·{' '}
                         {appConfig.creditCardAnnualFeeText || '₹0 Joining & ₹0 Annual Fee'}
                       </p>
-                      <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-emerald-300 font-semibold">
+                      <div className="pt-2 border-t border-[#173A05]/15 flex items-center justify-between text-[11px] font-bold text-[#143304]">
                         <span>{fullName}</span>
                         <span>{cardBrandTitle}</span>
                       </div>
@@ -766,10 +683,10 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         <button
                           type="button"
                           onClick={() => setStep('confirm')}
-                          className="text-[11px] font-bold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1"
+                          className="text-[11px] font-bold text-emerald-700 dark:text-lime-400 inline-flex items-center gap-1"
                         >
                           <Edit3 className="w-3 h-3" />
-                          <span>{t('Edit PAN/DOB', 'PAN बदलें')}</span>
+                          <span>{t('Edit Details', 'बदलें')}</span>
                         </button>
                       </div>
 
@@ -836,7 +753,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         onToggleOpen(false);
                         onApplyProduct('Credit Card', liveLimitPreview, ccPartner);
                       }}
-                      className="w-full min-h-[50px] py-3 rounded-full bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] font-black text-sm shadow-md transition-all flex items-center justify-center gap-2"
+                      className="w-full min-h-[50px] py-3 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2"
                     >
                       <span>
                         {t(
@@ -850,7 +767,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
               )}
             </div>
 
-            {/* PAN EDIT BOTTOM SHEET OVERLAY (Matches Screenshot 1) */}
+            {/* PAN EDIT BOTTOM SHEET OVERLAY (Matches Screenshot 3) */}
             {isPanSheetOpen && (
               <div className="absolute inset-0 z-20 bg-slate-950/60 flex flex-col justify-end">
                 <button
@@ -885,7 +802,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
                         setPanSheetError(null);
                       }}
                       placeholder="ABCDE1234F"
-                      className="w-full text-center text-2xl sm:text-[26px] font-extrabold font-mono uppercase tracking-widest text-slate-900 dark:text-white bg-transparent border-0 border-b-2 border-slate-200 dark:border-slate-700 focus:border-amber-500 focus:outline-none pb-1.5"
+                      className="w-full text-center text-2xl sm:text-[26px] font-bold font-mono uppercase tracking-widest text-slate-900 dark:text-white bg-transparent border-0 border-b-2 border-slate-200 dark:border-slate-700 focus:border-[#78D010] focus:outline-none pb-1.5"
                     />
                     {panSheetError ? (
                       <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
@@ -903,7 +820,7 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
 
                   <button
                     type="submit"
-                    className="w-full min-h-[48px] py-3 rounded-full bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] hover:brightness-105 text-[#07142B] font-black text-sm shadow-sm"
+                    className="w-full min-h-[48px] py-3 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-bold text-sm shadow-sm"
                   >
                     {t('Confirm', 'पुष्टि करें')}
                   </button>

@@ -1680,6 +1680,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             <div className="flex items-center gap-1">
               {[
                 { id: 'home', label: t('Loan Offers', 'होम और लोन'), icon: Home },
+                ...(appConfig.showCreditCardChecker !== false
+                  ? [{ id: 'credit_limit', label: t('Credit Limit', 'क्रेडिट लिमिट'), icon: CreditCard }]
+                  : []),
                 ...(hasMyLoan
                   ? [{ id: 'my_loan', label: t('My Loan', 'मेरा लोन'), icon: Banknote }]
                   : []),
@@ -1690,13 +1693,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 { id: 'profile', label: t('Account & Settings', 'खाता और सेटिंग्स'), icon: User },
               ].map((tab) => {
                 const Icon = tab.icon;
-                const active = effectiveSubTab === tab.id || (tab.id === 'home' && effectiveSubTab === 'eligibility');
+                const active =
+                  tab.id === 'credit_limit'
+                    ? isCreditCardCheckerOpen
+                    : effectiveSubTab === tab.id || (tab.id === 'home' && effectiveSubTab === 'eligibility');
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => {
-                      if (tab.id === 'profile') {
+                      if (tab.id === 'credit_limit') {
+                        setSubTab('home');
+                        setIsCreditCardCheckerOpen(true);
+                      } else if (tab.id === 'profile') {
                         openProfileTab('account');
                       } else {
                         setSubTab(tab.id as any);
@@ -1704,7 +1713,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     }}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#F59E0B] text-slate-950 shadow-2xs'
+                        ? tab.id === 'credit_limit'
+                          ? 'bg-[#94E218] text-[#112B04] shadow-2xs'
+                          : 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#F59E0B] text-slate-950 shadow-2xs'
+                        : tab.id === 'credit_limit'
+                        ? 'text-lime-300 bg-lime-400/15 hover:bg-lime-400/25'
                         : tab.id === 'my_loan'
                         ? 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25'
                         : 'text-slate-200 hover:bg-white/10 hover:text-white'
@@ -4719,10 +4732,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         </Suspense>
       </div>
 
-      {/* MOBILE BOTTOM FINTECH NAVIGATION BAR (MIDNIGHT NAVY + GOLD ACTIVE INDICATOR) */}
+      {/* MOBILE BOTTOM FINTECH NAVIGATION BAR (MIDNIGHT NAVY + GOLD/LIME ACTIVE INDICATOR) */}
       {(() => {
         const mobileNavItems = [
           { id: 'home', label: t('Home', 'होम'), icon: Home },
+          ...(appConfig.showCreditCardChecker !== false
+            ? [{ id: 'credit_limit', label: t('Credit Limit', 'क्रेडिट'), icon: CreditCard }]
+            : []),
           ...(hasMyLoan
             ? [
                 {
@@ -4743,7 +4759,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
           { id: 'profile', label: t('Profile', 'प्रोफाइल'), icon: User },
         ];
         const mobileNavGridClass =
-          mobileNavItems.length === 5
+          mobileNavItems.length >= 6
+            ? 'grid-cols-6'
+            : mobileNavItems.length === 5
             ? 'grid-cols-5'
             : mobileNavItems.length === 4
             ? 'grid-cols-4'
@@ -4755,30 +4773,50 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       >
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
-          const active = effectiveSubTab === item.id || (item.id === 'home' && effectiveSubTab === 'eligibility');
+          const active =
+            item.id === 'credit_limit'
+              ? isCreditCardCheckerOpen
+              : effectiveSubTab === item.id || (item.id === 'home' && effectiveSubTab === 'eligibility');
           return (
             <button
               key={item.id}
               onClick={() => {
-                if (item.id === 'profile') {
+                if (item.id === 'credit_limit') {
+                  setSubTab('home');
+                  setIsCreditCardCheckerOpen(true);
+                } else if (item.id === 'profile') {
                   openProfileTab('account');
                 } else {
                   setSubTab(item.id as any);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
               }}
-              className={`relative flex flex-col items-center justify-center min-h-[46px] text-[10px] transition-colors ${
+              className={`relative flex flex-col items-center justify-center min-h-[46px] ${
+                mobileNavItems.length >= 6 ? 'text-[9px]' : 'text-[10px]'
+              } transition-colors ${
                 active
-                  ? item.id === 'my_loan'
+                  ? item.id === 'credit_limit'
+                    ? 'text-lime-400 font-extrabold'
+                    : item.id === 'my_loan'
                     ? 'text-emerald-400 font-extrabold'
                     : 'text-amber-400 font-extrabold'
+                  : item.id === 'credit_limit'
+                  ? 'text-lime-300/90 hover:text-lime-300 font-bold'
                   : 'text-slate-300 hover:text-white font-semibold'
               }`}
             >
               <div className="relative">
                 <Icon
                   className={`w-5 h-5 ${
-                    active ? (item.id === 'my_loan' ? 'text-emerald-400' : 'text-amber-400') : ''
+                    active
+                      ? item.id === 'credit_limit'
+                        ? 'text-lime-400'
+                        : item.id === 'my_loan'
+                        ? 'text-emerald-400'
+                        : 'text-amber-400'
+                      : item.id === 'credit_limit'
+                      ? 'text-lime-300'
+                      : ''
                   }`}
                 />
                 {item.badge ? (
@@ -4797,7 +4835,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               {active && (
                 <span
                   className={`absolute bottom-0.5 w-9 h-1 rounded-full ${
-                    item.id === 'my_loan' ? 'bg-emerald-400' : 'bg-amber-400'
+                    item.id === 'credit_limit'
+                      ? 'bg-lime-400'
+                      : item.id === 'my_loan'
+                      ? 'bg-emerald-400'
+                      : 'bg-amber-400'
                   }`}
                 />
               )}

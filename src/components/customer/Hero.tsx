@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowRight, CheckCircle2, ShieldCheck, Search, UserPlus, SlidersHorizontal, QrCode, Languages } from 'lucide-react';
+import { ArrowRight, CheckCircle2, CreditCard, ShieldCheck, Search, UserPlus, SlidersHorizontal, QrCode, Languages } from 'lucide-react';
 import { getPartnersConfig, getWebsiteConfig } from '../../utils/storage';
 import { formatINR } from '../../utils/formatters';
 import { PartnerLogo } from '../common/BankLogos';
@@ -160,7 +160,16 @@ export const Hero: React.FC<HeroProps> = ({
                 <span>{t('Register & Open Loan App', 'रजिस्टर करें और लोन ऐप खोलें')}</span>
               </button>
 
-              <div className="grid grid-cols-3 sm:flex items-center gap-2 sm:gap-2.5">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('udaan_open_credit_card'))}
+                  className="min-h-[46px] sm:min-h-[48px] px-3 sm:px-4 py-2.5 sm:py-3 bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-black text-xs sm:text-sm rounded-xl border border-[#7ED312] shadow-xs transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('Credit Limit', 'क्रेडिट लिमिट')}</span>
+                </button>
+
                 <button
                   onClick={onOpenApply}
                   className="min-h-[46px] sm:min-h-[48px] px-2.5 sm:px-4 py-2.5 sm:py-3 bg-gradient-to-r from-[#FFFDF7] via-[#FFF6D6] to-[#FDE68A] dark:from-slate-800 dark:to-slate-800 hover:from-[#FEF3C7] hover:to-[#FCD34D] dark:hover:bg-slate-700 text-amber-950 dark:text-amber-300 font-bold text-xs sm:text-sm rounded-xl border border-amber-300 dark:border-amber-600/40 shadow-2xs transition-colors flex items-center justify-center gap-1 whitespace-nowrap"

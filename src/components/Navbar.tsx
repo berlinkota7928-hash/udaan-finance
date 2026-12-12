@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { RegisteredClient } from '../types/loan';
-import { getWebsiteConfig, getShowLendingPartners } from '../utils/storage';
+import { getWebsiteConfig, getShowLendingPartners, getAppConfig } from '../utils/storage';
 import { useLanguage } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 import { PWAInstallButton } from './common/PWAInstallButton';
@@ -14,6 +14,7 @@ import {
   Sun,
   Moon,
   LogOut,
+  CreditCard,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -45,11 +46,15 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { isDark, toggleTheme } = useTheme();
   const [companyName, setCompanyName] = useState<string>(() => getWebsiteConfig().companyLegalName);
   const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
+  const [showCreditCard, setShowCreditCard] = useState<boolean>(
+    () => getAppConfig().showCreditCardChecker !== false
+  );
 
   useEffect(() => {
     const sync = () => {
       setCompanyName(getWebsiteConfig().companyLegalName);
       setShowPartners(getShowLendingPartners());
+      setShowCreditCard(getAppConfig().showCreditCardChecker !== false);
     };
     window.addEventListener('vittriddhi_storage_update', sync);
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
@@ -92,6 +97,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 {t('Overview', 'मुख्य पेज')}
               </button>
+              {showCreditCard && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('udaan_open_credit_card'))}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-extrabold text-xs transition-colors whitespace-nowrap shrink-0 shadow-2xs"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>{t('Credit Limit', 'क्रेडिट लिमिट')}</span>
+                </button>
+              )}
               {showPartners && (
                 <button
                   onClick={() => setActiveCustomerTab('partners')}

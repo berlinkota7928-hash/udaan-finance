@@ -8,10 +8,15 @@ import './index.css';
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.DEV) {
     navigator.serviceWorker
-      .register('/dev-sw.js?dev-sw', { scope: '/', type: 'classic', updateViaCache: 'none' })
-      .catch((error) => {
-        console.warn('Dev SW registration note:', error);
-      });
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => undefined);
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => undefined);
+    }
   } else {
     registerSW({
       immediate: true,

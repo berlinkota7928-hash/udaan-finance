@@ -617,12 +617,14 @@ export default function App() {
 
     const handleOpenCreditCard = (e: Event) => {
       const detail = (e as CustomEvent<{ amount?: number }>).detail;
+      if (!detail?.amount) {
+        setIsPublicCreditCardOpen(true);
+        return;
+      }
       const liveCfg = getAppConfig();
       const maxLim = liveCfg.creditCardMaxLimit ?? 500000;
       const minLim = liveCfg.creditCardMinLimit ?? 25000;
-      const chosenAmt = detail?.amount
-        ? Math.min(maxLim, Math.max(minLim, detail.amount))
-        : Math.min(maxLim, Math.max(minLim, 150000));
+      const chosenAmt = Math.min(maxLim, Math.max(minLim, detail.amount));
       setApplyDefaultLoanType('Credit Card');
       setApplyDefaultAmount(chosenAmt);
       setApplyDefaultTenure(12);
@@ -1085,33 +1087,70 @@ export default function App() {
       </main>
 
       {/* Thumb-Zone Mobile Bottom Tab Bar on Public Views (<= 60px height, under 15% sticky cap) */}
-      {currentView === 'customer' && activeCustomerTab !== 'app' && (
+      {currentView === 'customer' && activeCustomerTab !== 'app' && (() => {
+        const pubNavItems = [
+          { id: 'home', label: 'Home', icon: Home, visible: true },
+          { id: 'credit_limit', label: 'Credit Limit', icon: CreditCard, visible: appConfig.showCreditCardChecker !== false },
+          { id: 'partners', label: 'Partners', icon: Building2, visible: showPartners },
+          { id: 'calculator', label: 'EMI Calc', icon: Calculator, visible: true },
+          { id: 'track', label: 'Track', icon: Search, visible: true },
+        ].filter((item) => item.visible);
+        const totalPubCols = pubNavItems.length + 1;
+        const pubGridClass =
+          totalPubCols >= 6
+            ? 'grid-cols-6'
+            : totalPubCols === 5
+            ? 'grid-cols-5'
+            : 'grid-cols-4';
+        return (
         <nav
           aria-label="Mobile Navigation"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg pb-safe no-print"
         >
-          <div className={`grid ${showPartners ? 'grid-cols-5' : 'grid-cols-4'} items-center h-[58px] px-1`}>
-            {[
-              { id: 'home', label: 'Home', icon: Home, visible: true },
-              { id: 'partners', label: 'Partners', icon: Building2, visible: showPartners },
-              { id: 'calculator', label: 'EMI Calc', icon: Calculator, visible: true },
-              { id: 'track', label: 'Track', icon: Search, visible: true },
-            ]
-              .filter((item) => item.visible)
-              .map((item) => {
+          <div className={`grid ${pubGridClass} items-center h-[58px] px-1`}>
+            {pubNavItems.map((item) => {
               const Icon = item.icon;
-              const active = activeCustomerTab === item.id;
+              const active =
+                item.id === 'credit_limit'
+                  ? isPublicCreditCardOpen
+                  : activeCustomerTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleSelectCustomerTab(item.id as any)}
+                  onClick={() => {
+                    if (item.id === 'credit_limit') {
+                      setIsPublicCreditCardOpen(true);
+                    } else {
+                      handleSelectCustomerTab(item.id as any);
+                    }
+                  }}
                   className={`flex flex-col items-center justify-center min-h-[46px] rounded-xl transition-colors ${
-                    active ? 'text-amber-700 dark:text-amber-400 font-extrabold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    active
+                      ? item.id === 'credit_limit'
+                        ? 'text-lime-700 dark:text-lime-400 font-extrabold'
+                        : 'text-amber-700 dark:text-amber-400 font-extrabold'
+                      : item.id === 'credit_limit'
+                      ? 'text-lime-700 dark:text-lime-400 font-bold'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <Icon className={`w-5 h-5 ${active ? 'text-amber-500 dark:text-amber-400' : ''}`} />
-                  <span className="text-[10px] leading-tight mt-0.5 whitespace-nowrap">
+                  <Icon
+                    className={`w-5 h-5 ${
+                      active
+                        ? item.id === 'credit_limit'
+                          ? 'text-lime-600 dark:text-lime-400'
+                          : 'text-amber-500 dark:text-amber-400'
+                        : item.id === 'credit_limit'
+                        ? 'text-lime-600 dark:text-lime-400'
+                        : ''
+                    }`}
+                  />
+                  <span
+                    className={`${
+                      totalPubCols >= 6 ? 'text-[9px]' : 'text-[10px]'
+                    } leading-tight mt-0.5 whitespace-nowrap`}
+                  >
                     {item.label}
                   </span>
                 </button>
@@ -1132,7 +1171,8 @@ export default function App() {
             </button>
           </div>
         </nav>
-      )}
+        );
+      })()}
 
       <Footer onOpenAdminLogin={handleOpenAdminEntry} />
 
