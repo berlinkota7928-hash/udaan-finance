@@ -49,7 +49,20 @@ import {
   X,
   Sparkles,
   UserCheck,
+  Palette,
+  MessageCircle,
+  PhoneCall,
 } from 'lucide-react';
+import {
+  CLIENT_HEADER_PRESETS,
+  normalizeHexColor,
+  resolveClientHeaderTheme,
+} from '../../utils/headerTheme';
+import {
+  CREDIT_CARD_VISUAL_THEMES,
+  resolveCreditCardVisualTheme,
+} from '../../utils/creditCardTheme';
+import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
 
 export const AdminAppControlsPanel: React.FC = () => {
   const [config, setConfig] = useState<AppAdminConfig>(getAppConfig());
@@ -73,10 +86,17 @@ export const AdminAppControlsPanel: React.FC = () => {
     title: string;
     subtitle: string;
   } | null>(null);
+  const [customHeaderHexDraft, setCustomHeaderHexDraft] = useState<string>(
+    () => normalizeHexColor(getAppConfig().clientHeaderCustomHex)
+  );
 
   useEffect(() => {
     const onSync = () => {
-      setConfig(getAppConfig());
+      const latestCfg = getAppConfig();
+      setConfig(latestCfg);
+      if (latestCfg.clientHeaderCustomHex) {
+        setCustomHeaderHexDraft(normalizeHexColor(latestCfg.clientHeaderCustomHex));
+      }
       const liveCms = getWebsiteConfig();
       setCmsFlags({
         showPartners: liveCms.showLendingPartners === true,
@@ -578,6 +598,394 @@ export const AdminAppControlsPanel: React.FC = () => {
           <span>{savedNotice}</span>
         </div>
       )}
+
+      {/* Spotlight Card: Client App Top Header Color & Live Theme Switcher */}
+      {(() => {
+        const activeTheme = resolveClientHeaderTheme({
+          ...config,
+          clientHeaderCustomHex:
+            config.clientHeaderThemePreset === 'custom'
+              ? customHeaderHexDraft
+              : config.clientHeaderCustomHex,
+        });
+        return (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-[#082958]/30 dark:border-sky-500/40 shadow-xs p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#082958] text-white flex items-center justify-center shrink-0">
+                  <Palette className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>Client App Top Header Colour Studio (Live Switcher)</span>
+                    <span className="text-[11px] font-mono font-bold text-[#082958] dark:text-sky-300">
+                      Active: {activeTheme.label}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Default colour ab Blue set hai. Jab chahein ek click me Blue, White, Emerald ya koi bhi Custom Colour set karein — sabhi customers ke app me turant update ho jayega.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Header Preview Bar */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                Live Mobile App Header Preview
+              </span>
+              <div
+                style={activeTheme.headerStyle}
+                className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-sm ${activeTheme.headerClassName}`}
+              >
+                <UdaanBlueLogo compact onDarkHeader={!activeTheme.isLight} />
+                <div className="flex items-center gap-2 text-xs font-bold">
+                  <span
+                    className={`px-3 py-1 rounded-full ${
+                      activeTheme.isLight
+                        ? 'bg-[#082958] text-white'
+                        : 'bg-white/20 text-white border border-white/25'
+                    }`}
+                  >
+                    Loans &amp; Card
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[11px] ${
+                      activeTheme.isLight
+                        ? 'bg-slate-100 text-slate-800 border border-slate-200'
+                        : 'bg-white text-[#082958]'
+                    }`}
+                  >
+                    HelpDesk
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Preset Swatches */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {CLIENT_HEADER_PRESETS.map((preset) => {
+                const selected = (config.clientHeaderThemePreset || 'udaan_blue') === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      const next: AppAdminConfig = {
+                        ...config,
+                        clientHeaderThemePreset: preset.id,
+                      };
+                      setConfig(next);
+                      saveAppConfig(next);
+                      flashNotice(`Top header colour updated live to ${preset.label}!`);
+                    }}
+                    className={`min-h-[44px] p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                      selected
+                        ? 'border-[#082958] dark:border-amber-400 ring-2 ring-[#082958]/20 dark:ring-amber-400/25 bg-slate-50 dark:bg-slate-800'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-400 bg-white dark:bg-slate-900'
+                    }`}
+                  >
+                    <span
+                      style={{ backgroundColor: preset.swatchHex }}
+                      className="w-6 h-6 rounded-lg border border-slate-300 dark:border-slate-600 shrink-0 shadow-2xs"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                        {preset.label}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 block">
+                        {selected ? 'Selected' : preset.swatchHex}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom Hex Color Picker */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <label
+                  htmlFor="admin-header-custom-color"
+                  className="font-bold text-slate-800 dark:text-slate-200"
+                >
+                  Custom Colour Picker:
+                </label>
+                <input
+                  id="admin-header-custom-color"
+                  type="color"
+                  value={customHeaderHexDraft}
+                  onChange={(e) => {
+                    const hex = normalizeHexColor(e.target.value);
+                    setCustomHeaderHexDraft(hex);
+                    setConfig((prev) => ({
+                      ...prev,
+                      clientHeaderThemePreset: 'custom',
+                      clientHeaderCustomHex: hex,
+                    }));
+                  }}
+                  className="w-10 h-9 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer bg-transparent p-0.5"
+                />
+                <input
+                  type="text"
+                  value={customHeaderHexDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomHeaderHexDraft(val);
+                    if (/^#?[0-9A-Fa-f]{6}$/.test(val.trim())) {
+                      setConfig((prev) => ({
+                        ...prev,
+                        clientHeaderThemePreset: 'custom',
+                        clientHeaderCustomHex: normalizeHexColor(val),
+                      }));
+                    }
+                  }}
+                  placeholder="#082958"
+                  className="w-28 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono font-bold text-slate-900 dark:text-white uppercase"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const validHex = normalizeHexColor(customHeaderHexDraft);
+                    setCustomHeaderHexDraft(validHex);
+                    const next: AppAdminConfig = {
+                      ...config,
+                      clientHeaderThemePreset: 'custom',
+                      clientHeaderCustomHex: validHex,
+                    };
+                    setConfig(next);
+                    saveAppConfig(next);
+                    flashNotice(`Custom top header colour ${validHex} published live!`);
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#082958] hover:bg-[#0B3570] text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Apply Custom Colour</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomHeaderHexDraft('#082958');
+                    const next: AppAdminConfig = {
+                      ...config,
+                      clientHeaderThemePreset: 'udaan_blue',
+                      clientHeaderCustomHex: '#082958',
+                    };
+                    setConfig(next);
+                    saveAppConfig(next);
+                    flashNotice('Top header reset to default Udaan Signature Blue!');
+                  }}
+                  className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Blue</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Spotlight Card: Floating Direct WhatsApp & 15-Min Quick Callback Dock Studio */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-emerald-300/80 dark:border-emerald-700/60 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <MessageCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                <span>Floating Direct WhatsApp &amp; 15-Min Callback Dock Studio</span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                    config.showFloatingWidgetDock !== false
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {config.showFloatingWidgetDock !== false ? 'DOCK ACTIVE' : 'DOCK HIDDEN'}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Website aur App ke niche right-side floating WhatsApp, 15-Min Quick Callback aur Quick Controls ko ek-ek karke ON/OFF aur customize karein.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                handleQuickToggle(
+                  'showFloatingWidgetDock',
+                  'Floating WhatsApp & Callback Dock',
+                  true
+                )
+              }
+              className={`min-h-[38px] px-3.5 py-2 rounded-xl font-black text-xs transition-colors whitespace-nowrap ${
+                config.showFloatingWidgetDock !== false
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
+              }`}
+            >
+              {config.showFloatingWidgetDock !== false ? 'Master Dock: ON' : 'Master Dock: OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                saveAppConfig(config);
+                flashNotice('Floating WhatsApp & 15-Min Callback dock labels saved live!');
+              }}
+              className="min-h-[38px] px-4 py-2 bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-400 dark:text-slate-950 font-black text-xs rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Dock Settings</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {(
+            [
+              {
+                key: 'showFloatingCallbackButton',
+                title: 'Show 15-Min Quick Callback Button',
+                desc: 'Customer apna naam & number daalkar 15-min callback book kar sake.',
+              },
+              {
+                key: 'showFloatingWhatsappButton',
+                title: 'Show Direct WhatsApp Button',
+                desc: '1-tap me direct aapke WhatsApp HelpDesk par chat open kare.',
+              },
+              {
+                key: 'showFloatingQuickControlsButton',
+                title: 'Show Quick Controls Menu (⋮)',
+                desc: 'Theme switch, Full Screen & App Install shortcut button.',
+              },
+            ] as const
+          ).map((item) => {
+            const isOn = config[item.key] !== false;
+            return (
+              <div
+                key={item.key}
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 ${
+                  isOn
+                    ? 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-700/60'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <div className="min-w-0">
+                  <strong className="text-slate-900 dark:text-white block text-xs leading-snug">
+                    {item.title}
+                  </strong>
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 block leading-snug mt-0.5">
+                    {item.desc}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleQuickToggle(item.key, item.title, true)}
+                  className={`min-h-[34px] px-3 py-1.5 rounded-lg font-black text-[11px] shrink-0 transition-colors ${
+                    isOn
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {isOn ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs pt-1">
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Callback Button Label (Desktop)
+            </label>
+            <input
+              type="text"
+              value={config.floatingCallbackButtonLabel ?? '15-Min Call'}
+              onChange={(e) =>
+                setConfig({ ...config, floatingCallbackButtonLabel: e.target.value })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-semibold"
+            />
+          </div>
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Callback Drawer Headline
+            </label>
+            <input
+              type="text"
+              value={config.floatingCallbackDrawerTitle ?? '15-Min Quick Callback'}
+              onChange={(e) =>
+                setConfig({ ...config, floatingCallbackDrawerTitle: e.target.value })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-semibold"
+            />
+          </div>
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Callback Advisor Subtitle
+            </label>
+            <input
+              type="text"
+              value={config.floatingCallbackAdvisorSubtitle ?? 'Senior Loan Advisor'}
+              onChange={(e) =>
+                setConfig({ ...config, floatingCallbackAdvisorSubtitle: e.target.value })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Callback Form Submit Button Text
+            </label>
+            <input
+              type="text"
+              value={config.floatingCallbackSubmitLabel ?? 'Request Call in 15 Mins'}
+              onChange={(e) =>
+                setConfig({ ...config, floatingCallbackSubmitLabel: e.target.value })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-semibold"
+            />
+          </div>
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              WhatsApp Button Label
+            </label>
+            <input
+              type="text"
+              value={config.floatingWhatsappButtonLabel ?? 'WhatsApp'}
+              onChange={(e) =>
+                setConfig({ ...config, floatingWhatsappButtonLabel: e.target.value })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-semibold"
+            />
+          </div>
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1 flex items-center gap-1">
+              <PhoneCall className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>WhatsApp Pre-Filled Message</span>
+            </label>
+            <input
+              type="text"
+              value={
+                config.floatingWhatsappPrefillText ??
+                'Hello Udaan Finance HelpDesk, I need quick assistance with my Loan Application / Eligibility.'
+              }
+              onChange={(e) =>
+                setConfig({ ...config, floatingWhatsappPrefillText: e.target.value })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+            />
+          </div>
+        </div>
+      </div>
 
       {/* Spotlight Card: Client Biometric App Lock (FaceID / Fingerprint + mPIN) */}
       <div className="bg-slate-900 dark:bg-slate-900 text-white rounded-2xl border border-amber-400/50 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
@@ -1163,6 +1571,231 @@ export const AdminAppControlsPanel: React.FC = () => {
             />
           </div>
         </div>
+
+        {/* Virtual Credit Card Visual Look & Network Studio */}
+        {(() => {
+          const cardVisual = resolveCreditCardVisualTheme(config.creditCardVisualTheme);
+          const previewLast4 =
+            (config.creditCardMaskedLast4 || '4912').replace(/\D/g, '').slice(-4) || '4912';
+          return (
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                    Virtual Credit Card Look, Colour Theme &amp; Network Studio
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Customer ko jo Platinum Credit Card screen par dikhta hai uska colour theme, VISA/RuPay/Mastercard badge, NFC icon aur card numbers yahan se control karein.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickToggle(
+                      'creditCardShowContactlessIcon',
+                      'Card Contactless NFC Icon',
+                      true
+                    )
+                  }
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg font-black text-[11px] shrink-0 transition-colors ${
+                    config.creditCardShowContactlessIcon !== false
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {config.creditCardShowContactlessIcon !== false
+                    ? 'Contactless NFC Icon: ON'
+                    : 'Contactless NFC Icon: OFF'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                {/* Live Card Preview */}
+                <div className="lg:col-span-5">
+                  <div
+                    className={`rounded-2xl p-4 text-white border shadow-lg aspect-[1.65/1] flex flex-col justify-between ${cardVisual.gradientClass} ${cardVisual.borderClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-base font-black italic ${cardVisual.accentTextClass}`}>
+                          {config.creditCardIssuerWordmark || 'udaan'}
+                        </span>
+                        <span className={`text-[9px] font-bold uppercase tracking-widest ${cardVisual.subTextClass}`}>
+                          {config.creditCardTierTag || 'Platinum'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-300 truncate max-w-[120px]">
+                        {config.creditCardDefaultPartner || 'Udaan Platinum Visa Card'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <div className="w-9 h-6 rounded bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#B45309] border border-amber-200/80" />
+                      <div className="text-right">
+                        <span className={`text-[9px] uppercase block ${cardVisual.subTextClass}`}>
+                          Up to Limit
+                        </span>
+                        <span className="text-sm font-black font-mono tabular-nums">
+                          {formatINR(config.creditCardMaxLimit ?? 500000)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-end justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-xs tracking-widest text-slate-200 block">
+                          ••••  ••••  ••••  {previewLast4}
+                        </span>
+                        <span className="text-[10px] font-mono uppercase text-slate-300">
+                          RAJESH SHARMA · {config.creditCardValidThru || '12/31'}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-sm font-black italic leading-none block">
+                          {config.creditCardNetworkLabel || 'VISA'}
+                        </span>
+                        <span className={`text-[8px] font-bold uppercase tracking-widest ${cardVisual.accentTextClass}`}>
+                          {config.creditCardTierLabel || 'Infinite'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Studio Controls */}
+                <div className="lg:col-span-7 space-y-3 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {CREDIT_CARD_VISUAL_THEMES.map((theme) => {
+                      const active =
+                        (config.creditCardVisualTheme || 'midnight_platinum') === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          onClick={() => {
+                            const next: AppAdminConfig = {
+                              ...config,
+                              creditCardVisualTheme: theme.id,
+                            };
+                            setConfig(next);
+                            saveAppConfig(next);
+                            flashNotice(`Virtual Credit Card look changed to ${theme.label}!`);
+                          }}
+                          className={`p-2 rounded-xl border text-left flex items-center gap-2 transition-all ${
+                            active
+                              ? 'border-[#082958] dark:border-amber-400 ring-2 ring-[#082958]/20 bg-slate-50 dark:bg-slate-800'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                          }`}
+                        >
+                          <span
+                            style={{ backgroundColor: theme.swatchHex }}
+                            className="w-5 h-5 rounded-md border border-white/30 shrink-0"
+                          />
+                          <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">
+                            {theme.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Card Network
+                      </label>
+                      <select
+                        value={config.creditCardNetworkLabel || 'VISA'}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            creditCardNetworkLabel: e.target.value as AppAdminConfig['creditCardNetworkLabel'],
+                          })
+                        }
+                        className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-bold text-slate-900 dark:text-white"
+                      >
+                        <option value="VISA">VISA</option>
+                        <option value="RuPay">RuPay</option>
+                        <option value="Mastercard">Mastercard</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Network Tier Label
+                      </label>
+                      <input
+                        type="text"
+                        value={config.creditCardTierLabel ?? 'Infinite'}
+                        onChange={(e) =>
+                          setConfig({ ...config, creditCardTierLabel: e.target.value })
+                        }
+                        placeholder="Infinite / Select"
+                        className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Issuer Wordmark
+                      </label>
+                      <input
+                        type="text"
+                        value={config.creditCardIssuerWordmark ?? 'udaan'}
+                        onChange={(e) =>
+                          setConfig({ ...config, creditCardIssuerWordmark: e.target.value })
+                        }
+                        className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Top Tier Tag
+                      </label>
+                      <input
+                        type="text"
+                        value={config.creditCardTierTag ?? 'Platinum'}
+                        onChange={(e) =>
+                          setConfig({ ...config, creditCardTierTag: e.target.value })
+                        }
+                        className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Preview Last 4 Digits
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={4}
+                        value={config.creditCardMaskedLast4 ?? '4912'}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            creditCardMaskedLast4: e.target.value.replace(/\D/g, '').slice(0, 4),
+                          })
+                        }
+                        className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Valid Thru (MM/YY)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={5}
+                        value={config.creditCardValidThru ?? '12/31'}
+                        onChange={(e) =>
+                          setConfig({ ...config, creditCardValidThru: e.target.value })
+                        }
+                        className="w-full p-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold text-slate-900 dark:text-white tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Section 0: Corporate Payment QR & ₹999 Documentation Fee Desk */}

@@ -1488,6 +1488,21 @@ export function getWebsiteConfig(): WebsiteCmsConfig {
       customerAdvantages: Array.isArray(parsed.customerAdvantages)
         ? parsed.customerAdvantages
         : DEFAULT_WEBSITE_CONFIG.customerAdvantages,
+      heroProductCards: Array.isArray(parsed.heroProductCards)
+        ? parsed.heroProductCards
+        : DEFAULT_WEBSITE_CONFIG.heroProductCards,
+      trustGuarantees: Array.isArray(parsed.trustGuarantees)
+        ? parsed.trustGuarantees
+        : DEFAULT_WEBSITE_CONFIG.trustGuarantees,
+      verifiedReviews: Array.isArray(parsed.verifiedReviews)
+        ? parsed.verifiedReviews
+        : DEFAULT_WEBSITE_CONFIG.verifiedReviews,
+      emiComparisonRows: Array.isArray(parsed.emiComparisonRows)
+        ? parsed.emiComparisonRows
+        : DEFAULT_WEBSITE_CONFIG.emiComparisonRows,
+      liveSanctionToasts: Array.isArray(parsed.liveSanctionToasts)
+        ? parsed.liveSanctionToasts
+        : DEFAULT_WEBSITE_CONFIG.liveSanctionToasts,
     };
     const normalized = normalizeCmsPolicy(merged);
     if (
@@ -2662,7 +2677,25 @@ export function findLocalVerificationRecord(lookupKey: string): VerificationReco
 }
 
 export function applyCloudSnapshotWebsiteCms(cfg: WebsiteCmsConfig): void {
-  const normalized = normalizeCmsPolicy({ ...DEFAULT_WEBSITE_CONFIG, ...cfg });
+  const normalized = normalizeCmsPolicy({
+    ...DEFAULT_WEBSITE_CONFIG,
+    ...cfg,
+    heroProductCards: Array.isArray(cfg?.heroProductCards)
+      ? cfg.heroProductCards
+      : DEFAULT_WEBSITE_CONFIG.heroProductCards,
+    trustGuarantees: Array.isArray(cfg?.trustGuarantees)
+      ? cfg.trustGuarantees
+      : DEFAULT_WEBSITE_CONFIG.trustGuarantees,
+    verifiedReviews: Array.isArray(cfg?.verifiedReviews)
+      ? cfg.verifiedReviews
+      : DEFAULT_WEBSITE_CONFIG.verifiedReviews,
+    emiComparisonRows: Array.isArray(cfg?.emiComparisonRows)
+      ? cfg.emiComparisonRows
+      : DEFAULT_WEBSITE_CONFIG.emiComparisonRows,
+    liveSanctionToasts: Array.isArray(cfg?.liveSanctionToasts)
+      ? cfg.liveSanctionToasts
+      : DEFAULT_WEBSITE_CONFIG.liveSanctionToasts,
+  });
   localStorage.setItem(WEBSITE_CONFIG_KEY, JSON.stringify(normalized));
   emitUpdate();
 }

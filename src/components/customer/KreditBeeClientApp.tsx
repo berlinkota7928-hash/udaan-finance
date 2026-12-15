@@ -43,6 +43,7 @@ import {
 import type { HubScreen, HubViewRequest } from './FintechAppDrawers';
 import type { EligibilityTrackerStep } from './EligibilityJourneyView';
 import { buildRequiredKycChecklist } from './KycDocumentWizard';
+import { resolveClientHeaderTheme } from '../../utils/headerTheme';
 
 const CustomerAccount = lazy(() =>
   import('./CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
@@ -1369,6 +1370,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     setBiometricGateNonce((n) => n + 1);
   };
 
+  const headerTheme = resolveClientHeaderTheme(appConfig);
+  const isLightHeader = headerTheme.isLight;
+
   return (
     <BiometricLockGate
       key={`${client.id}-${biometricGateNonce}`}
@@ -1377,20 +1381,27 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       onLogout={handleSecureLogout}
     >
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-24 md:pb-12 transition-colors">
-      {/* UNIFIED CRISP WHITE TOP HEADER SO BLUE UDAAN FINANCE LOGO BLENDS CLEANLY */}
-      <header className="w-full bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-b-[24px] border-b border-slate-200 dark:border-slate-800 shadow-xs relative z-30">
+      {/* ADMIN-CONTROLLED TOP HEADER (DEFAULT: UDAAN SIGNATURE BLUE, CHANGEABLE LIVE FROM ADMIN) */}
+      <header
+        style={headerTheme.headerStyle}
+        className={`w-full rounded-b-[24px] shadow-sm relative z-30 transition-colors ${headerTheme.headerClassName}`}
+      >
         <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-2.5 pb-3.5 space-y-3">
-          {/* ROW 1: HAMBURGER MENU + UDAAN FINANCE BLUE LOGO + INSTALL / LANG / BELL / SUPPORT */}
+          {/* ROW 1: HAMBURGER MENU + UDAAN FINANCE LOGO + INSTALL / LANG / BELL / SUPPORT */}
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setIsQuickDrawerOpen((prev) => !prev)}
                 aria-label={isQuickDrawerOpen ? 'Close menu' : 'Open menu'}
-                className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-[#082958] dark:text-white transition-colors shrink-0"
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                  isLightHeader
+                    ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#082958] dark:text-white'
+                    : 'border-white/25 bg-white/15 hover:bg-white/25 text-white'
+                }`}
               >
                 {isQuickDrawerOpen ? (
-                  <X className="w-4 h-4 text-[#082958] dark:text-amber-300" />
+                  <X className={`w-4 h-4 ${isLightHeader ? 'text-[#082958] dark:text-amber-300' : 'text-white'}`} />
                 ) : (
                   <Menu className="w-4 h-4" />
                 )}
@@ -1407,6 +1418,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               >
                 <UdaanBlueLogo
                   compact
+                  onDarkHeader={!isLightHeader}
                   tagline={t('Loans for a Better Tomorrow', 'भरोसे के साथ, तरक्की की उड़ान')}
                 />
               </button>
@@ -1419,9 +1431,17 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 type="button"
                 onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
                 title="Switch English / हिंदी"
-                className="min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#082958] dark:text-white text-[11px] font-extrabold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                className={`min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full border text-[11px] font-extrabold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                  isLightHeader
+                    ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#082958] dark:text-white'
+                    : 'border-white/25 bg-white/15 hover:bg-white/25 text-white'
+                }`}
               >
-                <Languages className="w-3.5 h-3.5 text-[#082958] dark:text-amber-300 shrink-0 hidden sm:inline" />
+                <Languages
+                  className={`w-3.5 h-3.5 shrink-0 hidden sm:inline ${
+                    isLightHeader ? 'text-[#082958] dark:text-amber-300' : 'text-amber-300'
+                  }`}
+                />
                 <span>{lang === 'en' ? 'हिं' : 'EN'}</span>
               </button>
 
@@ -1432,11 +1452,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   openStatusTracker();
                 }}
                 aria-label="Alerts & Notifications"
-                className="relative w-[34px] h-[34px] rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-[#082958] dark:text-white transition-colors shrink-0"
+                className={`relative w-[34px] h-[34px] rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                  isLightHeader
+                    ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#082958] dark:text-white'
+                    : 'border-white/25 bg-white/15 hover:bg-white/25 text-white'
+                }`}
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-white dark:border-slate-900">
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border ${
+                      isLightHeader ? 'border-white dark:border-slate-900' : 'border-[#082958]'
+                    }`}
+                  >
                     {unreadNotifCount}
                   </span>
                 )}
@@ -1451,10 +1479,18 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   }}
                   aria-label="WhatsApp HelpDesk & RM Support"
                   title="WhatsApp HelpDesk & Support"
-                  className="w-[34px] h-[34px] rounded-full border border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center text-emerald-700 dark:text-amber-300 transition-colors shrink-0 relative"
+                  className={`w-[34px] h-[34px] rounded-full border flex items-center justify-center transition-colors shrink-0 relative ${
+                    isLightHeader
+                      ? 'border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-emerald-700 dark:text-amber-300'
+                      : 'border-emerald-300/40 bg-emerald-500/20 hover:bg-emerald-500/30 text-white'
+                  }`}
                 >
                   <Headphones className="w-4 h-4" />
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#25D366] border border-white dark:border-slate-900" />
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#25D366] border ${
+                      isLightHeader ? 'border-white dark:border-slate-900' : 'border-[#082958]'
+                    }`}
+                  />
                 </button>
               )}
 
@@ -1463,7 +1499,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   type="button"
                   onClick={() => openProfileTab('account')}
                   aria-label="My Account"
-                  className="w-[34px] h-[34px] rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-[#082958] dark:text-amber-300 transition-colors shrink-0"
+                  className={`w-[34px] h-[34px] rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                    isLightHeader
+                      ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#082958] dark:text-amber-300'
+                      : 'border-white/25 bg-white/15 hover:bg-white/25 text-white'
+                  }`}
                 >
                   <User className="w-4 h-4" />
                 </button>
@@ -1566,8 +1606,12 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             </div>
           )}
 
-          {/* DESKTOP SEGMENTED NAVIGATION STRIP (ON WHITE HEADER) */}
-          <div className="hidden md:flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* DESKTOP SEGMENTED NAVIGATION STRIP */}
+          <div
+            className={`hidden md:flex items-center justify-between gap-2 pt-2 border-t ${
+              isLightHeader ? 'border-slate-100 dark:border-slate-800' : 'border-white/15'
+            }`}
+          >
             <div className="flex items-center gap-1">
               {[
                 { id: 'home', label: t('Loan Offers', 'होम और लोन'), icon: Home },
@@ -1606,12 +1650,20 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       active
                         ? tab.id === 'credit_limit'
                           ? 'bg-[#94E218] text-[#112B04] shadow-2xs'
-                          : 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 shadow-2xs'
+                          : isLightHeader
+                          ? 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 shadow-2xs'
+                          : 'bg-white text-[#082958] shadow-2xs'
                         : tab.id === 'credit_limit'
-                        ? 'text-[#3B7C05] dark:text-lime-300 bg-lime-100/80 dark:bg-lime-400/15 hover:bg-lime-200/80 dark:hover:bg-lime-400/25'
+                        ? isLightHeader
+                          ? 'text-[#3B7C05] dark:text-lime-300 bg-lime-100/80 dark:bg-lime-400/15 hover:bg-lime-200/80 dark:hover:bg-lime-400/25'
+                          : 'text-[#B4FF39] bg-[#94E218]/15 hover:bg-[#94E218]/25'
                         : tab.id === 'my_loan'
-                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                        ? isLightHeader
+                          ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
+                          : 'text-emerald-200 bg-emerald-500/20 hover:bg-emerald-500/30'
+                        : isLightHeader
+                        ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                        : 'text-white/90 hover:text-white hover:bg-white/15'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -1626,9 +1678,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 <button
                   type="button"
                   onClick={() => openProfileTab('my_qr')}
-                  className="px-2.5 py-1.5 text-xs font-bold text-[#082958] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-transparent flex items-center gap-1 whitespace-nowrap"
+                  className={`px-2.5 py-1.5 text-xs font-bold rounded-full border flex items-center gap-1 whitespace-nowrap ${
+                    isLightHeader
+                      ? 'text-[#082958] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-transparent'
+                      : 'text-white hover:bg-white/20 border-white/25 bg-white/10'
+                  }`}
                 >
-                  <QrCode className="w-3.5 h-3.5 text-[#082958] dark:text-amber-400" />
+                  <QrCode className={`w-3.5 h-3.5 ${isLightHeader ? 'text-[#082958] dark:text-amber-400' : 'text-amber-300'}`} />
                   <span>QR</span>
                 </button>
               )}
@@ -1636,14 +1692,22 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 type="button"
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
-                className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/15 flex items-center justify-center text-[#082958] dark:text-amber-300"
+                className={`w-8 h-8 rounded-full border flex items-center justify-center ${
+                  isLightHeader
+                    ? 'border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/15 text-[#082958] dark:text-amber-300'
+                    : 'border-white/25 bg-white/10 hover:bg-white/20 text-amber-300'
+                }`}
               >
                 {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               </button>
               <button
                 type="button"
                 onClick={handleSecureLogout}
-                className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-transparent flex items-center gap-1 whitespace-nowrap"
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-full border flex items-center gap-1 whitespace-nowrap ${
+                  isLightHeader
+                    ? 'text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-transparent'
+                    : 'text-white/90 hover:text-white hover:bg-rose-500/25 border-white/25 bg-white/10'
+                }`}
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{t('Sign Out', 'लॉगआउट')}</span>
@@ -1651,13 +1715,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             </div>
           </div>
 
-          {/* ROW 2 (HOME TAB ONLY): INTEGRATED SEARCH BAR INSIDE WHITE HEADER */}
+          {/* ROW 2 (HOME TAB ONLY): INTEGRATED SEARCH BAR */}
           {effectiveSubTab === 'home' && (
             <div className="space-y-3 pt-0.5">
-              {/* Integrated Rounded Search Bar Inside Crisp White Header */}
+              {/* Integrated Rounded Search Bar */}
               {appConfig.showGlobalSearchBar !== false && (
                 <div className="relative z-20">
-                  <div className="relative flex items-center bg-slate-50 dark:bg-slate-800 rounded-full border border-slate-200 dark:border-slate-700 focus-within:border-[#082958] dark:focus-within:border-amber-400 focus-within:bg-white dark:focus-within:bg-slate-900 shadow-2xs transition-all">
+                  <div
+                    className={`relative flex items-center rounded-full border shadow-2xs transition-all ${
+                      isLightHeader
+                        ? 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 focus-within:border-[#082958] dark:focus-within:border-amber-400 focus-within:bg-white dark:focus-within:bg-slate-900'
+                        : 'bg-white dark:bg-slate-900 border-white/60 dark:border-slate-700 focus-within:border-amber-300'
+                    }`}
+                  >
                     <Search className="w-4 h-4 text-slate-600 dark:text-slate-400 ml-3.5 shrink-0" />
                     <input
                       type="text"

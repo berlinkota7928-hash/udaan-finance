@@ -785,6 +785,21 @@ export async function verifyDocumentOnServerApi(key: string): Promise<Record<str
   }
 }
 
+export async function publicTrackLoanApi(query: string): Promise<Record<string, unknown>[]> {
+  try {
+    const clean = query.trim();
+    if (!clean) return [];
+    const res = await fetch(apiUrl(`/api/portal/public-track?query=${encodeURIComponent(clean)}`));
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data?.ok && Array.isArray(data.applications)
+      ? (data.applications as Record<string, unknown>[])
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function lookupClientAccountApi(params: {
   email?: string;
   phone?: string;

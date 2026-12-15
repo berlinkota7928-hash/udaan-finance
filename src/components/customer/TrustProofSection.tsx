@@ -169,8 +169,8 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
           {/* Copy + Zero-Fee Trust Guarantees (7 cols) */}
           <div className="lg:col-span-7 flex flex-col justify-between space-y-6 py-1">
             <div className="space-y-4">
-              <div className="text-xs font-bold text-amber-900 dark:text-amber-400 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <div className="text-xs font-extrabold text-[#9A721E] dark:text-[#D4A94B] flex items-center gap-2 uppercase tracking-wider">
+                <ShieldCheck className="w-4 h-4 text-[#C89D3C] shrink-0" />
                 <span>
                   {showPartners
                     ? `500+ CIBIL Credit Inclusion + 8-${showRbi ? 'RBI ' : ''}Partner Banking Rail`
@@ -178,7 +178,7 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                 </span>
               </div>
 
-              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 dark:text-white tracking-tight leading-tight text-balance">
+              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-[#082958] dark:text-white tracking-tight leading-tight text-balance">
                 Why 14,800+ Borrowers Trust Udaan Finance — Every File Hand-Framed by Experts.
               </h2>
 
@@ -259,12 +259,12 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                     key={officer.id || officer.name}
                     className="w-[78vw] max-w-[290px] snap-start shrink-0 sm:w-auto sm:max-w-none p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-start gap-2.5"
                   >
-                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#FEF3C7] to-[#FCD34D] dark:from-amber-400 dark:to-amber-400 text-amber-950 dark:text-slate-950 border border-amber-400/70 font-black text-xs flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 font-black text-xs flex items-center justify-center shrink-0">
                       {officer.initials}
                     </div>
                     <div className="min-w-0">
                       <strong className="text-xs text-slate-900 dark:text-white block truncate">{officer.name}</strong>
-                      <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-400 block leading-tight">
+                      <span className="text-[11px] font-semibold text-[#082958] dark:text-amber-400 block leading-tight">
                         {sanitizeCustomerCopy(officer.role, cms)}
                       </span>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5 leading-snug">
@@ -278,20 +278,20 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
           </div>
         </div>
 
-        {/* Interactive Underwriting Advisory & Approval Blueprint (Suggestions for Every Profile) */}
-        <div className="bg-gradient-to-br from-[#FFFDF7] via-[#FFF8E2] to-[#FEF3C7]/75 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 text-slate-900 dark:text-white rounded-3xl border border-amber-300 dark:border-amber-400/35 p-5 sm:p-8 space-y-6 shadow-xl">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-amber-200/80 dark:border-slate-800 pb-4">
+        {/* Clean Banking Profile Advisory Guide */}
+        <div className="bg-[#F7FAFE] dark:bg-slate-900 text-slate-900 dark:text-white rounded-2xl border border-blue-200/80 dark:border-slate-800 p-5 sm:p-8 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-blue-200/70 dark:border-slate-800 pb-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#9A721E] dark:text-[#D4A94B] uppercase tracking-wider">
                 <Lightbulb className="w-4 h-4" />
-                <span>Interactive Approval Advisor · Expert FinTech Suggestions</span>
+                <span>Banking Profile Guide · How Approvals Work</span>
               </div>
-              <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                Select Your Profile to See How Our Credit Team Gets Your Loan Approved
+              <h3 className="text-xl sm:text-2xl font-black text-[#082958] dark:text-white tracking-tight">
+                Select Your Profile to See How Our Credit Team Processes Your File
               </h3>
             </div>
-            <span className="text-xs text-amber-900/70 dark:text-slate-400 font-medium shrink-0">
-              Tap any borrower scenario below
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium shrink-0">
+              Choose a borrower scenario below
             </span>
           </div>
 
@@ -304,10 +304,10 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                   key={pb.id}
                   type="button"
                   onClick={() => setSelectedPlaybookId(pb.id)}
-                  className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all border ${
+                  className={`min-h-[42px] px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                     active
-                      ? 'bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] text-slate-950 border-amber-500 shadow-xs'
-                      : 'bg-white/90 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-amber-200 dark:border-slate-800 hover:text-amber-950 dark:hover:text-white hover:border-amber-400 dark:hover:border-slate-700'
+                      ? 'bg-[#082958] dark:bg-[#C89D3C] text-white dark:text-slate-950 border-[#082958] dark:border-[#C89D3C]'
+                      : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-blue-200/70 dark:border-slate-800 hover:border-[#082958] dark:hover:border-slate-700'
                   }`}
                 >
                   {pb.label}
@@ -317,7 +317,7 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
           </div>
 
           {/* Active Advisory Blueprint Card */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start bg-white/90 dark:bg-slate-900/90 rounded-2xl p-5 sm:p-6 border border-amber-200/90 dark:border-slate-800 shadow-xs">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start bg-white dark:bg-slate-950 rounded-xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800">
             <div className="lg:col-span-7 space-y-4">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
@@ -329,8 +329,8 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <span className="text-xs font-bold text-amber-900 dark:text-amber-300 block">
-                  Expert Suggestions from Udaan Finance Underwriting Desk:
+                <span className="text-xs font-bold text-[#082958] dark:text-amber-300 block">
+                  Guidance from Udaan Finance Underwriting Desk:
                 </span>
                 <ul className="space-y-2">
                   {activePlaybook.expertSuggestions.map((tip, idx) => (
@@ -338,7 +338,7 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                       key={idx}
                       className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed"
                     >
-                      <span className="w-5 h-5 rounded-md bg-amber-400 text-slate-950 font-mono font-black text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="w-5 h-5 rounded-md bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 font-mono font-black text-[11px] flex items-center justify-center shrink-0 mt-0.5">
                         {idx + 1}
                       </span>
                       <span>{sanitizeCustomerCopy(tip, cms)}</span>
@@ -348,43 +348,43 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-5 space-y-4 bg-gradient-to-b from-[#FFFDF8] to-[#FEF3C7]/60 dark:from-slate-950 dark:to-slate-950 p-4 sm:p-5 rounded-2xl border border-amber-300/80 dark:border-slate-800">
+            <div className="lg:col-span-5 space-y-4 bg-slate-50 dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800">
               {showPartners && (
                 <div className="space-y-2">
-                  <span className="text-[11px] font-semibold text-amber-900/75 dark:text-slate-400 block">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
                     Matched Direct Partners for This Profile
                   </span>
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-white rounded-xl p-2 border border-amber-100 dark:border-transparent flex items-center justify-center overflow-hidden">
+                    <div className="bg-white rounded-lg p-2 border border-slate-200 dark:border-transparent flex items-center justify-center overflow-hidden">
                       <PartnerLogo partner={activePlaybook.primaryPartner} size="sm" variant="full" />
                     </div>
-                    <div className="bg-white rounded-xl p-2 border border-amber-100 dark:border-transparent flex items-center justify-center overflow-hidden">
+                    <div className="bg-white rounded-lg p-2 border border-slate-200 dark:border-transparent flex items-center justify-center overflow-hidden">
                       <PartnerLogo partner={activePlaybook.secondaryPartner} size="sm" variant="full" />
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-amber-200 dark:border-slate-800 text-xs">
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
                 <div>
-                  <span className="text-[10px] text-amber-900/70 dark:text-slate-400 block">Sanction Range</span>
-                  <strong className="font-mono font-bold text-amber-950 dark:text-amber-400 tabular-nums">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Sanction Range</span>
+                  <strong className="font-mono font-bold text-[#082958] dark:text-amber-400 tabular-nums">
                     {activePlaybook.approvalTicket}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-[10px] text-amber-900/70 dark:text-slate-400 block">Target Decision TAT</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Target Decision TAT</span>
                   <strong className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
                     {activePlaybook.expectedTat}
                   </strong>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-amber-200 dark:border-slate-800 space-y-1.5">
-                <span className="text-[10px] uppercase tracking-wider font-bold text-amber-900/70 dark:text-slate-400 block">
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 block">
                   Keep Ready (Simple Checklist)
                 </span>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-800 dark:text-slate-200">
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-slate-800 dark:text-slate-200">
                   {activePlaybook.checklist.map((doc) => (
                     <span key={doc} className="flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -393,15 +393,6 @@ export const TrustProofSection: React.FC<TrustProofSectionProps> = ({
                   ))}
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={onOpenRegister}
-                className="w-full min-h-[48px] px-4 py-3 bg-gradient-to-r from-[#FBBF24] via-[#F59E0B] to-[#D97706] hover:from-[#F59E0B] hover:to-[#B45309] text-slate-950 font-black text-xs sm:text-sm rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm border border-amber-500/40"
-              >
-                <span>Register &amp; Lock This Strategy Free</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
             </div>
           </div>
         </div>

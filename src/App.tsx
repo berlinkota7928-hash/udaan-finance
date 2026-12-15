@@ -5,7 +5,17 @@ import { Hero } from './components/customer/Hero';
 import { RecentApprovedFeed } from './components/customer/RecentApprovedFeed';
 import { TrustProofSection } from './components/customer/TrustProofSection';
 import { TrustCharterSection } from './components/customer/TrustCharterSection';
+import { VerifiedReviewsSection } from './components/customer/VerifiedReviewsSection';
 import { FintechStory } from './components/customer/FintechStory';
+import { TopOfferBanner } from './components/customer/TopOfferBanner';
+import { PublicTrackWidget } from './components/customer/PublicTrackWidget';
+import { BankingServicesHub } from './components/customer/BankingServicesHub';
+import { BankRatesAndDeskSection } from './components/customer/BankRatesAndDeskSection';
+import { FaqSection } from './components/customer/FaqSection';
+import { ReferAndEarnSection } from './components/customer/ReferAndEarnSection';
+import { useLanguage } from './utils/i18n';
+import { SmartCallbackPopup } from './components/customer/SmartCallbackPopup';
+import { LiveSanctionToast } from './components/customer/LiveSanctionToast';
 import { SideDisplayControl } from './components/common/SideDisplayControl';
 import { OfflineIndicator, PWAAutoInstallBanner } from './components/common/PWAInstallButton';
 
@@ -98,6 +108,7 @@ import {
 } from 'lucide-react';
 
 export default function App() {
+  const { t } = useLanguage();
   const [currentView, setCurrentView] = useState<'customer' | 'admin'>('customer');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
     Boolean(getAdminSessionToken())
@@ -915,6 +926,22 @@ export default function App() {
 
   return (
     <div className={`min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors ${isFullDisplay ? 'udaan-full-display' : ''}`}>
+      {currentView === 'customer' && !isInsideClientApp && (
+        <TopOfferBanner
+          onCtaAction={(action) => {
+            if (action === 'credit_card') {
+              setIsPublicCreditCardOpen(true);
+            } else if (action === 'callback') {
+              window.dispatchEvent(new CustomEvent('udaan_open_quick_callback'));
+            } else {
+              setApplyDefaultPartner('Best Match');
+              setApplyDefaultLoanType('Personal Loan');
+              setPrefillForApply(loggedInClient);
+              setIsApplyModalOpen(true);
+            }
+          }}
+        />
+      )}
       {!isInsideClientApp && (
         <Navbar
           currentView={currentView}
@@ -995,7 +1022,144 @@ export default function App() {
                   onOpenRegister={() => handleOpenClientAuth('register')}
                   onGoToTrack={() => setActiveCustomerTab('track')}
                   onSelectPartner={handleApplyWithPartner}
+                  onQuickSelectProduct={(loanType, amount) => {
+                    setApplyDefaultLoanType(loanType);
+                    setApplyDefaultAmount(amount);
+                    setApplyDefaultPartner('Best Match');
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
                 />
+
+                <PublicTrackWidget
+                  onOpenFullTrack={(q) => {
+                    if (q) setActiveCustomerSearchId(q);
+                    setActiveCustomerTab('track');
+                  }}
+                />
+
+                <BankingServicesHub
+                  onApplyMatchedPlan={(loanType, amount, tenure) => {
+                    setApplyDefaultLoanType(loanType);
+                    setApplyDefaultAmount(amount);
+                    setApplyDefaultTenure(tenure);
+                    setApplyDefaultPartner('Best Match');
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
+                  onApplyEstimatedLoan={(loanType, amount) => {
+                    setApplyDefaultLoanType(loanType);
+                    setApplyDefaultAmount(amount);
+                    setApplyDefaultPartner('Best Match');
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
+                  onProceedWithEmi={handleProceedWithEmi}
+                />
+
+                {/* Clear 4-Step Banking Process */}
+                <section className="py-12 sm:py-16 bg-[#FFFDF6] dark:bg-slate-950 border-b border-amber-200/70 dark:border-slate-800 transition-colors">
+                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+                    <div className="text-center max-w-2xl mx-auto space-y-2">
+                      <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+                        {t('How Udaan Finance Works', 'उड़ान फाइनेंस कैसे काम करता है')}
+                      </span>
+                      <h2 className="text-2xl sm:text-3xl font-black text-[#082958] dark:text-slate-100 tracking-tight text-balance">
+                        {t('4 Simple Steps From Application to Payout', 'आवेदन से बैंक पेआउट तक 4 आसान कदम')}
+                      </h2>
+                      <p className="text-sm text-slate-600 dark:text-slate-400">
+                        {(() => {
+                          const liveCms = getWebsiteConfig();
+                          const rbiLabel = liveCms.showRbiMentions ? 'RBI-regulated ' : 'authorized ';
+                          const feeLabel =
+                            liveCms.zeroProcessingFeeMode !== false
+                              ? ' with Zero Processing Fee (₹0)'
+                              : '';
+                          return showPartners
+                            ? `Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit & TVS Credit${feeLabel}.`
+                            : `Our credit managers build compliant loan dossiers matched to ${rbiLabel}institutional underwriting policies for prime and 500+ CIBIL profiles${feeLabel}.`;
+                        })()}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-amber-300/80 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm shadow-2xs">
+                          01
+                        </div>
+                        <h3 className="font-bold text-[#082958] dark:text-slate-100 text-sm">
+                          {t('Quick 3-Field Email OTP Login', 'तेज़ 3-फील्ड ईमेल OTP लॉगिन')}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          {t(
+                            'Sign in smoothly with Full Name (as per PAN), Mobile Number & Email OTP to unlock instant credit offers.',
+                            'पूरा नाम (PAN के अनुसार), मोबाइल नंबर और ईमेल OTP से लॉगिन करें और तुरंत ऑफ़र देखें।'
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-amber-300/80 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-[#082958] dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-mono font-black flex items-center justify-center text-sm shadow-2xs">
+                          02
+                        </div>
+                        <h3 className="font-bold text-[#082958] dark:text-slate-100 text-sm">
+                          {t('500+ CIBIL Inclusion Check', '500+ CIBIL पात्रता जांच')}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          {showPartners
+                            ? 'Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for Muthoot, Home Credit, Si Creva & TVS Credit.'
+                            : t(
+                                'Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for specialized NBFC credit inclusion.',
+                                '500+ CIBIL स्कोर वाली फाइलों को भी कैशफ्लो और विशेष NBFC मानकों के तहत प्रोसेस किया जाता है।'
+                              )}
+                        </p>
+                      </div>
+
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-amber-300/80 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm shadow-2xs">
+                          03
+                        </div>
+                        <h3 className="font-bold text-[#082958] dark:text-slate-100 text-sm">
+                          {t('Direct Underwriting Submission', 'सीधी अंडरराइटिंग जांच')}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          {showPartners
+                            ? 'Formal CAM dossier forwarded to your matched lender among our 8 institutional partners with real-time app tracking.'
+                            : t(
+                                'Formal CAM dossier processed through our direct underwriting desk with real-time digital application tracking.',
+                                'आपकी फाइल को हमारे डायरेक्ट अंडरराइटिंग डेस्क से प्रोसेस किया जाता है और लाइव ट्रैकिंग मिलती है।'
+                              )}
+                        </p>
+                      </div>
+
+                      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-amber-300/80 dark:border-slate-800 shadow-xs space-y-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-[#082958] dark:bg-emerald-600 text-amber-300 dark:text-white font-mono font-black flex items-center justify-center text-sm shadow-2xs">
+                          04
+                        </div>
+                        <h3 className="font-bold text-[#082958] dark:text-slate-100 text-sm">
+                          {t('Sanction & Instant Payout', 'सैंक्शन व बैंक पेआउट')}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          {t(
+                            'Download your official Sanction Letter inside your account and receive funds straight into your bank account.',
+                            'अपने अकाउंट से आधिकारिक सैंक्शन लेटर डाउनलोड करें और सीधे अपने बैंक खाते में पैसे प्राप्त करें।'
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <BankRatesAndDeskSection
+                  onOpenApply={() => {
+                    setApplyDefaultPartner('Best Match');
+                    setPrefillForApply(loggedInClient);
+                    setIsApplyModalOpen(true);
+                  }}
+                  onOpenCreditCard={() => setIsPublicCreditCardOpen(true)}
+                />
+
+                <VerifiedReviewsSection />
 
                 <RecentApprovedFeed
                   variant="landing"
@@ -1025,118 +1189,62 @@ export default function App() {
 
                 {showPartners && <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />}
 
-                <EmiCalculator onProceedWithLoan={handleProceedWithEmi} />
+                <ReferAndEarnSection
+                  loggedInClient={loggedInClient}
+                  referralBonusAmount={appConfig.referralBonusAmount}
+                  showReferFeature={appConfig.showReferAndEarn}
+                  onGetReferralCode={() => handleOpenClientAuth('register')}
+                />
 
-                {/* Agency Processing Workflow Steps */}
-                <section className="py-12 sm:py-16 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 transition-colors">
-                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-                    <div className="text-center max-w-2xl mx-auto space-y-2">
-                      <span className="text-xs font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">
-                        How Udaan Finance Works
-                      </span>
-                      <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
-                        Structured Underwriting for Prime &amp; 500+ CIBIL Profiles
-                      </h2>
-                      <p className="text-sm text-slate-600 dark:text-slate-400">
-                        {(() => {
-                          const liveCms = getWebsiteConfig();
-                          const rbiLabel = liveCms.showRbiMentions ? 'RBI-regulated ' : 'authorized ';
-                          const feeLabel =
-                            liveCms.zeroProcessingFeeMode !== false
-                              ? ' with Zero Processing Fee (₹0)'
-                              : '';
-                          return showPartners
-                            ? `Our credit managers build compliant loan dossiers across Aditya Birla, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva, Home Credit & TVS Credit${feeLabel}.`
-                            : `Our credit managers build compliant loan dossiers matched to ${rbiLabel}institutional underwriting policies for prime and 500+ CIBIL profiles${feeLabel}.`;
-                        })()}
-                      </p>
-                    </div>
+                <FaqSection />
 
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
-                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
-                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
-                          01
-                        </div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Quick 3-Field Email OTP Login</h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          Sign in smoothly with Full Name (as per PAN), Mobile Number &amp; Email OTP to unlock instant credit offers.
-                        </p>
-                      </div>
-
-                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
-                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
-                          02
-                        </div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">500+ CIBIL Inclusion Check</h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          {showPartners
-                            ? 'Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for Muthoot, Home Credit, Si Creva & TVS Credit.'
-                            : 'Profiles starting at 500+ CIBIL are structured with cashflow and collateral-backed underwriting for specialized NBFC credit inclusion.'}
-                        </p>
-                      </div>
-
-                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
-                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
-                          03
-                        </div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Direct Underwriting Submission</h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          {showPartners
-                            ? 'Formal CAM dossier forwarded to your matched lender among our 8 institutional partners with real-time app tracking.'
-                            : 'Formal CAM dossier processed through our direct underwriting desk with real-time digital application tracking.'}
-                        </p>
-                      </div>
-
-                      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
-                        <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 font-mono font-black flex items-center justify-center text-sm">
-                          04
-                        </div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">Sanction &amp; Instant Payout</h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          Download your official Sanction Letter inside your account and receive funds straight into your bank account.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                {/* Bottom CTA */}
-                <section className="py-12 sm:py-14 bg-slate-950 text-white border-t border-amber-500/20">
+                {/* Warm Golden-Accented Bottom CTA */}
+                <section className="py-12 sm:py-14 bg-gradient-to-r from-[#FFF9E6] via-[#FFFDF7] to-[#FFF6D6] dark:from-slate-950 dark:to-slate-950 text-[#082958] dark:text-white border-t-2 border-amber-400">
                   <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
-                    <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block">
+                    <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 uppercase tracking-wider block">
                       Udaan Finance Private Limited · Fast-Track Lending Desk
                     </span>
-                    <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-balance max-w-2xl mx-auto">
-                      Prime Score or 500+ CIBIL? Verify Email &amp; Apply Today.
+                    <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-balance max-w-2xl mx-auto">
+                      {t('Ready to Start Your Loan Application?', 'क्या आप अपना लोन आवेदन शुरू करने के लिए तैयार हैं?')}
                     </h2>
-                    <p className="text-sm text-slate-400 max-w-xl mx-auto">
-                      All approvals, limits, and bank forwardings are managed directly by our expert Udaan Finance agency desk.
+                    <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
+                      {t(
+                        'Submit one simple online application or sign in to track your existing sanction file directly with our banking desk.',
+                        'एक आसान ऑनलाइन आवेदन जमा करें या अपनी मौजूदा फाइल का स्टेटस देखने के लिए लॉगिन करें।'
+                      )}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                       <button
-                        onClick={() => handleOpenClientAuth('register')}
-                        className="min-h-[48px] px-6 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
+                        type="button"
+                        onClick={() => {
+                          setApplyDefaultPartner('Best Match');
+                          setPrefillForApply(loggedInClient);
+                          setIsApplyModalOpen(true);
+                        }}
+                        className="min-h-[48px] px-7 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
                       >
-                        <span>Register / Login with Email OTP</span>
-                        <ArrowRight className="w-4 h-4 text-slate-950" />
-                      </button>
-
-                      <button
-                        onClick={() => setActiveCustomerTab('track')}
-                        className="min-h-[48px] px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm rounded-xl border border-slate-700 transition-colors"
-                      >
-                        <span>Track Existing File</span>
+                        <span>{t('Apply Online', 'ऑनलाइन अप्लाई करें')}</span>
+                        <ArrowRight className="w-4 h-4" />
                       </button>
 
                       {appConfig.showCreditCardChecker !== false && (
                         <button
+                          type="button"
                           onClick={() => setIsPublicCreditCardOpen(true)}
-                          className="min-h-[48px] px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm rounded-xl border border-indigo-400/50 transition-colors flex items-center gap-2 shadow-sm"
+                          className="min-h-[48px] px-6 py-3 bg-[#082958] hover:bg-[#0B3570] text-white font-bold text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
                         >
-                          <CreditCard className="w-4 h-4 shrink-0" />
+                          <CreditCard className="w-4 h-4 text-amber-400 shrink-0" />
                           <span>{appConfig.creditCardCtaLabel || 'Check Credit Limit →'}</span>
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenClientAuth('login')}
+                        className="min-h-[48px] px-6 py-3 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-slate-800 text-[#082958] dark:text-white font-bold text-sm rounded-xl border border-amber-300 dark:border-slate-700 transition-colors"
+                      >
+                        <span>{t('Customer Login / Track File', 'कस्टमर लॉगिन / फाइल ट्रैक')}</span>
+                      </button>
                     </div>
                   </div>
                 </section>
@@ -1207,23 +1315,13 @@ export default function App() {
                   }}
                   className={`flex flex-col items-center justify-center min-h-[46px] rounded-xl transition-colors ${
                     active
-                      ? item.id === 'credit_limit'
-                        ? 'text-lime-700 dark:text-lime-400 font-extrabold'
-                        : 'text-amber-700 dark:text-amber-400 font-extrabold'
-                      : item.id === 'credit_limit'
-                      ? 'text-lime-700 dark:text-lime-400 font-bold'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'text-[#082958] dark:text-amber-400 font-extrabold'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-[#082958] dark:hover:text-slate-200 font-medium'
                   }`}
                 >
                   <Icon
                     className={`w-5 h-5 ${
-                      active
-                        ? item.id === 'credit_limit'
-                          ? 'text-lime-600 dark:text-lime-400'
-                          : 'text-amber-500 dark:text-amber-400'
-                        : item.id === 'credit_limit'
-                        ? 'text-lime-600 dark:text-lime-400'
-                        : ''
+                      active ? 'text-[#082958] dark:text-amber-400' : ''
                     }`}
                   />
                   <span
@@ -1242,11 +1340,11 @@ export default function App() {
               onClick={() =>
                 loggedInClient ? handleSelectCustomerTab('app') : handleOpenClientAuth()
               }
-              className="flex flex-col items-center justify-center min-h-[46px] mx-0.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition-colors shadow-2xs"
+              className="flex flex-col items-center justify-center min-h-[46px] mx-0.5 rounded-xl bg-[#082958] hover:bg-[#062044] dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-slate-950 font-bold transition-colors shadow-2xs"
             >
               <Smartphone className="w-4 h-4" />
               <span className="text-[10px] leading-tight mt-0.5 whitespace-nowrap">
-                {loggedInClient ? 'My App' : 'Login/App'}
+                {loggedInClient ? 'My App' : 'Login'}
               </span>
             </button>
           </div>
@@ -1330,6 +1428,41 @@ export default function App() {
           }}
         />
       )}
+
+      <LiveSanctionToast
+        visible={
+          currentView === 'customer' &&
+          !isInsideClientApp &&
+          activeCustomerTab === 'home' &&
+          !livePushToast
+        }
+        onApplyQuick={(productLabel) => {
+          if (productLabel.toLowerCase().includes('card')) {
+            setIsPublicCreditCardOpen(true);
+          } else {
+            const matchedType: LoanType = productLabel.toLowerCase().includes('business')
+              ? 'Business Loan'
+              : productLabel.toLowerCase().includes('instant')
+              ? 'Instant Cash Loan'
+              : 'Personal Loan';
+            setApplyDefaultLoanType(matchedType);
+            setApplyDefaultPartner('Best Match');
+            setPrefillForApply(loggedInClient);
+            setIsApplyModalOpen(true);
+          }
+        }}
+      />
+
+      <SmartCallbackPopup
+        enabled={currentView === 'customer' && !isInsideClientApp}
+        suppressTriggers={
+          isApplyModalOpen ||
+          isClientLoginOpen ||
+          isAdminLoginOpen ||
+          isVerifierOpen ||
+          isPublicCreditCardOpen
+        }
+      />
 
       <SideDisplayControl
         isFullDisplay={isFullDisplay}

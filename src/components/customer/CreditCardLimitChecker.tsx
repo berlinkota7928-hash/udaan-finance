@@ -46,6 +46,7 @@ import {
   compressPaymentScreenshot,
   downloadUdaanQrPng,
 } from '../../utils/paymentQrHelper';
+import { resolveCreditCardVisualTheme } from '../../utils/creditCardTheme';
 
 type CardFlowStep =
   | 'name'
@@ -769,98 +770,159 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
     const showEditBtn = options?.showEditButton ?? false;
     const attachedPanFooter = options?.attachedPanFooter ?? false;
 
-    return (
-      <div className="w-full max-w-[350px] mx-auto">
-        <div
-          className={`relative overflow-hidden bg-gradient-to-br from-[#C8FB3A] via-[#96E618] to-[#5CC007] text-[#173A05] p-5 sm:p-6 shadow-[0_14px_34px_-10px_rgba(92,192,7,0.55)] border border-[#7ED312] ${
-            attachedPanFooter ? 'rounded-t-2xl' : 'rounded-2xl'
-          } aspect-[1.62/1] flex flex-col justify-between`}
-        >
-          <div className="pointer-events-none absolute -left-8 -top-12 w-36 h-[170%] rotate-[22deg] bg-gradient-to-r from-transparent via-white/40 to-transparent" />
-          <div className="pointer-events-none absolute right-2 -top-6 w-36 h-36 rotate-45 border-l-2 border-b-2 border-[#1A4304]/10" />
-          <div className="pointer-events-none absolute right-8 top-4 w-28 h-28 rotate-45 border-l border-b border-[#1A4304]/10" />
+    const visualTheme = resolveCreditCardVisualTheme(appConfig.creditCardVisualTheme);
+    const issuerWordmark = (appConfig.creditCardIssuerWordmark || 'udaan').trim() || 'udaan';
+    const tierTag = (appConfig.creditCardTierTag || 'Platinum').trim();
+    const networkLabel = appConfig.creditCardNetworkLabel || 'VISA';
+    const tierLabel = (appConfig.creditCardTierLabel || 'Infinite').trim();
+    const last4 = (appConfig.creditCardMaskedLast4 || '4912').replace(/\D/g, '').slice(-4) || '4912';
+    const validThru = (appConfig.creditCardValidThru || '12/31').trim() || '12/31';
+    const showContactless = appConfig.creditCardShowContactlessIcon !== false;
+    const displayMaskedDigits = options?.maskedDigits || `••••  ••••  ••••  ${last4}`;
 
-          {/* Top Row */}
+    return (
+      <div className="w-full max-w-[365px] mx-auto">
+        <div
+          className={`relative overflow-hidden ${visualTheme.gradientClass} text-white p-5 sm:p-6 shadow-[0_18px_40px_-12px_rgba(8,41,88,0.65)] border ${visualTheme.borderClass} ${
+            attachedPanFooter ? 'rounded-t-2xl' : 'rounded-2xl'
+          } aspect-[1.6/1] flex flex-col justify-between`}
+        >
+          {/* Metallic Sheen & Geometric Guilloche Accents */}
+          <div className="pointer-events-none absolute -left-10 -top-14 w-44 h-[180%] rotate-[24deg] bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+          <div className="pointer-events-none absolute -right-10 -bottom-10 w-44 h-44 rounded-full bg-lime-400/15 blur-2xl" />
+          <div className="pointer-events-none absolute right-3 -top-6 w-36 h-36 rotate-45 border-l border-b border-white/10" />
+
+          {/* Top Row: Udaan Platinum Branding + Contactless NFC Icon */}
           <div className="relative flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-xl font-black italic tracking-tighter text-[#1F5405] leading-none">
-                udaan
+              <span className={`text-xl font-black italic tracking-tight ${visualTheme.accentTextClass} leading-none`}>
+                {issuerWordmark}
               </span>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#265E09]/80">
-                Finance
-              </span>
-            </div>
-            <span className="text-[10px] font-bold tracking-wide text-[#1D4A07]/85 text-right truncate max-w-[150px]">
-              {cardBrandTitle}
-            </span>
-          </div>
-
-          {/* Optional Unlocked Limit / Under Review / Card Digits */}
-          {(options?.limitBadge || options?.limitPendingLabel || options?.maskedDigits) && (
-            <div className="relative flex items-end justify-between gap-2 pt-2">
-              {options?.limitBadge ? (
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#1C4A05]/80 block">
-                    {t('Approved Limit', 'स्वीकृत लिमिट')}
-                  </span>
-                  <span className="text-2xl font-black font-mono text-[#0D2702] tabular-nums leading-tight">
-                    {formatINR(options.limitBadge)}
-                  </span>
-                </div>
-              ) : options?.limitPendingLabel ? (
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#1C4A05]/80 block">
-                    {t('Credit Limit', 'क्रेडिट लिमिट')}
-                  </span>
-                  <span className="text-sm font-extrabold text-[#103003] leading-tight">
-                    {options.limitPendingLabel}
-                  </span>
-                </div>
-              ) : (
-                <div />
-              )}
-              {options?.maskedDigits && (
-                <span className="text-xs font-mono font-bold text-[#143304] tracking-wider">
-                  {options.maskedDigits}
+              {tierTag && (
+                <span className={`text-[10px] font-bold uppercase tracking-[0.18em] ${visualTheme.subTextClass}`}>
+                  {tierTag}
                 </span>
               )}
             </div>
-          )}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-semibold tracking-wide text-slate-300 truncate max-w-[140px]">
+                {cardBrandTitle}
+              </span>
+              {showContactless && (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                  className={`w-4 h-4 ${visualTheme.subTextClass} shrink-0`}
+                >
+                  <path
+                    d="M6.5 8.5a6 6 0 0 1 0 7M10 6.5a9 9 0 0 1 0 11M13.5 4.5a12 12 0 0 1 0 15"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+            </div>
+          </div>
 
-          {/* Bottom Row */}
-          <div className="relative flex items-end justify-between gap-3 pt-4">
-            <div className="min-w-0 space-y-1">
+          {/* Middle Row: Realistic Gold EMV Chip + Approved Limit / Pending Status */}
+          <div className="relative flex items-center justify-between gap-3 pt-1">
+            {/* Metallic Gold EMV Chip */}
+            <div className="w-11 h-8 rounded-md bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#B45309] border border-amber-200/80 shadow-inner p-1 flex flex-col justify-between shrink-0">
+              <div className="w-full h-px bg-amber-950/35" />
+              <div className="flex items-center justify-between gap-1 flex-1">
+                <div className="w-2.5 h-3.5 border border-amber-950/35 rounded-[2px]" />
+                <div className="w-2.5 h-3.5 border border-amber-950/35 rounded-[2px]" />
+              </div>
+              <div className="w-full h-px bg-amber-950/35" />
+            </div>
+
+            {options?.limitBadge ? (
+              <div className="text-right">
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${visualTheme.accentTextClass} block`}>
+                  {t('Approved Card Limit', 'स्वीकृत कार्ड लिमिट')}
+                </span>
+                <span className="text-xl sm:text-2xl font-black font-mono text-white tabular-nums leading-tight">
+                  {formatINR(options.limitBadge)}
+                </span>
+              </div>
+            ) : options?.limitPendingLabel ? (
+              <div className="text-right">
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${visualTheme.subTextClass} block`}>
+                  {t('Credit Limit', 'क्रेडिट लिमिट')}
+                </span>
+                <span className={`text-xs sm:text-sm font-extrabold ${visualTheme.accentTextClass} leading-tight`}>
+                  {options.limitPendingLabel}
+                </span>
+              </div>
+            ) : (
+              <div className="text-right">
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${visualTheme.subTextClass} block`}>
+                  {t('Lifetime Free Card', 'लाइफटाइम फ्री कार्ड')}
+                </span>
+                <span className={`text-xs font-extrabold ${visualTheme.accentTextClass}`}>
+                  {formatINR(ccMinLimit)} – {formatINR(ccMaxLimit)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Card Number Line */}
+          <div className="relative pt-1 flex items-center justify-between gap-2">
+            <span className="font-mono text-xs sm:text-sm font-semibold tracking-[0.18em] text-slate-200/95 tabular-nums">
+              {displayMaskedDigits}
+            </span>
+            <span className="text-[9px] font-mono uppercase tracking-wider text-slate-300/80 shrink-0">
+              Valid Thru {validThru}
+            </span>
+          </div>
+
+          {/* Bottom Row: Cardholder Name + Edit or Network Emblem */}
+          <div className="relative flex items-end justify-between gap-3 pt-1">
+            <div className="min-w-0 space-y-0.5">
               {fullName.trim() ? (
-                <p className="text-[15px] sm:text-base font-mono font-semibold tracking-wide text-[#153903] truncate">
+                <p className="text-sm sm:text-[15px] font-mono font-bold tracking-wider uppercase text-white truncate">
                   {fullName.trim()}
                 </p>
               ) : (
-                <p className="text-xs font-mono text-[#1E4A07]/40 tracking-wide">
-                  {t('Full Name', 'पूरा नाम')}
+                <p className="text-xs font-mono uppercase text-slate-300/50 tracking-wider">
+                  {t('Cardholder Name', 'कार्डधारक का नाम')}
                 </p>
               )}
               {options?.statusLine ? (
-                <p className="text-[11px] font-semibold text-[#183E05] truncate">
+                <p className={`text-[11px] font-medium ${visualTheme.subTextClass} truncate`}>
                   {options.statusLine}
                 </p>
               ) : (
                 dob.trim() && (
-                  <p className="text-sm font-mono font-medium text-[#183E05] tabular-nums tracking-wider">
-                    {dob.trim()}
+                  <p className={`text-xs font-mono ${visualTheme.subTextClass} tabular-nums tracking-wider`}>
+                    DOB {dob.trim()}
                   </p>
                 )
               )}
             </div>
 
-            {showEditBtn && (
+            {showEditBtn ? (
               <button
                 type="button"
                 onClick={() => setStep('name')}
-                className="min-h-[32px] px-3 py-1 rounded-full bg-white text-slate-900 hover:bg-slate-50 font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shrink-0 transition-colors"
+                className="min-h-[32px] px-3 py-1 rounded-full bg-white text-slate-900 hover:bg-slate-100 font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shrink-0 transition-colors"
               >
                 <Pencil className="w-3 h-3" />
                 <span>{t('Edit', 'बदलें')}</span>
               </button>
+            ) : (
+              <div className="text-right shrink-0">
+                <span className="text-base sm:text-lg font-black italic tracking-tight text-white leading-none block">
+                  {networkLabel}
+                </span>
+                {tierLabel && (
+                  <span className={`text-[8px] font-bold uppercase tracking-[0.2em] ${visualTheme.accentTextClass} block`}>
+                    {tierLabel}
+                  </span>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -906,10 +968,26 @@ export const CreditCardLimitChecker: React.FC<CreditCardLimitCheckerProps> = ({
         <div className="rounded-2xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#0D2E20] text-white p-4 sm:p-5 border border-lime-400/35 shadow-md">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-16 h-11 rounded-xl bg-gradient-to-br from-[#C8FB3A] via-[#96E618] to-[#5CC007] text-[#153903] flex flex-col justify-between p-1.5 shrink-0 shadow-sm border border-lime-200/60">
-                <span className="text-[8px] font-black italic leading-none">udaan</span>
-                <CreditCard className="w-3.5 h-3.5 self-end opacity-80" />
-              </div>
+              {(() => {
+                const miniTheme = resolveCreditCardVisualTheme(appConfig.creditCardVisualTheme);
+                const miniWordmark = (appConfig.creditCardIssuerWordmark || 'udaan').trim() || 'udaan';
+                const miniNetwork = appConfig.creditCardNetworkLabel || 'VISA';
+                const miniLast4 = (appConfig.creditCardMaskedLast4 || '4912').replace(/\D/g, '').slice(-4) || '4912';
+                return (
+                  <div className={`w-16 h-11 rounded-xl ${miniTheme.gradientClass} text-white flex flex-col justify-between p-1.5 shrink-0 shadow-sm border ${miniTheme.borderClass}`}>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[8px] font-black italic ${miniTheme.accentTextClass} leading-none truncate max-w-[36px]`}>
+                        {miniWordmark}
+                      </span>
+                      <span className="w-2.5 h-2 rounded-[2px] bg-amber-300 inline-block shrink-0" />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[7px] font-mono ${miniTheme.subTextClass}`}>•••• {miniLast4}</span>
+                      <span className="text-[7px] font-black italic text-white">{miniNetwork}</span>
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="space-y-0.5 min-w-0">
                 {activeCardOrder ? (
                   !isLimitApprovedByAdmin ? (

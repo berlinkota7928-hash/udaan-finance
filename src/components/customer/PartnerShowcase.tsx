@@ -79,7 +79,7 @@ export const PartnerShowcase: React.FC<PartnerShowcaseProps> = ({ onApplyWithPar
                   onClick={() => setCibilFilter(tab.id as any)}
                   className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
                     cibilFilter === tab.id
-                      ? 'bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] dark:from-amber-400 dark:to-amber-400 text-slate-950 shadow-xs'
+                      ? 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950'
                       : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
@@ -173,12 +173,14 @@ export const PartnerShowcase: React.FC<PartnerShowcaseProps> = ({ onApplyWithPar
                   </ul>
                 </div>
 
-                <div className="p-5 pt-0">
+                <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">Direct desk</span>
                   <button
+                    type="button"
                     onClick={() => onApplyWithPartner(partner.name)}
-                    className="w-full min-h-[44px] py-2.5 px-4 bg-gradient-to-r from-[#FFFDF7] via-[#FFF6D6] to-[#FDE68A] dark:from-amber-400 dark:to-amber-400 hover:from-[#FEF3C7] hover:to-[#FCD34D] dark:hover:bg-amber-300 text-amber-950 dark:text-slate-950 border border-amber-300 dark:border-transparent text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-2xs"
+                    className="font-bold text-[#082958] dark:text-amber-300 hover:underline inline-flex items-center gap-1"
                   >
-                    <span>Apply via {partner.name}</span>
+                    <span>Select {partner.name}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -189,23 +191,23 @@ export const PartnerShowcase: React.FC<PartnerShowcaseProps> = ({ onApplyWithPar
 
         {/* Institutional Comparison Matrix ("Kitna Loan · Kiske Liye · Kis CIBIL Per") */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
-          <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-[#FFF8E1] via-[#FDE68A] to-[#FCD34D]/80 dark:from-slate-950 dark:to-slate-950 text-slate-950 dark:text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-300 dark:border-slate-800">
+          <div className="px-5 sm:px-6 py-4 bg-[#082958] dark:bg-slate-950 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-blue-900 dark:border-slate-800">
             <div>
-              <h3 className="text-sm sm:text-base font-black tracking-tight text-slate-950 dark:text-white">
+              <h3 className="text-sm sm:text-base font-black tracking-tight text-white">
                 Complete 8-Partner Underwriting Matrix — Kitna Loan · Kiske Liye · Kis CIBIL Per
               </h3>
-              <p className="text-[11px] text-amber-950/80 dark:text-slate-300 font-medium">
+              <p className="text-[11px] text-blue-100 dark:text-slate-300 font-medium">
                 Dedicated banks for prime rates (700+) and specialized RBI-registered NBFCs for 500+ low-CIBIL &amp; thin-file sanctions.
               </p>
             </div>
             <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-              <span className="text-[11px] font-mono text-amber-950 dark:text-amber-400 font-black">
+              <span className="text-[11px] font-mono text-amber-300 font-bold">
                 DSA Channel UF-901
               </span>
               <button
                 type="button"
                 onClick={() => setShowMobileMatrix((prev) => !prev)}
-                className="md:hidden min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1 whitespace-nowrap"
+                className="md:hidden min-h-[40px] px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap"
               >
                 <span>{showMobileMatrix ? 'Hide Table' : 'Compare All 8'}</span>
                 {showMobileMatrix ? (

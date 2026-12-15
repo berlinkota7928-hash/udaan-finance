@@ -32,14 +32,14 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
   const zeroFee = isZeroProcessingFeeActive(cms);
 
   return (
-    <section className="py-16 sm:py-20 bg-slate-950 text-white relative overflow-hidden border-b border-amber-500/20">
+    <section className="py-16 sm:py-20 bg-[#051630] text-white relative overflow-hidden border-b border-[#C89D3C]/30">
       {/* Subtle architectural glow */}
-      <div className="absolute top-0 right-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#C89D3C]/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16">
         {/* Section Header (Clean, No Sparkle Cliché) */}
         <div className="text-center max-w-3xl mx-auto space-y-3.5">
-          <div className="text-xs font-bold text-amber-400 uppercase tracking-wider">
+          <div className="text-xs font-bold text-[#E6BE68] uppercase tracking-wider">
             Digital Lending Infrastructure · {cms.companyLegalName}
           </div>
 
@@ -49,11 +49,11 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
               : 'The Speed of Modern FinTech. Instant Paperless Digital Underwriting.'}
           </h2>
 
-          <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl mx-auto">
+          <p className="text-sm sm:text-base text-blue-100/85 leading-relaxed max-w-2xl mx-auto">
             {showPartners ? (
               <>
                 Combining mobile-first convenience with direct credit underwriting desks at{' '}
-                <strong className="text-amber-400 font-semibold">
+                <strong className="text-[#E6BE68] font-semibold">
                   Aditya Birla Capital, Axis Bank, Bajaj Finserv, Piramal Finance, Muthoot Finance, Si Creva Capital, Home Credit &amp; TVS Credit
                 </strong>
                 .
@@ -148,7 +148,7 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
               </div>
             </div>
 
-            <div className="p-6 space-y-5 flex-1 flex flex-col justify-between">
+            <div className="p-6 space-y-4 flex-1 flex flex-col justify-between">
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                 {showPartners
                   ? sanitizeCustomerCopy(
@@ -158,13 +158,10 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
                   : `Once your dossier is sanctioned${zeroFee ? ' with ₹0 Processing Fee' : ''}, verify your NPCI NACH e-mandate and receive direct NEFT/RTGS transfer straight to your bank account.`}
               </p>
 
-              <button
-                onClick={onOpenApply}
-                className="w-full min-h-[44px] py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <span>Check Credit Eligibility</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                <span>Settlement Mode</span>
+                <strong className="text-emerald-400 font-semibold">Direct Bank NEFT / RTGS</strong>
+              </div>
             </div>
           </div>
 
@@ -188,8 +185,8 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
             </div>
 
             <div className="lg:col-span-6 p-6 sm:p-10 space-y-5 flex flex-col justify-center">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400">
-                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E6BE68]">
+                <ShieldCheck className="w-4 h-4 text-[#E6BE68] shrink-0" />
                 <span>{cms.companyLegalName} · DSA {cms.dsaCode}</span>
               </div>
 
@@ -207,23 +204,6 @@ export const FintechStory: React.FC<FintechStoryProps> = ({ onOpenApply, onOpenC
                     )
                   : `For CIBIL scores starting at 500+, our credit underwriting division structures alternate-income, banking-cashflow, and collateral-backed dossiers cleanly${zeroFee ? ' with Zero Processing Fee (₹0)' : ''}.`}
               </p>
-
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  onClick={onOpenApply}
-                  className="min-h-[44px] px-5 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-colors flex items-center gap-2 shadow-sm"
-                >
-                  <span>Apply for Instant Loan</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-950" />
-                </button>
-
-                <button
-                  onClick={onOpenClientLogin}
-                  className="min-h-[44px] px-5 py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs rounded-xl border border-slate-700 transition-colors"
-                >
-                  <span>Register / Open Loan App</span>
-                </button>
-              </div>
             </div>
           </div>
         </div>

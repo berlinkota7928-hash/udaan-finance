@@ -2952,6 +2952,47 @@ async function startServer(): Promise<void> {
     res.status(404).json({ ok: false, error: 'Record not found in server ledger' });
   });
 
+  app.get('/api/portal/public-track', (req, res) => {
+    const rawQuery = String(req.query.query || '').trim();
+    if (!rawQuery) {
+      res.status(400).json({ ok: false, error: 'Provide Application ID or 10-digit Mobile Number.' });
+      return;
+    }
+
+    const blockCheck = evaluateIncomingAccessBlock({
+      ip: resolveCallerIp(req),
+      deviceId: extractRequestDeviceId(req),
+    });
+    if (blockCheck.blockWebsite) {
+      res.status(403).json({
+        ok: false,
+        accessBlocked: true,
+        error: blockCheck.reason,
+      });
+      return;
+    }
+
+    const upperQuery = rawQuery.toUpperCase();
+    const digitsOnly = rawQuery.replace(/\D/g, '').slice(-10);
+    const isPhoneQuery = digitsOnly.length === 10;
+
+    const matched = portalStore.applications
+      .filter((a) => {
+        const aid = String(a.id || '').trim().toUpperCase();
+        const cust = (a.customer as Record<string, unknown> | undefined) || {};
+        const ap = String(cust.mobile || '').replace(/\D/g, '').slice(-10);
+        return aid === upperQuery || (isPhoneQuery && ap === digitsOnly);
+      })
+      .slice(0, 5)
+      .map((a) => redactApplicationForPublicTracking(a));
+
+    res.json({
+      ok: true,
+      redacted: true,
+      applications: matched,
+    });
+  });
+
   app.get('/api/portal/stream', (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -3339,13 +3380,14 @@ async function startServer(): Promise<void> {
       }
     }
 
+    const appIdDigits = appId.replace(/\D/g, '').slice(-10);
     const matchedApps = portalStore.applications.filter((a) => {
       const aid = String(a.id || '').trim().toUpperCase();
       const cust = (a.customer as Record<string, unknown> | undefined) || {};
       const ap = String(cust.mobile || '').replace(/\D/g, '').slice(-10);
       const ae = String(cust.email || '').trim().toLowerCase();
       return (
-        (Boolean(appId) && aid === appId) ||
+        (Boolean(appId) && (aid === appId || (appIdDigits.length === 10 && ap === appIdDigits))) ||
         (phone.length === 10 && ap === phone) ||
         (Boolean(email) && ae === email)
       );

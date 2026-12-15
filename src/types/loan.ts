@@ -462,6 +462,38 @@ export interface AppAdminConfig {
   geoAllowedCities?: string[];
   geoBlockedStates?: string[];
   geoBlockForeignOrVpn?: boolean;
+  // Admin-Controlled Client App Top Header Color & Theme
+  clientHeaderThemePreset?:
+    | 'udaan_blue'
+    | 'royal_blue'
+    | 'midnight_navy'
+    | 'crisp_white'
+    | 'emerald_green'
+    | 'executive_slate'
+    | 'amber_gold'
+    | 'executive_maroon'
+    | 'custom';
+  clientHeaderCustomHex?: string;
+  // Admin-Controlled Platinum Virtual Credit Card Visual Studio
+  creditCardVisualTheme?: 'midnight_platinum' | 'obsidian_black' | 'royal_emerald' | 'imperial_gold';
+  creditCardNetworkLabel?: 'VISA' | 'RuPay' | 'Mastercard';
+  creditCardTierLabel?: string;
+  creditCardIssuerWordmark?: string;
+  creditCardTierTag?: string;
+  creditCardMaskedLast4?: string;
+  creditCardValidThru?: string;
+  creditCardShowContactlessIcon?: boolean;
+  // Admin-Controlled Floating Direct WhatsApp + 15-Min Callback Dock
+  showFloatingWidgetDock?: boolean;
+  showFloatingCallbackButton?: boolean;
+  floatingCallbackButtonLabel?: string;
+  floatingCallbackDrawerTitle?: string;
+  floatingCallbackAdvisorSubtitle?: string;
+  floatingCallbackSubmitLabel?: string;
+  showFloatingWhatsappButton?: boolean;
+  floatingWhatsappButtonLabel?: string;
+  floatingWhatsappPrefillText?: string;
+  showFloatingQuickControlsButton?: boolean;
   loanProducts: LoanProductConfig[];
   bulkCampaignHistory?: AdminBulkCampaignRecord[];
 }
@@ -581,6 +613,80 @@ export interface CustomerAdvantageItem {
   description: string;
 }
 
+export interface HeroProductCardItem {
+  id: string;
+  loanType: LoanType;
+  title: string;
+  limit: string;
+  sub: string;
+  cta: string;
+  defaultAmount: number;
+  accentStyle: 'blue' | 'amber' | 'emerald' | 'lime';
+  isEnabled: boolean;
+}
+
+export interface TrustGuaranteeItem {
+  id: string;
+  iconKey: 'paperless' | 'zero_fee' | 'bank' | 'advisor';
+  title: string;
+  sub: string;
+  isEnabled: boolean;
+}
+
+export interface VerifiedReviewItem {
+  id: string;
+  borrowerName: string;
+  occupationCity: string;
+  productLabel: string;
+  sanctionedAmount: string;
+  tatText: string;
+  rating: number;
+  story: string;
+  isEnabled: boolean;
+}
+
+export interface EmiComparisonTierItem {
+  id: string;
+  tierLabel: string;
+  cibilRange: string;
+  annualRoiPct: number;
+  processingFeeText: string;
+  approvalSpeed: string;
+  isRecommended: boolean;
+  isEnabled: boolean;
+}
+
+export interface LiveSanctionToastItem {
+  id: string;
+  borrowerName: string;
+  city: string;
+  amountText: string;
+  productLabel: string;
+  timeAgoText: string;
+  isEnabled: boolean;
+}
+
+export interface BankRateRowItem {
+  id: string;
+  product: string;
+  sub: string;
+  roi: string;
+  maxLimit: string;
+  tenure: string;
+  fee: string;
+  actionType: 'apply' | 'credit_card';
+  isEnabled: boolean;
+}
+
+export interface FaqItem {
+  id: string;
+  questionEn: string;
+  questionHi: string;
+  answerEn: string;
+  answerHi: string;
+  isEnabled: boolean;
+}
+
 export interface WebsiteCmsConfig {
   companyLegalName: string;
   brandTagline: string;
@@ -594,6 +700,105 @@ export interface WebsiteCmsConfig {
   statTat: string;
   statMinCibil: string;
   statAdvanceFee: string;
+
+  // Admin-Controlled Website Hero CTAs, Estimator & 4-Product Grid
+  showHeroEligibilityEstimator?: boolean;
+  heroPrimaryCtaLabel?: string;
+  showHeroSecondaryCta?: boolean;
+  heroSecondaryCtaLabel?: string;
+  showHeroDirectApplyLink?: boolean;
+  heroDirectApplyLabel?: string;
+  showHeroTrackLink?: boolean;
+  heroTrackLabel?: string;
+  showHeroVerifyLink?: boolean;
+  heroVerifyLabel?: string;
+  showHeroProductGrid?: boolean;
+  heroProductGridHeading?: string;
+  heroProductGridSubheading?: string;
+  heroProductCards?: HeroProductCardItem[];
+
+  // Admin-Controlled Trust Guarantees Strip & Verified Borrower Reviews
+  showTrustGuaranteesStrip?: boolean;
+  trustGuarantees?: TrustGuaranteeItem[];
+  showVerifiedReviews?: boolean;
+  reviewsEyebrow?: string;
+  reviewsHeading?: string;
+  reviewsRatingSummary?: string;
+  verifiedReviews?: VerifiedReviewItem[];
+
+  // Admin-Controlled Top Offer Ticker Bar + Live Countdown Timer
+  showTopOfferBar?: boolean;
+  topOfferBarText?: string;
+  topOfferBarCtaLabel?: string;
+  topOfferBarCtaAction?: 'apply' | 'credit_card' | 'callback' | 'none';
+  topOfferBarTheme?: 'royal_blue' | 'gold_dark' | 'emerald' | 'crimson';
+  topOfferBarDismissible?: boolean;
+  showTopOfferCountdown?: boolean;
+  topOfferCountdownLabel?: string;
+  topOfferCountdownMode?: 'daily_midnight' | 'custom_end';
+  topOfferCountdownEndIso?: string;
+
+  // Admin-Controlled Interactive EMI Comparison Matrix
+  showEmiComparisonMatrix?: boolean;
+  emiComparisonHeading?: string;
+  emiComparisonSubheading?: string;
+  emiComparisonRows?: EmiComparisonTierItem[];
+
+  // Admin-Controlled Smart Exit / Dwell Callback Popup
+  showSmartExitPopup?: boolean;
+  smartExitPopupDelaySeconds?: number;
+  smartExitPopupBadge?: string;
+  smartExitPopupHeadline?: string;
+  smartExitPopupSubtext?: string;
+  smartExitPopupCtaLabel?: string;
+
+  // Admin-Controlled Live City Disbursal Social-Proof Toasts
+  showLiveSanctionToasts?: boolean;
+  liveSanctionIntervalSeconds?: number;
+  liveSanctionToasts?: LiveSanctionToastItem[];
+
+  // 12. Admin-Controlled Public Quick Loan Status Tracker Bar
+  showPublicTrackWidget?: boolean;
+  publicTrackHeading?: string;
+  publicTrackSubheading?: string;
+  publicTrackPlaceholder?: string;
+  publicTrackButtonLabel?: string;
+
+  // 13. Admin-Controlled Free Credit Health & Loan Power Estimator
+  showCreditHealthEstimator?: boolean;
+  creditHealthHeading?: string;
+  creditHealthSubheading?: string;
+  creditHealthMaxFoirPct?: number;
+  creditHealthSalariedMultiplier?: number;
+  creditHealthBusinessMultiplier?: number;
+  creditHealthCtaLabel?: string;
+
+  // 14. Admin-Controlled 3-Step Best Loan Finder & Document Checklist
+  showLoanFinderWidget?: boolean;
+  loanFinderHeading?: string;
+  loanFinderSubheading?: string;
+  loanFinderShowDocsChecklist?: boolean;
+  loanFinderSalariedDocsText?: string;
+  loanFinderBusinessDocsText?: string;
+  loanFinderCtaLabel?: string;
+
+  // 15. Admin-Controlled Public Refer & Earn Spotlight
+  showPublicReferAndEarn?: boolean;
+  referAndEarnHeading?: string;
+  referAndEarnSubheading?: string;
+  referAndEarnHighlightNote?: string;
+  referAndEarnCtaLabel?: string;
+  referAndEarnTncNote?: string;
+
+  // 16. Admin-Controlled Live Bank Interest Rate Schedule
+  showBankRatesSection?: boolean;
+  bankRateSchedule?: BankRateRowItem[];
+
+  // 17. Admin-Controlled Bilingual Public Banking FAQs
+  showFaqSection?: boolean;
+  faqHeading?: string;
+  faqSubheading?: string;
+  faqItems?: FaqItem[];
 
   charterHeadline: string;
   charterDescription: string;

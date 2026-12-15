@@ -63,7 +63,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const shortBrand = companyName.replace(/Private Limited|Pvt\.? Ltd\.?/gi, '').trim() || 'Udaan Finance';
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-amber-200/70 dark:border-slate-800 shadow-2xs transition-colors">
+    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t-[3px] border-t-amber-400 border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:gap-5 min-h-[58px] sm:h-[68px]">
           {/* Zone 1: Official Full Brand Logo */}
@@ -75,7 +75,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             aria-label={shortBrand}
             className="flex items-center text-left group whitespace-nowrap shrink-0 min-h-[44px] py-1"
           >
-            <div className="bg-white rounded-xl px-1.5 sm:px-2.5 py-0.5 sm:py-1 border border-amber-200/80 dark:border-amber-400/40 shadow-2xs flex items-center">
+            <div className="bg-white rounded-xl px-1.5 sm:px-2.5 py-0.5 sm:py-1 border border-slate-200 dark:border-slate-700 flex items-center">
               <img
                 src="/assets/aistudio/IMG-20261117-WA0003_cbe15f41.jpg"
                 alt="Udaan Finance — Loans for a Better Tomorrow"
@@ -84,14 +84,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </button>
 
-          {/* Zone 2: Clean Nav Links */}
+          {/* Zone 2: Clean Uniform Bank Nav Links */}
           {currentView === 'customer' ? (
-            <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+            <nav className="hidden lg:flex items-center gap-6 text-[13px] font-semibold text-slate-600 dark:text-slate-300">
               <button
                 onClick={() => setActiveCustomerTab('home')}
-                className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
+                className={`hover:text-[#082958] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1.5 ${
                   activeCustomerTab === 'home'
-                    ? 'text-amber-900 dark:text-amber-400 font-bold border-b-2 border-amber-500'
+                    ? 'text-[#082958] dark:text-amber-400 font-bold border-b-2 border-[#082958] dark:border-amber-400'
                     : ''
                 }`}
               >
@@ -101,18 +101,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => window.dispatchEvent(new CustomEvent('udaan_open_credit_card'))}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-extrabold text-xs transition-colors whitespace-nowrap shrink-0 shadow-2xs"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-900 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700 font-bold transition-colors whitespace-nowrap shrink-0"
                 >
-                  <CreditCard className="w-3.5 h-3.5" />
+                  <CreditCard className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   <span>{t('Credit Limit', 'क्रेडिट लिमिट')}</span>
                 </button>
               )}
               {showPartners && (
                 <button
                   onClick={() => setActiveCustomerTab('partners')}
-                  className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
+                  className={`hover:text-[#082958] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1.5 ${
                     activeCustomerTab === 'partners'
-                      ? 'text-amber-900 dark:text-amber-400 font-bold border-b-2 border-amber-500'
+                      ? 'text-[#082958] dark:text-amber-400 font-bold border-b-2 border-[#082958] dark:border-amber-400'
                       : ''
                   }`}
                 >
@@ -121,9 +121,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
               <button
                 onClick={() => setActiveCustomerTab('calculator')}
-                className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
+                className={`hover:text-[#082958] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1.5 ${
                   activeCustomerTab === 'calculator'
-                    ? 'text-amber-900 dark:text-amber-400 font-bold border-b-2 border-amber-500'
+                    ? 'text-[#082958] dark:text-amber-400 font-bold border-b-2 border-[#082958] dark:border-amber-400'
                     : ''
                 }`}
               >
@@ -131,27 +131,27 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
               <button
                 onClick={() => setActiveCustomerTab('track')}
-                className={`flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 ${
+                className={`flex items-center gap-1.5 hover:text-[#082958] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1.5 ${
                   activeCustomerTab === 'track'
-                    ? 'text-amber-950 dark:text-amber-400 font-bold border-b-2 border-amber-500'
+                    ? 'text-[#082958] dark:text-amber-400 font-bold border-b-2 border-[#082958] dark:border-amber-400'
                     : ''
                 }`}
               >
-                <Search className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span>{t('Track File', 'फाइल ट्रैक')}</span>
+                <Search className="w-3.5 h-3.5 text-[#082958] dark:text-amber-400" />
+                <span>{t('Track Application', 'फाइल ट्रैक')}</span>
               </button>
               {onOpenVerifier && (
                 <button
                   onClick={onOpenVerifier}
-                  className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400 hover:text-emerald-950 dark:hover:text-emerald-300 font-semibold transition-colors whitespace-nowrap shrink-0 py-1"
+                  className="flex items-center gap-1.5 hover:text-[#082958] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 py-1.5"
                 >
-                  <QrCode className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <QrCode className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   <span>{t('Verify Letter', 'लेटर जांचें')}</span>
                 </button>
               )}
             </nav>
           ) : (
-            <nav className="hidden md:flex items-center gap-4 text-xs font-bold text-amber-950 dark:text-amber-300 whitespace-nowrap">
+            <nav className="hidden md:flex items-center gap-4 text-xs font-bold text-[#082958] dark:text-amber-300 whitespace-nowrap">
               <span>Udaan Finance Pvt. Ltd. · Master Admin Console</span>
             </nav>
           )}
@@ -163,7 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="min-h-[40px] min-w-[40px] px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-amber-300 flex items-center justify-center gap-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] min-w-[40px] px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-amber-300 flex items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               {isDark ? (
                 <Sun className="w-4 h-4 text-amber-400 shrink-0" />
@@ -181,38 +181,37 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
                   title="Switch English / हिंदी में देखें"
-                  className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-[11px] font-extrabold rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-slate-900 hover:bg-amber-100 dark:hover:bg-slate-800 text-amber-950 dark:text-amber-300 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  <Languages className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <Languages className="w-3.5 h-3.5 text-[#082958] dark:text-amber-400 shrink-0" />
                   <span className="sm:hidden">{lang === 'en' ? 'हिंदी' : 'EN'}</span>
-                  <span className="hidden sm:inline">{lang === 'en' ? 'हिंदी में देखें' : 'English'}</span>
+                  <span className="hidden sm:inline">{lang === 'en' ? 'हिंदी' : 'English'}</span>
                 </button>
 
                 {loggedInClient ? (
                   <button
                     onClick={() => setActiveCustomerTab('app')}
-                    className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-amber-200 bg-amber-100 dark:bg-amber-500/20 hover:bg-amber-200 dark:hover:bg-amber-500/30 rounded-lg border border-amber-300 dark:border-amber-500/40 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#082958] dark:text-amber-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg border border-slate-300 dark:border-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    <UserCheck className="w-3.5 h-3.5 text-amber-800 dark:text-amber-300 shrink-0" />
-                    <span>{t('My App', 'मेरा ऐप')}</span>
+                    <UserCheck className="w-3.5 h-3.5 text-[#082958] dark:text-amber-300 shrink-0" />
+                    <span>{t('My Account', 'मेरा खाता')}</span>
                   </button>
                 ) : (
                   <button
                     onClick={() => onOpenClientLogin()}
-                    className="min-h-[40px] px-2 sm:px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg border border-slate-300 dark:border-slate-700 transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#082958] dark:text-slate-100 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg border border-slate-300 dark:border-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    <UserPlus className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300 shrink-0" />
-                    <span className="hidden sm:inline">{t('Register / Login', 'लॉगिन')}</span>
-                    <span className="sm:hidden">{t('Login', 'लॉगिन')}</span>
+                    <UserPlus className="w-3.5 h-3.5 text-[#082958] dark:text-amber-400 shrink-0" />
+                    <span>{t('Login', 'लॉगिन')}</span>
                   </button>
                 )}
 
                 <button
                   onClick={onOpenApplyModal}
-                  className="hidden sm:flex min-h-[40px] px-4 py-2 text-xs md:text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors shadow-2xs whitespace-nowrap shrink-0 items-center gap-1.5 border border-amber-500/40"
+                  className="hidden sm:flex min-h-[40px] px-4 py-2 text-xs md:text-sm font-black text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-2xs transition-colors whitespace-nowrap shrink-0 items-center gap-1.5"
                 >
-                  <span>{t('Apply Now', 'अभी अप्लाई करें')}</span>
-                  <ArrowRight className="w-4 h-4 text-slate-950" />
+                  <span>{t('Apply Online', 'ऑनलाइन अप्लाई')}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </>
             ) : (

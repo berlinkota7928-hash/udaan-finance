@@ -185,27 +185,19 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
   return (
     <section className="py-12 sm:py-16 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        {/* 0. CUSTOMER-FIRST EXCLUSIVE ADVANTAGE (WHY APPLY THROUGH UDAAN FINANCE) */}
+        {/* 0. CUSTOMER-FIRST EXCLUSIVE ADVANTAGE */}
         {cms.showCustomerAdvantage && (
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-amber-300 dark:border-amber-700/60 p-6 sm:p-8 shadow-xs space-y-6">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-6">
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-5">
               <div className="space-y-2 max-w-3xl">
-                <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-400">
-                  <HeartHandshake className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#082958] dark:text-amber-400">
+                  <HeartHandshake className="w-4 h-4 shrink-0" />
                   <span>{sanitizeCustomerCopy(cms.brandTagline, cms)}</span>
                 </div>
                 <h2 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
                   {sanitizeCustomerCopy(cms.customerAdvantageHeadline, cms)}
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onApplyWithKfs(kfsAmount, kfsTenure)}
-                className="min-h-[46px] px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shrink-0 shadow-xs"
-              >
-                <span>Apply Safe Through {cms.companyLegalName.split(' ')[0]}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
             </div>
 
             <MobileSlideTrack
@@ -218,10 +210,10 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               {cms.customerAdvantages.map((adv, idx) => (
                 <div
                   key={adv.id}
-                  className="w-[84vw] max-w-[335px] snap-start shrink-0 md:w-auto md:max-w-none p-4 sm:p-5 rounded-2xl bg-amber-50/45 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 space-y-2"
+                  className="w-[84vw] max-w-[335px] snap-start shrink-0 md:w-auto md:max-w-none p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-900 dark:text-amber-400">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#082958] dark:text-amber-400">
                       0{idx + 1} · {sanitizeCustomerCopy(adv.taglineNote, cms)}
                     </span>
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -240,36 +232,36 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
 
         {/* 1. ZERO ADVANCE FEE & ANTI-FRAUD GUARANTEE CHARTER */}
         {cms.showZeroFeeCharter && (
-        <div className="rounded-3xl bg-gradient-to-br from-[#FFFDF7] via-[#FFF7DC] to-[#FDE68A]/75 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white border border-amber-300 dark:border-amber-400/40 p-6 sm:p-8 shadow-xl relative overflow-hidden">
+        <div className="rounded-2xl bg-[#082958] dark:bg-slate-900 text-white border border-blue-900 dark:border-slate-800 p-6 sm:p-8 relative overflow-hidden">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-8 space-y-3">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400 text-xs font-black uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wider">
                 <Ban className="w-4 h-4 shrink-0" />
                 <span>{zeroFee ? '₹0 Zero Processing Fee & Anti-Fraud Charter' : '₹0 Agent Commission & Anti-Fraud Charter'}</span>
               </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
+              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight text-balance">
                 {zeroFee
                   ? 'Zero Processing Fee (₹0) & ₹0 Advance Charges — Complete Transparency'
                   : sanitizeCustomerCopy(cms.charterHeadline, cms)}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-2xl">
+              <p className="text-xs sm:text-sm text-blue-100 dark:text-slate-300 leading-relaxed max-w-2xl">
                 {zeroFee
                   ? 'Apply with ₹0 Processing Fee and ₹0 upfront charges. Your Key Fact Statement (KFS) guarantees clear monthly EMI, zero hidden deductions, and 100% principal credit directly to your verified bank account.'
                   : sanitizeCustomerCopy(cms.charterDescription, cms)}
               </p>
               <div className="flex flex-wrap gap-3 pt-1 text-xs">
-                <span className="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900 border border-emerald-300 dark:border-slate-700 text-emerald-800 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
+                <span className="px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-emerald-300 font-semibold flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5" />
                   <span>No-Spam Single-Lender Consent Policy</span>
                 </span>
-                <span className="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900 border border-amber-300 dark:border-slate-700 text-amber-950 dark:text-amber-300 font-semibold flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span className="px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-blue-100 font-semibold flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
                   <span>{cms.groSla} Grievance Officer · {cms.groEmail}</span>
                 </span>
               </div>
             </div>
 
-            <div className="lg:col-span-4 bg-white/95 dark:bg-slate-900 rounded-2xl border border-amber-300 dark:border-amber-500/30 p-5 space-y-3 text-xs shadow-xs">
+            <div className="lg:col-span-4 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
                 Official Credit &amp; Advisory Desk
               </span>
@@ -348,10 +340,10 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                   key={tier.id}
                   type="button"
                   onClick={() => setSelectedKfsTier(tier.id as 'prime' | 'standard' | 'inclusion')}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
                     selectedKfsTier === tier.id
-                      ? 'bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] dark:from-amber-400 dark:to-amber-400 text-slate-950 border-amber-500 dark:border-amber-400 shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-amber-50 dark:hover:bg-slate-700'
+                      ? 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 border-[#082958] dark:border-amber-400'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {tier.label}
@@ -366,7 +358,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               <div>
                 <div className="flex justify-between text-xs mb-2">
                   <span className="font-semibold text-slate-600 dark:text-slate-300">Sanctioned Loan Amount</span>
-                  <strong className="font-mono text-base font-black text-slate-900 dark:text-white">
+                  <strong className="font-mono text-base font-black text-[#082958] dark:text-white">
                     {formatINR(kfsAmount)}
                   </strong>
                 </div>
@@ -377,7 +369,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                   step={25000}
                   value={kfsAmount}
                   onChange={(e) => setKfsAmount(Number(e.target.value))}
-                  className="w-full accent-slate-900 dark:accent-amber-400 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer"
+                  className="w-full accent-[#082958] dark:accent-amber-400 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer"
                 />
                 <div className="flex justify-between text-[11px] font-mono text-slate-400 pt-1">
                   <span>₹50K</span>
@@ -390,7 +382,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
               <div>
                 <div className="flex justify-between text-xs mb-2">
                   <span className="font-semibold text-slate-600 dark:text-slate-300">Repayment Tenure</span>
-                  <strong className="font-mono text-base font-black text-slate-900 dark:text-white">
+                  <strong className="font-mono text-base font-black text-[#082958] dark:text-white">
                     {kfsTenure} Months
                   </strong>
                 </div>
@@ -400,9 +392,9 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                       key={m}
                       type="button"
                       onClick={() => setKfsTenure(m)}
-                      className={`min-h-[42px] rounded-xl text-xs font-mono font-bold border transition-colors ${
+                      className={`min-h-[40px] rounded-lg text-xs font-mono font-bold border transition-colors ${
                         kfsTenure === m
-                          ? 'bg-amber-400 text-slate-950 border-amber-500'
+                          ? 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 border-[#082958] dark:border-amber-400'
                           : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
@@ -421,7 +413,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
             </div>
 
             {/* Live Key Fact Breakdown Table */}
-            <div className="lg:col-span-6 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
+            <div className="lg:col-span-6 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
@@ -435,7 +427,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
                     Monthly EMI
                   </span>
-                  <strong className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
+                  <strong className="text-xl sm:text-2xl font-black font-mono text-[#082958] dark:text-white tabular-nums">
                     {formatINR(monthlyEmi)}
                   </strong>
                 </div>
@@ -471,15 +463,17 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                   </strong>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => onApplyWithKfs(kfsAmount, kfsTenure)}
-                className="w-full min-h-[48px] py-3 bg-gradient-to-r from-[#FBBF24] via-[#F59E0B] to-[#D97706] dark:from-amber-400 dark:to-amber-400 hover:from-[#F59E0B] hover:to-[#B45309] dark:hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm border border-amber-500/40"
-              >
-                <span>Apply With This Exact KFS Offer</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="pt-1 flex items-center justify-between text-xs">
+                <span className="text-slate-500 dark:text-slate-400">Official KFS issued before signing</span>
+                <button
+                  type="button"
+                  onClick={() => onApplyWithKfs(kfsAmount, kfsTenure)}
+                  className="font-bold text-[#082958] dark:text-amber-300 hover:underline inline-flex items-center gap-1"
+                >
+                  <span>Use {formatINR(kfsAmount)} plan</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -611,8 +605,8 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
                   onClick={() => setRmQuery(rm.code)}
                   className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors ${
                     rmQuery.trim().toLowerCase() === rm.code.toLowerCase()
-                      ? 'bg-gradient-to-r from-[#FEF3C7] to-[#FDE68A] dark:from-amber-400 dark:to-amber-400 text-amber-950 dark:text-slate-950 border-amber-400 shadow-2xs'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-amber-50 dark:hover:bg-slate-700'
+                      ? 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 border-[#082958] dark:border-amber-400'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {rm.code}
@@ -647,9 +641,9 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
 
           {/* Right: Book 15-Minute Senior Underwriter Callback */}
           {cms.showCallbackBooking && (
-          <div className={`${cms.showRmVerification ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white dark:bg-slate-900 rounded-3xl border border-amber-300 dark:border-amber-700/60 p-5 sm:p-6 shadow-xs space-y-4`}>
+          <div className={`${cms.showRmVerification ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4`}>
             <div className="space-y-1">
-              <span className="text-xs font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+              <span className="text-xs font-bold text-[#082958] dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                 <PhoneCall className="w-4 h-4" />
                 <span>Priority Mobile Callback Desk</span>
               </span>
@@ -757,7 +751,7 @@ export const TrustCharterSection: React.FC<TrustCharterSectionProps> = ({ onAppl
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl transition-colors flex items-center justify-center gap-2 shadow-sm"
+                className="w-full min-h-[48px] py-3 bg-[#082958] hover:bg-[#0B3570] dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 <PhoneCall className="w-4 h-4" />
                 <span>Request Verified Callback Now</span>

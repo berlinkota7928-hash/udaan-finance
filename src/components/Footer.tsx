@@ -39,9 +39,9 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
   const zeroFee = isZeroProcessingFeeActive(cms);
 
   return (
-    <footer className="bg-slate-950 text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t border-amber-500/20 no-print">
+    <footer className="bg-[#051630] text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t-2 border-amber-400/80 no-print">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className={`grid grid-cols-1 ${showPartners ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-8 pb-10 border-b border-slate-800`}>
+        <div className={`grid grid-cols-1 ${showPartners ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-8 pb-10 border-b border-white/10`}>
           {/* Col 1 */}
           <div className="space-y-3 md:col-span-1">
             <div className="inline-block bg-white rounded-xl px-2.5 py-1 border border-amber-400/40 shadow-xs">

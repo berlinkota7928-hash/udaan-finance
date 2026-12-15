@@ -262,171 +262,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const rejectedCount = applications.filter((a) => a.status === 'rejected').length;
 
   return (
-    <div className="py-6 sm:py-8 bg-gradient-to-b from-amber-50/60 via-slate-50 to-amber-50/40 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 min-h-[calc(100vh-4rem)]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* Golden Trust Admin Header */}
-        <div className="bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-300 rounded-2xl p-5 sm:p-7 shadow-sm border border-amber-400/80 flex flex-col lg:flex-row lg:items-center justify-between gap-5 text-slate-950">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded text-[11px] font-black uppercase tracking-wider bg-slate-950 text-amber-400">
-                UDAAN FINANCE ADMIN CONTROL
+    <div className="py-5 sm:py-6 bg-slate-50 dark:bg-slate-950 min-h-[calc(100vh-4rem)]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+        {/* Compact Enterprise SaaS Admin Header (No oversized yellow box) */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 border-t-[3px] border-t-amber-400 px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-400">
+              <span className="text-amber-700 dark:text-amber-400 uppercase tracking-wider font-extrabold">
+                Udaan Finance Admin Console
               </span>
-              <span className="text-amber-900 font-bold">·</span>
-              <span className="text-xs text-amber-950 font-bold font-mono">Agency Code: UF-901</span>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-amber-950 font-semibold bg-white/60 px-2 py-0.5 rounded-md border border-amber-500/20">
-                <Lock className="w-3 h-3 text-amber-800" />
-                <span>Full Client, Credit Limit & Loan Control</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-slate-800 dark:text-slate-200">Agency Code: UF-901</span>
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                <span>Client, Credit Limit &amp; Loan Control</span>
               </span>
             </div>
-
-            <h1 className="text-xl sm:text-3xl font-black text-slate-950 tracking-tight">
-              Udaan Finance Pvt. Ltd. — Master Admin Console
+            <h1 className="text-lg sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight truncate">
+              Udaan Finance Pvt. Ltd. — Master Control Desk
             </h1>
-            <p className="text-xs sm:text-sm text-slate-900 font-medium max-w-2xl">
-              Control every registered client, edit client details &amp; pre-approved limits, process 500+ CIBIL inclusion &amp; prime loan dossiers across all 8 banking/NBFC partners, and customize Client App offers live.
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {/* 1-CLICK MASTER VISIBILITY SHIELD (HIDE ALL / SHOW ALL RBI + LENDING PARTNERS) */}
-            <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-950/95 p-1.5 rounded-xl border border-amber-400/50 shadow-sm">
-              <span className="px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 whitespace-nowrap">
-                {!showLendingPartners && !showRbiMentions
-                  ? 'RBI & Partners: HIDDEN'
-                  : showLendingPartners && showRbiMentions
-                  ? 'RBI & Partners: VISIBLE'
-                  : 'RBI & Partners: PARTIAL'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setHideAllRbiAndPartnersMaster(true);
-                  setShowLendingPartners(false);
-                  setShowRbiMentions(false);
-                  setCloudSyncNotice(
-                    '🙈 1-Click Master Hide Active: RBI + Sabhi 8 Lending Partners Website, Client App, Calculators, Emails aur PDFs se turant HIDE ho gaye!'
-                  );
-                  setTimeout(() => setCloudSyncNotice(null), 5000);
-                }}
-                title="Hide ALL RBI mentions and ALL Lending Partner banks/NBFCs across Website, Client App, Emails & PDFs in 1 click"
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all whitespace-nowrap ${
-                  !showLendingPartners && !showRbiMentions
-                    ? 'bg-amber-400 text-slate-950 shadow-xs'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-100'
-                }`}
-              >
-                <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                <span>Hide All RBI &amp; Partners</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setHideAllRbiAndPartnersMaster(false);
-                  setShowLendingPartners(true);
-                  setShowRbiMentions(true);
-                  setCloudSyncNotice(
-                    '✅ 1-Click Master Show Active: RBI aur sabhi 8 Lending Partners wapas Website, Client App, Emails & PDFs par SHOW ho gaye!'
-                  );
-                  setTimeout(() => setCloudSyncNotice(null), 5000);
-                }}
-                title="Turn ON and show ALL RBI mentions and ALL 8 Lending Partners across Website, Client App & PDFs in 1 click"
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all whitespace-nowrap ${
-                  showLendingPartners && showRbiMentions
-                    ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                    : 'bg-slate-800 hover:bg-emerald-600 hover:text-white text-emerald-300'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5 shrink-0" />
-                <span>Show All RBI &amp; Partners</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !showLendingPartners;
-                setShowLendingPartnersMaster(next);
-                setShowLendingPartners(next);
-                setCloudSyncNotice(
-                  next
-                    ? '✅ Lending Partners ON: Partner names & banks are now visible across Website & Client App (<1s live sync).'
-                    : '🙈 Lending Partners OFF: All lending partners & bank names hidden everywhere on Website & App (<1s live sync).'
-                );
-                setTimeout(() => setCloudSyncNotice(null), 5000);
-              }}
-              title="Master switch to hide or show Lending Partners & partner bank names everywhere on website and app"
-              className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
-                showLendingPartners
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
-                  : 'bg-slate-950 hover:bg-slate-900 text-amber-300 border-slate-800'
-              }`}
-            >
-              {showLendingPartners ? (
-                <Eye className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>
-                Lending Partners: {showLendingPartners ? 'ON (Visible)' : 'OFF (Hidden)'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !showRbiMentions;
-                setShowRbiMentionsMaster(next);
-                setShowRbiMentions(next);
-                setCloudSyncNotice(
-                  next
-                    ? '✅ RBI Mentions ON: RBI regulatory tags & labels are now visible across Website & App.'
-                    : '🙈 RBI Mentions OFF: All RBI words/badges hidden everywhere on Website, Client App & PDFs (<1s sync).'
-                );
-                setTimeout(() => setCloudSyncNotice(null), 5000);
-              }}
-              title="Master switch to hide or show every RBI mention across Website, App, and PDFs"
-              className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
-                showRbiMentions
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
-                  : 'bg-slate-950 hover:bg-slate-900 text-amber-300 border-slate-800'
-              }`}
-            >
-              {showRbiMentions ? (
-                <Eye className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>
-                RBI Mentions: {showRbiMentions ? 'ON (Visible)' : 'OFF (Hidden)'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !zeroProcessingFeeMode;
-                setZeroProcessingFeeMaster(next);
-                setZeroProcessingFeeMode(next);
-                setCloudSyncNotice(
-                  next
-                    ? '✅ Zero Processing Fee (₹0) ON: ₹0 Processing Fee now displayed everywhere on Website, Calculators, Apply Flow & Client App!'
-                    : '💼 Zero Processing Fee OFF: Standard percentage processing fees restored.'
-                );
-                setTimeout(() => setCloudSyncNotice(null), 5000);
-              }}
-              title="Switch ₹0 Zero Processing Fee display & calculations ON/OFF everywhere"
-              className={`px-3.5 py-2.5 text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs border ${
-                zeroProcessingFeeMode
-                  ? 'bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-500'
-                  : 'bg-white hover:bg-slate-100 text-slate-900 border-slate-300'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                Zero Processing Fee: {zeroProcessingFeeMode ? 'ON (₹0 Everywhere)' : 'OFF'}
-              </span>
-            </button>
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={liveSyncing}
@@ -463,12 +321,148 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setLiveSyncing(false);
                 }
               }}
-              className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-lg flex items-center gap-1.5 transition-all shadow-xs"
+              className="min-h-[38px] px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Zap className={`w-3.5 h-3.5 ${liveSyncing ? 'animate-pulse' : ''}`} />
               <span>{liveSyncing ? 'Syncing Live...' : 'Sync Live (<1s)'}</span>
             </button>
 
+            <button
+              onClick={() => onOpenNewApplication()}
+              className="min-h-[38px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black rounded-lg inline-flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Log Inbound Lead</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Slim Quick Visibility & Data Controls Bar */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-lg border border-slate-200 dark:border-slate-800">
+              <span className="px-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                {!showLendingPartners && !showRbiMentions
+                  ? 'RBI & Partners: HIDDEN'
+                  : showLendingPartners && showRbiMentions
+                  ? 'RBI & Partners: VISIBLE'
+                  : 'RBI & Partners: PARTIAL'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setHideAllRbiAndPartnersMaster(true);
+                  setShowLendingPartners(false);
+                  setShowRbiMentions(false);
+                  setCloudSyncNotice(
+                    '🙈 1-Click Master Hide Active: RBI + Sabhi 8 Lending Partners Website, Client App, Calculators, Emails aur PDFs se turant HIDE ho gaye!'
+                  );
+                  setTimeout(() => setCloudSyncNotice(null), 5000);
+                }}
+                title="Hide ALL RBI mentions and ALL Lending Partner banks/NBFCs across Website, Client App, Emails & PDFs in 1 click"
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  !showLendingPartners && !showRbiMentions
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-white dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <EyeOff className="w-3 h-3 shrink-0" />
+                <span>Hide All</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHideAllRbiAndPartnersMaster(false);
+                  setShowLendingPartners(true);
+                  setShowRbiMentions(true);
+                  setCloudSyncNotice(
+                    '✅ 1-Click Master Show Active: RBI aur sabhi 8 Lending Partners wapas Website, Client App, Emails & PDFs par SHOW ho gaye!'
+                  );
+                  setTimeout(() => setCloudSyncNotice(null), 5000);
+                }}
+                title="Turn ON and show ALL RBI mentions and ALL 8 Lending Partners across Website, Client App & PDFs in 1 click"
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  showLendingPartners && showRbiMentions
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white dark:bg-slate-800 hover:bg-emerald-50 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                <Eye className="w-3 h-3 shrink-0" />
+                <span>Show All</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showLendingPartners;
+                setShowLendingPartnersMaster(next);
+                setShowLendingPartners(next);
+                setCloudSyncNotice(
+                  next
+                    ? '✅ Lending Partners ON: Partner names & banks are now visible across Website & Client App (<1s live sync).'
+                    : '🙈 Lending Partners OFF: All lending partners & bank names hidden everywhere on Website & App (<1s live sync).'
+                );
+                setTimeout(() => setCloudSyncNotice(null), 5000);
+              }}
+              className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg inline-flex items-center gap-1 transition-colors border whitespace-nowrap ${
+                showLendingPartners
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+              }`}
+            >
+              {showLendingPartners ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+              <span>Partners: {showLendingPartners ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showRbiMentions;
+                setShowRbiMentionsMaster(next);
+                setShowRbiMentions(next);
+                setCloudSyncNotice(
+                  next
+                    ? '✅ RBI Mentions ON: RBI regulatory tags & labels are now visible across Website & App.'
+                    : '🙈 RBI Mentions OFF: All RBI words/badges hidden everywhere on Website, Client App & PDFs (<1s sync).'
+                );
+                setTimeout(() => setCloudSyncNotice(null), 5000);
+              }}
+              className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg inline-flex items-center gap-1 transition-colors border whitespace-nowrap ${
+                showRbiMentions
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+              }`}
+            >
+              {showRbiMentions ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+              <span>RBI: {showRbiMentions ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !zeroProcessingFeeMode;
+                setZeroProcessingFeeMaster(next);
+                setZeroProcessingFeeMode(next);
+                setCloudSyncNotice(
+                  next
+                    ? '✅ Zero Processing Fee (₹0) ON: ₹0 Processing Fee now displayed everywhere on Website, Calculators, Apply Flow & Client App!'
+                    : '💼 Zero Processing Fee OFF: Standard percentage processing fees restored.'
+                );
+                setTimeout(() => setCloudSyncNotice(null), 5000);
+              }}
+              className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg inline-flex items-center gap-1 transition-colors border whitespace-nowrap ${
+                zeroProcessingFeeMode
+                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+              }`}
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Zero Fee ₹0: {zeroProcessingFeeMode ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={cloudSyncing}
@@ -497,15 +491,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setCloudSyncing(false);
                 }
               }}
-              className="px-3.5 py-2.5 bg-white/95 hover:bg-white text-slate-900 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-xs border border-amber-500/40"
+              className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-[11px] font-bold rounded-lg inline-flex items-center gap-1 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
             >
-              <Cloud className={`w-3.5 h-3.5 ${cloudAuth.isAdmin ? 'text-emerald-600' : 'text-amber-700'}`} />
+              <Cloud className={`w-3.5 h-3.5 ${cloudAuth.isAdmin ? 'text-emerald-600' : 'text-amber-600'}`} />
               <span>
                 {cloudSyncing
-                  ? 'Syncing Cloud...'
+                  ? 'Syncing...'
                   : cloudAuth.isAdmin
-                  ? 'Push Sync to Cloud'
-                  : 'Connect Google Cloud'}
+                  ? 'Push Cloud Sync'
+                  : 'Google Cloud'}
               </span>
             </button>
 
@@ -517,13 +511,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setConfirmCleanLive(true);
                 }}
                 title="Remove sample demo files (VR-2026-*) while keeping your Company QR, UPI ID & CMS intact"
-                className="px-3.5 py-2.5 bg-white/95 hover:bg-white text-emerald-900 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-xs border border-emerald-500/40"
+                className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold rounded-lg inline-flex items-center gap-1 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
               >
-                <Trash2 className="w-3.5 h-3.5 text-emerald-700" />
+                <Trash2 className="w-3 h-3" />
                 <span>Go Live Clean</span>
               </button>
             ) : (
-              <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-emerald-400">
+              <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg border border-emerald-400">
                 <button
                   type="button"
                   onClick={() => {
@@ -535,14 +529,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     );
                     setTimeout(() => setCloudSyncNotice(null), 6000);
                   }}
-                  className="px-2.5 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded"
+                  className="px-2 py-1 bg-emerald-600 text-white text-[11px] font-bold rounded"
                 >
-                  Confirm Clear Samples
+                  Confirm Clear
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmCleanLive(false)}
-                  className="px-2.5 py-1.5 text-slate-600 text-xs font-semibold"
+                  className="px-2 py-1 text-slate-600 dark:text-slate-300 text-[11px] font-semibold"
                 >
                   Cancel
                 </button>
@@ -555,39 +549,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setConfirmCleanLive(false);
                   setConfirmReset(true);
                 }}
-                className="px-3.5 py-2.5 bg-white/90 hover:bg-white text-slate-900 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-xs border border-amber-400/60"
+                className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-lg inline-flex items-center gap-1 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
-                <span>Reset Demo Data</span>
+                <RotateCcw className="w-3 h-3 text-amber-600" />
+                <span>Reset Demo</span>
               </button>
             ) : (
-              <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-rose-300">
+              <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg border border-rose-300">
                 <button
                   onClick={() => {
                     resetDemoData();
                     loadData();
                     setConfirmReset(false);
                   }}
-                  className="px-2.5 py-1.5 bg-rose-600 text-white text-xs font-bold rounded"
+                  className="px-2 py-1 bg-rose-600 text-white text-[11px] font-bold rounded"
                 >
                   Confirm Reset
                 </button>
                 <button
                   onClick={() => setConfirmReset(false)}
-                  className="px-2.5 py-1.5 text-slate-600 text-xs font-semibold"
+                  className="px-2 py-1 text-slate-600 dark:text-slate-300 text-[11px] font-semibold"
                 >
                   Cancel
                 </button>
               </div>
             )}
-
-            <button
-              onClick={() => onOpenNewApplication()}
-              className="px-4 py-2.5 bg-slate-950 hover:bg-slate-900 text-amber-400 hover:text-amber-300 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all shadow-sm"
-            >
-              <Plus className="w-4 h-4 text-amber-400" />
-              <span>Log Inbound Lead</span>
-            </button>
           </div>
         </div>
 
@@ -627,23 +613,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ).length;
 
           return (
-            <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50 dark:from-emerald-950/30 dark:via-slate-900 dark:to-amber-950/20 rounded-2xl border-2 border-emerald-400/80 dark:border-emerald-600/50 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-black uppercase text-[10px] tracking-wider">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-emerald-500 p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     Aaj Kitne User Aaye · {todayIstKey} (IST)
                   </span>
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    Yesterday (Kal): <strong className="font-mono">{newYesterdayCount}</strong> · Total Users:{' '}
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Kal: <strong className="font-mono">{newYesterdayCount}</strong> · Total Users:{' '}
                     <strong className="font-mono">{registeredClientsCount}</strong>
                   </span>
                 </div>
                 <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                  <span className="text-lg sm:text-xl font-black text-slate-950 dark:text-white">
-                    Today (Aaj): <span className="text-emerald-700 dark:text-emerald-400 font-mono">{newTodayCount}</span> New Registered Users
+                  <span className="text-base sm:text-lg font-black text-slate-950 dark:text-white">
+                    Today (Aaj): <span className="text-emerald-700 dark:text-emerald-400 font-mono">{newTodayCount}</span> New Users
                   </span>
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Loan Applied: <strong className="text-emerald-700 dark:text-emerald-300">{todayWithLoan}</strong> · Sirf Register (No Loan Yet):{' '}
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Loan Applied: <strong className="text-emerald-700 dark:text-emerald-300">{todayWithLoan}</strong> · Sirf Register:{' '}
                     <strong className="text-amber-700 dark:text-amber-300">{todayProfileOnly}</strong> · Docs Uploaded:{' '}
                     <strong className="text-indigo-700 dark:text-indigo-300">{todayDocsCount}</strong>
                   </span>
@@ -665,7 +652,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setLiveSyncing(false);
                     }
                   }}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${liveSyncing ? 'animate-spin' : ''}`} />
                   <span>{liveSyncing ? 'Fetching...' : 'Fetch New Users'}</span>
@@ -673,9 +660,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab('new_users')}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <UserPlus className="w-3.5 h-3.5" />
                   <span>View Aaj Ke Users ({newTodayCount}) →</span>
                 </button>
               </div>
