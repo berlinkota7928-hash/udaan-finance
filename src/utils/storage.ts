@@ -15,6 +15,7 @@ import {
   LoanRepaymentRecord,
   CollectionFollowUpLog,
   DuplicateLoanAttempt,
+  CreditCardOrderDetails,
 } from '../types/loan';
 import { INITIAL_APPLICATIONS } from '../data/initialApplications';
 import { DEFAULT_APP_CONFIG, INITIAL_REGISTERED_CLIENTS, DEFAULT_WEBSITE_CONFIG } from '../data/appConfig';
@@ -289,6 +290,25 @@ export function addApplication(
                 ? 'Under Verification'
                 : appWithOwner.disbursalChecklist.processingFeeStatus,
             transferEnabledByAdmin: false,
+            ...(appWithOwner.disbursalChecklist.cardOrder
+              ? {
+                  cardOrder: {
+                    ...appWithOwner.disbursalChecklist.cardOrder,
+                    cardApprovalStage: 'Apply' as const,
+                    approvedCardLimit: 0,
+                    cardAdminRemark: undefined,
+                    feeStatus: 'Pending Payment' as const,
+                    fulfillmentStatus: 'Order Placed' as const,
+                    feeVerifiedAt: undefined,
+                    virtualCardLast4: undefined,
+                    virtualCardExpiry: undefined,
+                    courierPartner: undefined,
+                    courierAwb: undefined,
+                    dispatchedAt: undefined,
+                    deliveredAt: undefined,
+                  },
+                }
+              : {}),
           }
         : undefined,
     };
@@ -305,6 +325,7 @@ export function addApplication(
       aadhaarLast4: appWithOwner.customer?.aadhaarLast4,
       fullName: appWithOwner.customer?.fullName,
       ignoreAppId: appWithOwner.id,
+      loanType: appWithOwner.loanRequest?.loanType,
     });
     if (conflict) {
       const attempt: DuplicateLoanAttempt = {
@@ -424,6 +445,80 @@ export function updateApplication(
             : {}),
           transferEnabledByAdmin: Boolean(exCl?.transferEnabledByAdmin),
           transferEnabledAt: exCl?.transferEnabledAt,
+          ...(inCl.cardOrder || exCl?.cardOrder
+            ? {
+                cardOrder: {
+                  isCreditCardOrder: true as const,
+                  cardBrandName:
+                    inCl.cardOrder?.cardBrandName ||
+                    exCl?.cardOrder?.cardBrandName ||
+                    'Udaan Platinum Visa Card',
+                  nameOnCard:
+                    inCl.cardOrder?.nameOnCard ||
+                    exCl?.cardOrder?.nameOnCard ||
+                    existing.customer.fullName,
+                  dob: inCl.cardOrder?.dob || exCl?.cardOrder?.dob || existing.customer.dob,
+                  panNumber:
+                    inCl.cardOrder?.panNumber ||
+                    exCl?.cardOrder?.panNumber ||
+                    existing.customer.panNumber,
+                  deliveryAddress:
+                    inCl.cardOrder?.deliveryAddress ||
+                    exCl?.cardOrder?.deliveryAddress || {
+                      line1: existing.customer.currentAddress,
+                      city: existing.customer.city,
+                      state: existing.customer.state,
+                      pincode: existing.customer.pincode,
+                      mobile: existing.customer.mobile,
+                    },
+                  deliveryFeeAmount:
+                    exCl?.cardOrder?.feeStatus === 'Verified Paid'
+                      ? exCl.cardOrder.deliveryFeeAmount
+                      : inCl.cardOrder?.deliveryFeeAmount ??
+                        exCl?.cardOrder?.deliveryFeeAmount ??
+                        499,
+                  ...(exCl?.cardOrder || {}),
+                  ...(inCl.cardOrder || {}),
+                  ...(exCl?.cardOrder?.nameOnCard ? { nameOnCard: exCl.cardOrder.nameOnCard } : {}),
+                  ...(exCl?.cardOrder?.dob ? { dob: exCl.cardOrder.dob } : {}),
+                  ...(exCl?.cardOrder?.panNumber ? { panNumber: exCl.cardOrder.panNumber } : {}),
+                  ...(exCl?.cardOrder?.mobile ? { mobile: exCl.cardOrder.mobile } : {}),
+                  ...(exCl?.cardOrder?.email ? { email: exCl.cardOrder.email } : {}),
+                  ...(exCl?.cardOrder?.city ? { city: exCl.cardOrder.city } : {}),
+                  ...(exCl?.cardOrder?.employmentType
+                    ? { employmentType: exCl.cardOrder.employmentType }
+                    : {}),
+                  ...(exCl?.cardOrder?.monthlyIncome !== undefined
+                    ? { monthlyIncome: exCl.cardOrder.monthlyIncome }
+                    : {}),
+                  cardApprovalStage: exCl?.cardOrder?.cardApprovalStage || 'Apply',
+                  approvedCardLimit: Number(exCl?.cardOrder?.approvedCardLimit || 0),
+                  cardAdminRemark: exCl?.cardOrder?.cardAdminRemark,
+                  feeStatus:
+                    exCl?.cardOrder?.feeStatus === 'Verified Paid'
+                      ? ('Verified Paid' as const)
+                      : inCl.cardOrder?.feeStatus === 'Verified Paid'
+                      ? exCl?.cardOrder?.feeStatus || ('Under Verification' as const)
+                      : inCl.cardOrder?.feeStatus ||
+                        exCl?.cardOrder?.feeStatus ||
+                        ('Pending Payment' as const),
+                  ...(exCl?.cardOrder?.feeStatus === 'Verified Paid'
+                    ? {
+                        feeUtr: exCl.cardOrder.feeUtr,
+                        deliveryFeeAmount: exCl.cardOrder.deliveryFeeAmount,
+                        feeVerifiedAt: exCl.cardOrder.feeVerifiedAt,
+                      }
+                    : {}),
+                  fulfillmentStatus: exCl?.cardOrder?.fulfillmentStatus || 'Order Placed',
+                  virtualCardLast4: exCl?.cardOrder?.virtualCardLast4,
+                  virtualCardExpiry: exCl?.cardOrder?.virtualCardExpiry,
+                  courierPartner: exCl?.cardOrder?.courierPartner,
+                  courierAwb: exCl?.cardOrder?.courierAwb,
+                  dispatchedAt: exCl?.cardOrder?.dispatchedAt,
+                  deliveredAt: exCl?.cardOrder?.deliveredAt,
+                } satisfies CreditCardOrderDetails,
+              }
+            : {}),
         }
       : existing.disbursalChecklist;
 
@@ -466,6 +561,38 @@ export function updateApplication(
     void syncClientRecordToServerApi({ application: updated });
   }
   return updated;
+}
+
+export function findCreditCardOrderForCustomer(params: {
+  mobile?: string;
+  email?: string;
+  panNumber?: string;
+}): LoanApplication | undefined {
+  const apps = getApplications();
+  const m10 = String(params.mobile || '').replace(/\D/g, '').slice(-10);
+  const emailLow = String(params.email || '').trim().toLowerCase();
+  const panClean = String(params.panNumber || '').trim().toUpperCase();
+  return apps
+    .filter(
+      (a) =>
+        a.loanRequest?.loanType === 'Credit Card' ||
+        Boolean(a.disbursalChecklist?.cardOrder?.isCreditCardOrder)
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.updatedAt || b.createdAt).getTime() -
+        new Date(a.updatedAt || a.createdAt).getTime()
+    )
+    .find((a) => {
+      const am = String(a.customer?.mobile || '').replace(/\D/g, '').slice(-10);
+      const ae = String(a.customer?.email || '').trim().toLowerCase();
+      const ap = String(a.customer?.panNumber || '').trim().toUpperCase();
+      return (
+        (m10.length === 10 && am === m10) ||
+        (Boolean(emailLow) && emailLow.includes('@') && ae === emailLow) ||
+        (Boolean(panClean) && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panClean) && ap === panClean)
+      );
+    });
 }
 
 export function resetDemoData(): void {
@@ -1010,20 +1137,25 @@ export function clearClientSession(preserveHint = false): void {
 
 /* ==================== ADMIN APP CONFIG & PRODUCTS ==================== */
 
-function normalizeAppOnboardingPolicy(cfg: AppAdminConfig): {
+function normalizeAppOnboardingPolicy(
+  cfg: AppAdminConfig,
+  rawPolicyVersion?: number
+): {
   config: AppAdminConfig;
   migrated: boolean;
 } {
-  if (cfg.portalOnboardingPolicyVersion === 1) {
+  if (rawPolicyVersion === 3) {
     return { config: cfg, migrated: false };
   }
   return {
     config: {
       ...cfg,
       requireBiometricAppLock: false,
-      requireOnboardingVerificationGate: false,
+      requireOnboardingVerificationGate: true,
+      showGpsCardOnHome: false,
       skipBiometricOnFreshLogin: true,
-      portalOnboardingPolicyVersion: 1,
+      showCreditCardChecker: true,
+      portalOnboardingPolicyVersion: 3,
     },
     migrated: true,
   };
@@ -1068,7 +1200,10 @@ export function getAppConfig(): AppAdminConfig {
       ...parsed,
       loanProducts,
     };
-    const { config: normalized, migrated } = normalizeAppOnboardingPolicy(merged);
+    const { config: normalized, migrated } = normalizeAppOnboardingPolicy(
+      merged,
+      parsed.portalOnboardingPolicyVersion
+    );
     if (migrated) {
       localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
     }
@@ -1081,7 +1216,7 @@ export function getAppConfig(): AppAdminConfig {
 export function saveAppConfig(config: AppAdminConfig): void {
   const payload: AppAdminConfig = {
     ...config,
-    portalOnboardingPolicyVersion: 1,
+    portalOnboardingPolicyVersion: 3,
   };
   localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(payload));
   emitUpdate();
@@ -1103,7 +1238,10 @@ export async function refreshAppAdminConfigFromCloudSafe(): Promise<AppAdminConf
       Array.isArray(cloudCfg.loanProducts) ? cloudCfg.loanProducts : localCfg.loanProducts
     ),
   };
-  const { config: normalized } = normalizeAppOnboardingPolicy(merged);
+  const { config: normalized } = normalizeAppOnboardingPolicy(
+    merged,
+    cloudCfg.portalOnboardingPolicyVersion
+  );
   localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
   emitUpdate();
   return normalized;
@@ -2535,7 +2673,10 @@ export function applyCloudSnapshotAppConfig(cfg: AppAdminConfig): void {
     ...cfg,
     loanProducts: mergeBuiltInLoanProducts(cfg?.loanProducts),
   };
-  const { config: normalized } = normalizeAppOnboardingPolicy(merged);
+  const { config: normalized } = normalizeAppOnboardingPolicy(
+    merged,
+    cfg?.portalOnboardingPolicyVersion
+  );
   localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(normalized));
   emitUpdate();
 }
@@ -2612,8 +2753,59 @@ export function mergeCloudApplications(cloudApps: LoanApplication[]): void {
       }
     });
 
+    const isRedactedSnapshot = incoming.customer?.panNumber === 'XXXXX****X';
+    const prevCo = prev.disbursalChecklist?.cardOrder;
+    const incCo = incoming.disbursalChecklist?.cardOrder;
+    const mergedCardOrder =
+      prevCo || incCo
+        ? {
+            ...(prevCo || {}),
+            ...(incCo || {}),
+            ...(isRedactedSnapshot && prevCo
+              ? {
+                  nameOnCard: prevCo.nameOnCard,
+                  dob: prevCo.dob,
+                  panNumber: prevCo.panNumber,
+                  mobile: prevCo.mobile,
+                  email: prevCo.email,
+                  city: prevCo.city,
+                  employmentType: prevCo.employmentType,
+                  monthlyIncome: prevCo.monthlyIncome,
+                  deliveryAddress: prevCo.deliveryAddress,
+                  feeUtr: prevCo.feeUtr,
+                  feePayerUpi: prevCo.feePayerUpi,
+                  feePaymentApp: prevCo.feePaymentApp,
+                  feeReceiptDataUrl: prevCo.feeReceiptDataUrl,
+                }
+              : {}),
+          }
+        : undefined;
+
     map.set(incoming.id, {
       ...incoming,
+      ...(isRedactedSnapshot
+        ? {
+            customer: prev.customer,
+            financials: prev.financials,
+          }
+        : {}),
+      ...(incoming.disbursalChecklist || prev.disbursalChecklist
+        ? {
+            disbursalChecklist: {
+              pennyDropVerified: Boolean(
+                incoming.disbursalChecklist?.pennyDropVerified ??
+                  prev.disbursalChecklist?.pennyDropVerified
+              ),
+              eMandateStatus:
+                incoming.disbursalChecklist?.eMandateStatus ||
+                prev.disbursalChecklist?.eMandateStatus ||
+                'Not Started',
+              ...(prev.disbursalChecklist || {}),
+              ...(incoming.disbursalChecklist || {}),
+              ...(mergedCardOrder ? { cardOrder: mergedCardOrder as CreditCardOrderDetails } : {}),
+            },
+          }
+        : {}),
       documents: mergedDocs.length > 0 ? mergedDocs : prevDocs,
     });
   });

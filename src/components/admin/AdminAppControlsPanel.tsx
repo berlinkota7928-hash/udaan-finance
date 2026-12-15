@@ -243,8 +243,8 @@ export const AdminAppControlsPanel: React.FC = () => {
       ...config,
       requireBiometricAppLock: false,
       skipBiometricOnFreshLogin: true,
-      requireOnboardingVerificationGate: false,
-      showGpsCardOnHome: true,
+      requireOnboardingVerificationGate: true,
+      showGpsCardOnHome: false,
       showNewUserGuideChecklist: true,
       allowProfileEditAfterLogin: true,
       expandProfileEditorForNewUsers: true,
@@ -762,15 +762,15 @@ export const AdminAppControlsPanel: React.FC = () => {
               },
               {
                 key: 'requireOnboardingVerificationGate',
-                defaultTrue: false,
-                title: 'Auto-Popup Live GPS Modal on Login',
-                desc: 'OFF: Client seedha Home dekhe; ON: Login hote hi Live GPS popup khule.',
+                defaultTrue: true,
+                title: 'Ask GPS Location Permission on App Open',
+                desc: 'ON: App khulte hi customer se Live GPS location permission maange (bina home top card dikhaye).',
               },
               {
                 key: 'showGpsCardOnHome',
-                defaultTrue: true,
+                defaultTrue: false,
                 title: 'Show Live GPS Shield Card on Home',
-                desc: 'Home screen par optional Live Location Verification card dikhaye ya chhupaye.',
+                desc: 'OFF (Recommended): Home top clean rakhe aur GPS sirf App Open ya Loan Apply par maange.',
               },
               {
                 key: 'strictPincodeCityMatch',
@@ -1127,6 +1127,38 @@ export const AdminAppControlsPanel: React.FC = () => {
               value={config.creditCardEligibilityNote ?? ''}
               onChange={(e) => setConfig({ ...config, creditCardEligibilityNote: e.target.value })}
               placeholder="Instant soft limit check · Zero CIBIL impact"
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+
+          <div>
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Physical Card Delivery Fee (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={config.creditCardDeliveryFeeAmount ?? 499}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  creditCardDeliveryFeeAmount: Math.max(0, Number(e.target.value) || 0),
+                })
+              }
+              className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono font-bold tabular-nums"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+              Card Delivery Fee Description (Shown on Checkout)
+            </label>
+            <input
+              type="text"
+              value={config.creditCardDeliveryFeeTitle ?? ''}
+              onChange={(e) => setConfig({ ...config, creditCardDeliveryFeeTitle: e.target.value })}
+              placeholder="Physical Udaan Card Printing & Insured Express Delivery Fee"
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-medium"
             />
           </div>

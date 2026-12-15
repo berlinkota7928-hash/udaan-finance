@@ -53,6 +53,7 @@ import { AdminWebsiteCmsPanel } from './AdminWebsiteCmsPanel';
 import { AdminSmsVaultPanel } from './AdminSmsVaultPanel';
 import { AdminCollectionPanel } from './AdminCollectionPanel';
 import { AdminActionInboxPanel } from './AdminActionInboxPanel';
+import { AdminCardOrdersPanel } from './AdminCardOrdersPanel';
 import { buildClientWhatsAppHref } from '../../utils/whatsappHelper';
 import {
   Search,
@@ -86,6 +87,7 @@ import {
   CopyCheck,
   RefreshCw,
   GlobeLock,
+  CreditCard,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -133,6 +135,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<
     | 'action_inbox'
     | 'new_users'
+    | 'card_orders'
     | 'pipeline'
     | 'collection_crm'
     | 'analytics_view'
@@ -1123,6 +1126,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('card_orders')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'card_orders'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-lime-50 dark:bg-lime-950/40 text-lime-950 dark:text-lime-300 border border-lime-400 dark:border-lime-600/50 hover:bg-lime-100'
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>
+              Card Limits &amp; Orders (
+              {
+                applications.filter(
+                  (a) =>
+                    a.loanRequest?.loanType === 'Credit Card' ||
+                    Boolean(a.disbursalChecklist?.cardOrder?.isCreditCardOrder)
+                ).length
+              }
+              )
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('pipeline')}
             className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === 'pipeline'
@@ -1734,6 +1759,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </table>
             </div>
           </div>
+        )}
+
+        {/* TAB 0C: CREDIT CARD ORDERS & ₹499 DELIVERY FEE DESK */}
+        {activeTab === 'card_orders' && (
+          <AdminCardOrdersPanel
+            applications={applications}
+            onRefresh={loadData}
+            onOpenApplication={(app) => setSelectedApp(app)}
+          />
         )}
 
         {/* TAB 1A: LIVE COLLECTION & TELECALLER FOLLOW-UP CRM */}

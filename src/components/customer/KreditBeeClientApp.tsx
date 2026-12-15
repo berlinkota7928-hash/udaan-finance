@@ -30,14 +30,12 @@ import {
   shouldShowRbi,
 } from '../../utils/presentationFilter';
 import { recordClientSecurityEvent } from '../../utils/fraudTelemetry';
-import { submitEligibilityToUnderReview } from '../../utils/quickEligibilitySubmit';
 import { formatINR, calculateEMI, formatDate, getStatusMeta } from '../../utils/formatters';
 import { apiUrl } from '../../utils/apiBase';
 import { deriveLoanAccountId, downloadOfflineHdDocument } from '../../utils/hdDocumentGenerator';
 import { RecentApprovedFeed } from './RecentApprovedFeed';
 import { BiometricLockGate } from './BiometricLockGate';
 import { OnboardingVerificationGate } from './OnboardingVerificationGate';
-import { DevicePushAlertCard } from './DevicePushAlertCard';
 import { lockPortalBiometricSession } from '../../utils/biometricAuth';
 import {
   queuePushForApplicationStatusChange,
@@ -82,17 +80,13 @@ const EligibilityJourneyView = lazy(() =>
 const HelpDeskFAQView = lazy(() =>
   import('./HelpDeskFAQView').then((m) => ({ default: m.HelpDeskFAQView }))
 );
-import { CreditCardLimitChecker } from './CreditCardLimitChecker';
+import { CreditCardLimitChecker, resolveCardApprovalStage } from './CreditCardLimitChecker';
 import { useLanguage } from '../../utils/i18n';
 import { useTheme } from '../../utils/theme';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { PartnerLogo } from '../common/BankLogos';
 import { MobileSlideTrack } from '../common/MobileSlideTrack';
 import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
-import { LiveSyncStatusIndicator } from '../common/LiveSyncStatusIndicator';
-import heroMilestoneHorizon from '../../assets/images/hero_milestone_horizon_1794998695981.jpg';
-import heroInstantSanctionSunrise from '../../assets/images/hero_instant_sanction_sunrise_1795000527530.jpg';
-import heroRbiLowInterest from '../../assets/images/hero_rbi_low_interest_1795000526276.jpg';
 import {
   Home,
   FileCheck2,
@@ -744,45 +738,16 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
   const [profileSavedToast, setProfileSavedToast] = useState<boolean>(false);
   const [callbackBookedId, setCallbackBookedId] = useState<string | null>(null);
-
-  // Top FinTech Pre-Approved / Check Eligibility -> Under Review inline state
-  const [isQuickEligOpen, setIsQuickEligOpen] = useState<boolean>(false);
-  const [quickPan, setQuickPan] = useState<string>(client.panNumber || '');
-  const [quickIncome, setQuickIncome] = useState<number>(client.monthlySalary || 35000);
-  const [quickEmployment, setQuickEmployment] = useState<RegisteredClient['employmentType']>(
-    client.employmentType || 'Salaried'
-  );
-  const [quickCity, setQuickCity] = useState<string>(client.city || 'Mumbai');
-  const [quickPartner, setQuickPartner] = useState<LendingPartnerName | 'Best Match'>(
-    client.preferredPartner || 'Best Match'
-  );
-  const [quickAmount, setQuickAmount] = useState<number>(
-    Math.min(client.preApprovedLimit || 300000, 500000)
-  );
-  const [quickEligError, setQuickEligError] = useState<string | null>(null);
-  const [quickEligSuccess, setQuickEligSuccess] = useState<string | null>(null);
-  const [heroSlideIdx, setHeroSlideIdx] = useState<number>(0);
-  const [isHeroGalleryOpen, setIsHeroGalleryOpen] = useState<boolean>(false);
   const [isHelpDeskOpen, setIsHelpDeskOpen] = useState<boolean>(false);
   const [helpQueryTopic, setHelpQueryTopic] = useState<string>(
     'Instant ₹10,000 – ₹1,00,000 Loan Inquiry'
   );
   const [helpCustomNote, setHelpCustomNote] = useState<string>('');
-  const [showEligibilityPhotoBanner, setShowEligibilityPhotoBanner] = useState<boolean>(false);
   const [statusViewAll, setStatusViewAll] = useState<boolean>(false);
-  const [showStatusActiveRow, setShowStatusActiveRow] = useState<boolean>(false);
   const [showSavedLetters, setShowSavedLetters] = useState<boolean>(false);
 
   // Bottom Check Credit Limit (Credit Card) Interactive Flow Toggle
   const [isCreditCardCheckerOpen, setIsCreditCardCheckerOpen] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (isHeroGalleryOpen) return;
-    const timer = window.setInterval(() => {
-      setHeroSlideIdx((prev) => (prev + 1) % 3);
-    }, 5500);
-    return () => window.clearInterval(timer);
-  }, [isHeroGalleryOpen]);
 
   const handleQuickRmCallback = () => {
     const ticketId = `CB-${Math.floor(1000 + Math.random() * 8999)}`;
@@ -1046,21 +1011,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
   useEffect(() => {
     setSoftMonthlyIncome(client.monthlySalary || 35000);
-    setQuickIncome(client.monthlySalary || 35000);
     if (client.panNumber) {
       setCibilPanInput(client.panNumber);
-      setQuickPan(client.panNumber);
     }
-    if (client.employmentType) setQuickEmployment(client.employmentType);
-    if (client.city) setQuickCity(client.city);
-    if (client.preferredPartner) setQuickPartner(client.preferredPartner);
-  }, [
-    client.monthlySalary,
-    client.panNumber,
-    client.employmentType,
-    client.city,
-    client.preferredPartner,
-  ]);
+  }, [client.monthlySalary, client.panNumber]);
 
   useEffect(() => {
     const sessionKey = `udaan_sec_session_logged_${client.id}`;
@@ -1114,57 +1068,6 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         setTimeout(() => setProfileSavedToast(false), 2500);
       }
     }
-  };
-
-  const handleQuickEligibilitySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setQuickEligError(null);
-    const cleanPan = quickPan.trim().toUpperCase();
-    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
-      setQuickEligError(
-        t(
-          'Enter a valid 10-character PAN number (e.g., ABCDE1234F) to submit for review.',
-          'कृपया सही 10-अक्षरों का PAN नंबर (उदा. ABCDE1234F) दर्ज करें।'
-        )
-      );
-      return;
-    }
-    if (!quickCity.trim()) {
-      setQuickEligError(t('Please enter your current city.', 'कृपया अपना शहर दर्ज करें।'));
-      return;
-    }
-    const res = submitEligibilityToUnderReview({
-      client,
-      panNumber: cleanPan,
-      monthlyIncome: quickIncome,
-      existingEmi: softExistingEmi,
-      cibilScore: softCibilScore,
-      employmentType: quickEmployment,
-      city: quickCity,
-      requestedAmount: quickAmount,
-      loanType: 'Personal Loan',
-      preferredPartner: quickPartner,
-    });
-    if (!res.ok) {
-      setQuickEligError(
-        t(
-          `Active loan #${res.existingAppId} is currently ${res.existingStatus}. Wait until it is Approved or Rejected before applying again.`,
-          `आपकी पुरानी लोन फाइल #${res.existingAppId} अभी "${res.existingStatus}" में है — जब तक वह Approved या Rejected नहीं होती, नया लोन आवेदन नहीं कर सकते।`
-        )
-      );
-      return;
-    }
-    const { updatedClient, application } = res;
-    onClientUpdated(updatedClient);
-    syncLive();
-    setIsQuickEligOpen(false);
-    setQuickEligSuccess(
-      t(
-        `File #${application.id} submitted! Your application is now Under Review.`,
-        `फाइल #${application.id} सबमिट हो गई है — अब Under Review में है।`
-      )
-    );
-    setTimeout(() => setQuickEligSuccess(null), 5000);
   };
 
   const openEligibilityFlow = (targetStep?: EligibilityTrackerStep) => {
@@ -1474,19 +1377,23 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       onLogout={handleSecureLogout}
     >
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-24 md:pb-12 transition-colors">
-      {/* UNIFIED EDGE-TO-EDGE MIDNIGHT NAVY TOP HEADER (FLUSH TO TOP, ZERO SEPARATE WHITE STRIP ABOVE) */}
-      <header className="w-full bg-gradient-to-br from-[#07142B] via-[#0B1D3B] to-[#122D58] text-white rounded-b-[26px] border-b border-amber-400/25 shadow-xl relative z-30">
+      {/* UNIFIED CRISP WHITE TOP HEADER SO BLUE UDAAN FINANCE LOGO BLENDS CLEANLY */}
+      <header className="w-full bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-b-[24px] border-b border-slate-200 dark:border-slate-800 shadow-xs relative z-30">
         <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-2.5 pb-3.5 space-y-3">
-          {/* ROW 1: HAMBURGER MENU + UDAAN FINANCE GOLD BRAND + INSTALL / LANG / BELL / SUPPORT */}
+          {/* ROW 1: HAMBURGER MENU + UDAAN FINANCE BLUE LOGO + INSTALL / LANG / BELL / SUPPORT */}
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setIsQuickDrawerOpen((prev) => !prev)}
                 aria-label={isQuickDrawerOpen ? 'Close menu' : 'Open menu'}
-                className="w-9 h-9 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-white transition-colors shrink-0"
+                className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-[#082958] dark:text-white transition-colors shrink-0"
               >
-                {isQuickDrawerOpen ? <X className="w-4 h-4 text-amber-300" /> : <Menu className="w-4 h-4" />}
+                {isQuickDrawerOpen ? (
+                  <X className="w-4 h-4 text-[#082958] dark:text-amber-300" />
+                ) : (
+                  <Menu className="w-4 h-4" />
+                )}
               </button>
 
               <button
@@ -1512,9 +1419,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 type="button"
                 onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
                 title="Switch English / हिंदी"
-                className="min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-white text-[11px] font-extrabold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#082958] dark:text-white text-[11px] font-extrabold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
               >
-                <Languages className="w-3.5 h-3.5 text-amber-300 shrink-0 hidden sm:inline" />
+                <Languages className="w-3.5 h-3.5 text-[#082958] dark:text-amber-300 shrink-0 hidden sm:inline" />
                 <span>{lang === 'en' ? 'हिं' : 'EN'}</span>
               </button>
 
@@ -1525,11 +1432,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   openStatusTracker();
                 }}
                 aria-label="Alerts & Notifications"
-                className="relative w-[34px] h-[34px] rounded-full border border-white/15 bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors shrink-0"
+                className="relative w-[34px] h-[34px] rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-[#082958] dark:text-white transition-colors shrink-0"
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-[#07142B]">
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-white dark:border-slate-900">
                     {unreadNotifCount}
                   </span>
                 )}
@@ -1544,10 +1451,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   }}
                   aria-label="WhatsApp HelpDesk & RM Support"
                   title="WhatsApp HelpDesk & Support"
-                  className="w-[34px] h-[34px] rounded-full border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/30 flex items-center justify-center text-white transition-colors shrink-0 relative"
+                  className="w-[34px] h-[34px] rounded-full border border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900 flex items-center justify-center text-emerald-700 dark:text-amber-300 transition-colors shrink-0 relative"
                 >
-                  <Headphones className="w-4 h-4 text-amber-300" />
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#25D366] border border-[#07142B]" />
+                  <Headphones className="w-4 h-4" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#25D366] border border-white dark:border-slate-900" />
                 </button>
               )}
 
@@ -1556,7 +1463,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                   type="button"
                   onClick={() => openProfileTab('account')}
                   aria-label="My Account"
-                  className="w-[34px] h-[34px] rounded-full border border-amber-400/60 bg-amber-400/15 hover:bg-amber-400/30 flex items-center justify-center text-amber-300 transition-colors shrink-0"
+                  className="w-[34px] h-[34px] rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-[#082958] dark:text-amber-300 transition-colors shrink-0"
                 >
                   <User className="w-4 h-4" />
                 </button>
@@ -1564,35 +1471,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             </div>
           </div>
 
-          {/* SLIDE-DOWN QUICK TOOLS DRAWER (QR, THEME, CHECK ELIGIBILITY, VERIFY, LOCK, ADMIN, OVERVIEW, LOGOUT) */}
+          {/* SLIDE-DOWN QUICK TOOLS DRAWER */}
           {isQuickDrawerOpen && (
-            <div className="rounded-2xl bg-[#07142B]/95 border border-amber-400/30 p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shadow-xl">
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shadow-lg">
               <button
                 type="button"
                 onClick={() => {
                   setIsQuickDrawerOpen(false);
                   onApplyProduct('Instant Cash Loan', 50000, showPartners ? 'Si Creva Capital' : 'Best Match');
                 }}
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 flex items-center gap-2 text-left font-bold text-amber-200"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-400/15 hover:bg-amber-100 dark:hover:bg-amber-400/25 border border-amber-300 dark:border-amber-400/40 flex items-center gap-2 text-left font-bold text-amber-950 dark:text-amber-200"
               >
-                <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+                <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="truncate">{t('Instant Cash ₹10K–₹1L', 'इंस्टेंट कैश ₹10K–₹1L')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsQuickDrawerOpen(false);
-                  openEligibilityFlow();
-                }}
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
-              >
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="truncate">
-                  {showPartners
-                    ? t('Check Eligibility · 8 Banks', 'पात्रता जांच · 8 बैंक')
-                    : t('Check Loan Eligibility', 'पात्रता जांचें')}
-                </span>
               </button>
 
               {appConfig.showBorrowerQrPass !== false && (
@@ -1602,9 +1493,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     setIsQuickDrawerOpen(false);
                     openProfileTab('my_qr');
                   }}
-                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-left font-bold text-slate-800 dark:text-white"
                 >
-                  <QrCode className="w-4 h-4 text-amber-400 shrink-0" />
+                  <QrCode className="w-4 h-4 text-[#082958] dark:text-amber-400 shrink-0" />
                   <span className="truncate">{t('My Borrower QR Pass', 'मेरा QR पास')}</span>
                 </button>
               )}
@@ -1612,12 +1503,12 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-left font-bold text-slate-800 dark:text-white"
               >
                 {isDark ? (
-                  <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+                  <Sun className="w-4 h-4 text-amber-500 shrink-0" />
                 ) : (
-                  <Moon className="w-4 h-4 text-amber-300 shrink-0" />
+                  <Moon className="w-4 h-4 text-[#082958] shrink-0" />
                 )}
                 <span className="truncate">{isDark ? t('Light Mode', 'लाइट मोड') : t('Dark Mode', 'डार्क मोड')}</span>
               </button>
@@ -1629,9 +1520,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     setIsQuickDrawerOpen(false);
                     onOpenVerifier();
                   }}
-                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-left font-bold text-slate-800 dark:text-white"
                 >
-                  <FileCheck2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span className="truncate">{t('Verify Sanction Letter', 'सैंक्शन लेटर जांच')}</span>
                 </button>
               )}
@@ -1643,9 +1534,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     setIsQuickDrawerOpen(false);
                     handleLockPortalNow();
                   }}
-                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-left font-bold text-slate-800 dark:text-white"
                 >
-                  <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                  <Lock className="w-4 h-4 text-[#082958] dark:text-amber-400 shrink-0" />
                   <span className="truncate">{t('Lock App Vault', 'ऐप लॉक करें')}</span>
                 </button>
               )}
@@ -1657,9 +1548,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     setIsQuickDrawerOpen(false);
                     onOpenOverview();
                   }}
-                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/10 flex items-center gap-2 text-left font-bold text-white"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-left font-bold text-slate-800 dark:text-white"
                 >
-                  <Home className="w-4 h-4 text-amber-300 shrink-0" />
+                  <Home className="w-4 h-4 text-[#082958] dark:text-amber-300 shrink-0" />
                   <span className="truncate">{t('Website Overview', 'मुख्य वेबसाइट')}</span>
                 </button>
               )}
@@ -1667,16 +1558,16 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               <button
                 type="button"
                 onClick={handleSecureLogout}
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 flex items-center gap-2 text-left font-bold text-rose-200"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/30 border border-rose-200 dark:border-rose-400/30 flex items-center gap-2 text-left font-bold text-rose-700 dark:text-rose-200"
               >
-                <LogOut className="w-4 h-4 text-rose-400 shrink-0" />
+                <LogOut className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span className="truncate">{t('Sign Out', 'लॉगआउट')}</span>
               </button>
             </div>
           )}
 
-          {/* DESKTOP SEGMENTED NAVIGATION STRIP (EMBEDDED CLEANLY INSIDE NAVY HEADER) */}
-          <div className="hidden md:flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+          {/* DESKTOP SEGMENTED NAVIGATION STRIP (ON WHITE HEADER) */}
+          <div className="hidden md:flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-1">
               {[
                 { id: 'home', label: t('Loan Offers', 'होम और लोन'), icon: Home },
@@ -1715,12 +1606,12 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       active
                         ? tab.id === 'credit_limit'
                           ? 'bg-[#94E218] text-[#112B04] shadow-2xs'
-                          : 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#F59E0B] text-slate-950 shadow-2xs'
+                          : 'bg-[#082958] dark:bg-amber-400 text-white dark:text-slate-950 shadow-2xs'
                         : tab.id === 'credit_limit'
-                        ? 'text-lime-300 bg-lime-400/15 hover:bg-lime-400/25'
+                        ? 'text-[#3B7C05] dark:text-lime-300 bg-lime-100/80 dark:bg-lime-400/15 hover:bg-lime-200/80 dark:hover:bg-lime-400/25'
                         : tab.id === 'my_loan'
-                        ? 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25'
-                        : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -1735,9 +1626,9 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 <button
                   type="button"
                   onClick={() => openProfileTab('my_qr')}
-                  className="px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10 rounded-full border border-white/15 flex items-center gap-1 whitespace-nowrap"
+                  className="px-2.5 py-1.5 text-xs font-bold text-[#082958] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-transparent flex items-center gap-1 whitespace-nowrap"
                 >
-                  <QrCode className="w-3.5 h-3.5 text-amber-400" />
+                  <QrCode className="w-3.5 h-3.5 text-[#082958] dark:text-amber-400" />
                   <span>QR</span>
                 </button>
               )}
@@ -1745,14 +1636,14 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 type="button"
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
-                className="w-8 h-8 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-amber-300"
+                className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/15 flex items-center justify-center text-[#082958] dark:text-amber-300"
               >
                 {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               </button>
               <button
                 type="button"
                 onClick={handleSecureLogout}
-                className="px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-rose-300 hover:bg-rose-500/15 rounded-full border border-white/15 flex items-center gap-1 whitespace-nowrap"
+                className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-transparent flex items-center gap-1 whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{t('Sign Out', 'लॉगआउट')}</span>
@@ -1760,13 +1651,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             </div>
           </div>
 
-          {/* ROW 2 (HOME TAB ONLY): INTEGRATED SEARCH BAR INSIDE SAME NAVY HEADER */}
+          {/* ROW 2 (HOME TAB ONLY): INTEGRATED SEARCH BAR INSIDE WHITE HEADER */}
           {effectiveSubTab === 'home' && (
             <div className="space-y-3 pt-0.5">
-              {/* Integrated Rounded Search Bar Inside Unified Navy Header */}
+              {/* Integrated Rounded Search Bar Inside Crisp White Header */}
               {appConfig.showGlobalSearchBar !== false && (
                 <div className="relative z-20">
-                  <div className="relative flex items-center bg-white dark:bg-slate-900 rounded-full border-2 border-amber-300/85 dark:border-amber-500/50 focus-within:border-amber-400 shadow-sm transition-all">
+                  <div className="relative flex items-center bg-slate-50 dark:bg-slate-800 rounded-full border border-slate-200 dark:border-slate-700 focus-within:border-[#082958] dark:focus-within:border-amber-400 focus-within:bg-white dark:focus-within:bg-slate-900 shadow-2xs transition-all">
                     <Search className="w-4 h-4 text-slate-600 dark:text-slate-400 ml-3.5 shrink-0" />
                     <input
                       type="text"
@@ -2058,103 +1949,6 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         >
         {/* ==================== TAB 1: SAMPLE-MATCHED FINTECH HOME ==================== */}
         {effectiveSubTab === 'home' && (() => {
-          const displayedPreApprovedCap = Math.max(
-            client.preApprovedLimit || 0,
-            softEstimatedEligibility
-          );
-          const heroSlides = [
-            {
-              image: heroMilestoneHorizon,
-              rbiTag: showPartners
-                ? showRbi
-                  ? t('RBI Regulated NBFC / Bank Partners', 'RBI पंजीकृत बैंक व NBFC पार्टनर्स')
-                  : t('Authorized NBFC / Bank Partners', 'अधिकृत बैंक व NBFC पार्टनर्स')
-                : showRbi
-                ? t('RBI Regulated Lending Network', 'RBI पंजीकृत डिजिटल लेंडिंग नेटवर्क')
-                : zeroFee
-                ? t('₹0 Zero Processing Fee · Instant Desk', '₹0 प्रोसेसिंग फीस · डायरेक्ट लोन डेस्क')
-                : t('Verified Digital Lending Desk', 'भरोसेमंद डिजिटल लोन डेस्क'),
-              lead: t('Financial Support', 'हर सपने के लिए'),
-              accent: t('for Every Milestone', 'भरोसेमंद वित्तीय साथ'),
-              sub: showPartners
-                ? t(
-                    `${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'Pre-Approved' : 'Estimated Limit'} up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
-                    `${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'प्री-अप्रूव्ड सीमा' : 'अनुमानित सीमा'} ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} बैंक`
-                  )
-                : zeroFee
-                ? t(
-                    `${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'Pre-Approved' : 'Estimated Limit'} up to ${formatINR(displayedPreApprovedCap)} · ₹0 Processing Fee`,
-                    `${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'प्री-अप्रूव्ड सीमा' : 'अनुमानित सीमा'} ${formatINR(displayedPreApprovedCap)} · ₹0 प्रोसेसिंग फीस`
-                  )
-                : t(
-                    `${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'Pre-Approved Limit' : 'Estimated Limit'} up to ${formatINR(displayedPreApprovedCap)} · Direct Desk`,
-                    `${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'प्री-अप्रूव्ड सीमा' : 'अनुमानित सीमा'} ${formatINR(displayedPreApprovedCap)} तक · डायरेक्ट डेस्क`
-                  ),
-              caption: showPartners
-                ? showRbi
-                  ? t(
-                      'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every RBI lending partner.',
-                      'हर RBI पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
-                    )
-                  : t(
-                      'Zero advance fee guarantee with formal Key Fact Statement (KFS) from every partner.',
-                      'हर पार्टनर बैंक से पारदर्शी KFS व बिना किसी एडवांस फीस के लोन मंजूरी।'
-                    )
-                : zeroFee
-                ? t(
-                    '₹0 Zero Processing Fee & zero advance charges with transparent Key Fact Statement.',
-                    '₹0 प्रोसेसिंग फीस व बिना किसी एडवांस चार्ज के सीधे बैंक खाते में लोन मंजूरी।'
-                  )
-                : t(
-                    'Zero advance fee guarantee with formal Key Fact Statement (KFS) and direct bank credit.',
-                    'पारदर्शी KFS व बिना किसी एडवांस फीस के सीधे बैंक खाते में लोन मंजूरी।'
-                  ),
-            },
-            {
-              image: heroInstantSanctionSunrise,
-              rbiTag: zeroFee
-                ? t('₹0 Processing Fee · 10-Min Approval', '₹0 प्रोसेसिंग फीस · तुरंत मंजूरी')
-                : t('100% Digital KYC · 10-Min Approval', '100% डिजिटल KYC · तुरंत मंजूरी'),
-              lead: t('Instant Micro &', 'तुरंत ₹10,000 से ₹1 लाख'),
-              accent: t('₹10,000 – ₹1,00,000 Cash', 'इंस्टेंट कैश व पर्सनल लोन'),
-              sub: t(
-                'Instant Cash Loan ₹10K–₹1L · Flexible 3–18 Month EMIs',
-                'आसान किस्तें 3–18 माह · बिना CIBIL स्कोर नुकसान'
-              ),
-              caption: t(
-                'Direct NEFT / IMPS transfer to your verified bank account with paperless Aadhaar & PAN e-Sign.',
-                'आधार व PAN e-Sign के साथ सीधे आपके बैंक खाते में तुरंत पैसा ट्रांसफर।'
-              ),
-            },
-            {
-              image: heroRbiLowInterest,
-              rbiTag: showRbi
-                ? t('RBI Compliant KFS · Direct Bank Credit', 'RBI मानक KFS · सुरक्षित बैंक क्रेडिट')
-                : zeroFee
-                ? t('₹0 Zero Processing Fee · Direct Bank Credit', '₹0 प्रोसेसिंग फीस · सीधा बैंक क्रेडिट')
-                : t('Transparent KFS · Direct Bank Credit', 'पारदर्शी KFS · सुरक्षित बैंक क्रेडिट'),
-              lead: t(`Rates From ${websiteCfg.kfsStandardRoi}% p.a.`, `${websiteCfg.kfsStandardRoi}% ब्याज से`),
-              accent: t('Trusted Bank Security', 'भरोसेमंद बैंकिंग सुरक्षा'),
-              sub: showPartners
-                ? showRbi
-                  ? t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख RBI बैंक व NBFC · पूरी तरह पारदर्शी')
-                  : t('8/8 Tier-1 Banks & NBFCs · Transparent Fees', '8 प्रमुख बैंक व NBFC · पूरी तरह पारदर्शी')
-                : zeroFee
-                ? t('₹0 Processing Fee · Direct NEFT Credit', '₹0 प्रोसेसिंग फीस · सीधा बैंक ट्रांसफर')
-                : t('Transparent Processing · Direct NEFT Credit', 'पूरी तरह पारदर्शी · सीधा बैंक ट्रांसफर'),
-              caption: showPartners
-                ? t(
-                    'Compare Axis Bank, Aditya Birla Capital, Bajaj Finserv, Piramal & Muthoot offers cleanly.',
-                    'Axis Bank, Aditya Birla, Bajaj Finserv व Muthoot के ऑफर्स की सीधी तुलना करें।'
-                  )
-                : t(
-                    'Paperless digital sanction with transparent Key Fact Statement and direct account disbursal.',
-                    'पारदर्शी Key Fact Statement और पेपरलेस डिजिटल प्रक्रिया के साथ सीधा बैंक क्रेडिट।'
-                  ),
-            },
-          ];
-          const activeHeroSlide = heroSlides[heroSlideIdx] || heroSlides[0];
-
           const enabledProducts = appConfig.loanProducts.filter((p) => p.isEnabled);
           const filteredProducts = enabledProducts.filter((prod) => {
             if (productFilter === 'unsecured') {
@@ -2177,12 +1971,6 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
           return (
           <div className="space-y-4">
-            {quickEligSuccess && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2.5 text-xs font-bold text-emerald-900 dark:text-emerald-300">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>{quickEligSuccess}</span>
-              </div>
-            )}
 
             {/* 1. CONTINUOUS VIDEO-LIKE HORIZONTAL MARQUEE OF ALL RBI LENDING PARTNERS (DIRECTLY BELOW SEARCH BAR) */}
             {showPartners && (
@@ -2242,212 +2030,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             </div>
             )}
 
-            {/* 2. SLIM YELLOW-GOLDEN CHECK ELIGIBILITY STRIP WITH RBI TAG (EXPANDS FULL DETAILS + 3 PHOTOS ON VIEW ALL) */}
-            {!showEligibilityPhotoBanner ? (
-              <div className="rounded-2xl bg-gradient-to-r from-[#FFFDF2] via-[#FEF3C7] to-[#FDE68A] dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/50 border border-amber-400/90 dark:border-amber-500/45 shadow-2xs px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => openEligibilityFlow()}
-                  className="flex items-center gap-2.5 min-w-0 text-left flex-1"
-                >
-                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#07142B] text-amber-300 border border-amber-400/60 flex items-center justify-center shrink-0 shadow-2xs">
-                    <Landmark className="w-4 h-4 text-emerald-400" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <strong className="text-xs sm:text-sm font-black text-slate-950 dark:text-white tracking-tight leading-none">
-                        {t('Check Eligibility', 'पात्रता जांचें')}
-                      </strong>
-                      {showRbi && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#07142B] text-amber-300 border border-amber-400/60 text-[9px] font-black tracking-wide leading-none">
-                          RBI
-                        </span>
-                      )}
-                      {zeroFee && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-black tracking-wide leading-none">
-                          ₹0 FEE
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[10px] sm:text-[11px] font-bold text-amber-950/85 dark:text-amber-200/85 block truncate mt-0.5">
-                      {showPartners
-                        ? t(
-                            `Up to ${formatINR(displayedPreApprovedCap)} · ${matchedBanksCount}/${partners.length} Banks`,
-                            `${formatINR(displayedPreApprovedCap)} तक · ${matchedBanksCount}/${partners.length} बैंक`
-                          )
-                        : zeroFee
-                        ? t(
-                            `Up to ${formatINR(displayedPreApprovedCap)} · ₹0 Processing Fee`,
-                            `${formatINR(displayedPreApprovedCap)} तक · ₹0 प्रोसेसिंग फीस`
-                          )
-                        : t(
-                            `Up to ${formatINR(displayedPreApprovedCap)} · ${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'Pre-Approved Limit' : 'Estimated Limit'}`,
-                            `${formatINR(displayedPreApprovedCap)} तक · ${client.kycStatus === 'Verified' || Boolean(client.panNumber) ? 'प्री-अप्रूव्ड लिमिट' : 'अनुमानित सीमा'}`
-                          )}
-                    </span>
-                  </div>
-                </button>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEligibilityFlow()}
-                    className="min-h-[34px] sm:min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] hover:from-[#F59E0B] hover:to-[#D97706] text-slate-950 font-black text-[11px] sm:text-xs inline-flex items-center gap-1 border border-amber-600/30 shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap"
-                  >
-                    <span>{t('Check →', 'जांचें →')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowEligibilityPhotoBanner(true)}
-                    className="min-h-[34px] sm:min-h-[36px] px-2.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-800 hover:bg-white text-slate-900 dark:text-amber-300 border border-amber-400/80 font-extrabold text-[10px] sm:text-[11px] inline-flex items-center gap-0.5 whitespace-nowrap transition-colors"
-                  >
-                    <span>{t('View All', 'पूरा देखें')}</span>
-                    <ChevronDown className="w-3 h-3 shrink-0" />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="relative rounded-3xl overflow-hidden bg-[#07142B] text-white border border-amber-400/35 shadow-md min-h-[205px] sm:min-h-[232px] flex flex-col justify-between">
-                <img
-                  src={activeHeroSlide.image}
-                  alt={activeHeroSlide.lead}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover object-right opacity-95 select-none pointer-events-none transition-opacity duration-500"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-r from-[#07142B] via-[#091A36]/90 to-[#091A36]/25"
-                />
-
-                {/* Top Row Inside Hero: Institutional RBI Regulated Tag + Hide / Gallery Buttons */}
-                <div className="relative z-10 px-4 sm:px-6 pt-3.5 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 text-[10px] sm:text-[11px] font-bold tracking-wide backdrop-blur-xs">
-                    <Landmark className="w-3 h-3 text-emerald-400 shrink-0" />
-                    <span>{activeHeroSlide.rbiTag}</span>
-                  </span>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setIsHeroGalleryOpen(true)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#07142B]/80 hover:bg-amber-400 text-amber-200 hover:text-slate-950 border border-amber-400/45 text-[10px] sm:text-[11px] font-bold transition-colors backdrop-blur-xs"
-                    >
-                      <Eye className="w-3 h-3 shrink-0" />
-                      <span>{t('All (3)', 'सभी (3)')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowEligibilityPhotoBanner(false);
-                        setIsQuickEligOpen(false);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/25 text-[10px] sm:text-[11px] font-bold transition-colors backdrop-blur-xs"
-                    >
-                      <span>{t('Hide', 'छुपाएं')}</span>
-                      <ChevronUp className="w-3 h-3 shrink-0" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="relative z-10 p-4 sm:p-6 pt-2 flex flex-col justify-between gap-3 max-w-xl">
-                  <div className="space-y-1">
-                    <h1 className="text-xl sm:text-2xl font-black tracking-tight leading-tight text-white text-balance">
-                      {activeHeroSlide.lead}{' '}
-                      <span className="text-amber-400 italic block sm:inline">
-                        {activeHeroSlide.accent}
-                      </span>
-                    </h1>
-                    <p className="text-[11px] sm:text-xs font-mono text-amber-200/95">
-                      {activeHeroSlide.sub}
-                    </p>
-                  </div>
-
-                  {/* 3 Real Working Quick Highlights */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] sm:text-xs">
-                    <button
-                      type="button"
-                      onClick={() => openEligibilityFlow()}
-                      className="flex items-center gap-1.5 text-slate-100 hover:text-amber-300 font-semibold transition-colors"
-                    >
-                      <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>{t('Quick Approval', 'त्वरित मंजूरी')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openCibilTools}
-                      className="flex items-center gap-1.5 text-slate-100 hover:text-amber-300 font-semibold transition-colors"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>{t('Low Interest', 'कम ब्याज दर')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openStatusTracker()}
-                      className="flex items-center gap-1.5 text-slate-100 hover:text-amber-300 font-semibold transition-colors"
-                    >
-                      <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>{t('Trusted & Secure', 'भरोसेमंद व सुरक्षित')}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEligibilityFlow()}
-                        className="min-h-[40px] px-4 sm:px-5 py-2 rounded-full bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#F59E0B] hover:from-[#FBBF24] hover:to-[#D97706] text-slate-950 font-black text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-md active:scale-[0.98] transition-all whitespace-nowrap"
-                      >
-                        <span>{t('Check Eligibility →', 'पात्रता जांचें →')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickEligError(null);
-                          setIsQuickEligOpen((prev) => !prev);
-                        }}
-                        className="min-h-[40px] px-3 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap backdrop-blur-xs"
-                      >
-                        <span>{isQuickEligOpen ? t('Hide PAN', 'बंद करें') : t('Quick PAN', 'PAN जांच')}</span>
-                        {isQuickEligOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-
-                    {/* Interactive Prev / 3-Dot / Next Slide Switcher */}
-                    <div className="flex items-center gap-1 bg-[#07142B]/80 backdrop-blur-xs px-1.5 py-1 rounded-full border border-white/15">
-                      <button
-                        type="button"
-                        aria-label="Previous slide"
-                        onClick={() => setHeroSlideIdx((prev) => (prev + 2) % 3)}
-                        className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-slate-200"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </button>
-                      {[0, 1, 2].map((dotIdx) => (
-                        <button
-                          key={dotIdx}
-                          type="button"
-                          aria-label={`Milestone slide ${dotIdx + 1}`}
-                          onClick={() => setHeroSlideIdx(dotIdx)}
-                          className={`h-2 rounded-full transition-all ${
-                            heroSlideIdx === dotIdx
-                              ? 'w-5 bg-amber-400'
-                              : 'w-2 bg-white/40 hover:bg-amber-300/80'
-                          }`}
-                        />
-                      ))}
-                      <button
-                        type="button"
-                        aria-label="Next slide"
-                        onClick={() => setHeroSlideIdx((prev) => (prev + 1) % 3)}
-                        className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-slate-200"
-                      >
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Top Check Eligibility Strip removed per streamlined Home layout */}
 
             {/* NEW USER GUIDED 3-STEP ONBOARDING CHECKLIST (ADMIN-CONTROLLED) */}
             {appConfig.showNewUserGuideChecklist !== false &&
@@ -2571,61 +2154,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 );
               })()}
 
-            {/* RBI ANTI-FRAUD GPS VERIFICATION SHIELD */}
-            {appConfig.showGpsCardOnHome !== false &&
-              (() => {
-              const gpsOk =
-                Boolean(client.gpsVerifiedAt) && client.gpsStatus !== 'Re-verify Requested';
-              const stepsDone = gpsOk ? 1 : 0;
-              const needsAttention = !gpsOk || client.gpsStatus === 'Re-verify Requested';
-
-              return (
-                <div
-                  className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
-                    needsAttention
-                      ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/70'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <strong className="text-slate-900 dark:text-white font-extrabold block truncate">
-                        {showRbi
-                          ? t('RBI Live GPS Verification', 'RBI लाइव GPS सत्यापन')
-                          : t('Anti-Fraud Live GPS Verification', 'लाइव GPS सुरक्षा सत्यापन')}{' '}
-                        · {stepsDone}/1
-                      </strong>
-                      <span className="text-[11px] text-slate-600 dark:text-slate-300 block truncate">
-                        GPS{' '}
-                        {client.gpsStatus === 'Verified'
-                          ? 'Locked ✓'
-                          : gpsOk
-                          ? `${client.gpsVerifiedCity || 'Verified'} ✓`
-                          : 'Pending'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setIsVerificationGateOpen(true)}
-                      className={`min-h-[38px] px-3.5 py-1.5 rounded-xl font-bold text-xs ${
-                        needsAttention
-                          ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {needsAttention
-                        ? t('Verify GPS →', 'GPS सत्यापित करें →')
-                        : t('GPS Status', 'GPS स्टेटस')}
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
+            {/* Top Home GPS Shield Card removed — GPS permission runs cleanly on app open & loan apply */}
 
             {/* DIRECT HOME KYC DOCUMENTS QUICK UPLOAD CARD (ZERO-CONFUSION) */}
             {appConfig.showKycDocumentWizard !== false &&
@@ -2843,166 +2372,6 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 </div>
               );
             })()}
-
-            {/* INLINE QUICK PAN ELIGIBILITY FORM (OPENED ONLY WHEN USER CLICKS QUICK PAN) */}
-            {isQuickEligOpen && (
-              <div className="rounded-3xl bg-white dark:bg-slate-900 border border-amber-300/90 dark:border-amber-500/40 shadow-sm overflow-hidden">
-                <form
-                  onSubmit={handleQuickEligibilitySubmit}
-                  className="p-4 sm:p-6 space-y-3.5 text-xs"
-                >
-                  {quickEligError && (
-                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 font-bold text-rose-800 dark:text-rose-300">
-                      {quickEligError}
-                    </div>
-                  )}
-
-                  {isKycProfileLocked && (
-                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 font-bold flex items-center gap-2">
-                      <Lock className="w-4 h-4 shrink-0" />
-                      <span>
-                        {t(
-                          'Profile KYC (PAN, Income, Employment & City) Verified & Locked by Admin.',
-                          'आपकी प्रोफाइल KYC (PAN, आय, रोजगार और शहर) एडमिन द्वारा सत्यापित व लॉक है।'
-                        )}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        {t('PAN Card Number *', 'PAN कार्ड नंबर *')}
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={10}
-                        required
-                        disabled={isKycProfileLocked}
-                        value={quickPan}
-                        onChange={(e) => setQuickPan(e.target.value.toUpperCase())}
-                        placeholder="ABCDE1234F"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-950 dark:text-white uppercase focus:outline-none focus:border-amber-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        {t('Monthly Net Income (₹) *', 'मासिक इन-हैंड आय (₹) *')}
-                      </label>
-                      <input
-                        type="number"
-                        min={10000}
-                        step={5000}
-                        required
-                        disabled={isKycProfileLocked}
-                        value={quickIncome}
-                        onChange={(e) => {
-                          const val = Math.max(10000, Number(e.target.value) || 15000);
-                          setQuickIncome(val);
-                          setSoftMonthlyIncome(val);
-                        }}
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        {t('Required Loan Amount (₹) *', 'लोन राशि चुनें (₹) *')}
-                      </label>
-                      <input
-                        type="number"
-                        min={10000}
-                        max={3500000}
-                        step={10000}
-                        required
-                        value={quickAmount}
-                        onChange={(e) => setQuickAmount(Math.max(10000, Number(e.target.value) || 50000))}
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-mono font-bold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        {t('Employment Type', 'रोजगार का प्रकार')}
-                      </label>
-                      <select
-                        disabled={isKycProfileLocked}
-                        value={quickEmployment}
-                        onChange={(e) =>
-                          setQuickEmployment(e.target.value as RegisteredClient['employmentType'])
-                        }
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                      >
-                        <option value="Salaried">Salaried</option>
-                        <option value="Self Employed Professional">Self Employed Professional</option>
-                        <option value="Business Owner / MSME">Business Owner / MSME</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        {t('City *', 'शहर *')}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        disabled={isKycProfileLocked}
-                        value={quickCity}
-                        onChange={(e) => setQuickCity(e.target.value)}
-                        placeholder="Mumbai"
-                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500 disabled:opacity-60 disabled:cursor-not-allowed"
-                      />
-                    </div>
-
-                    {showPartners && (
-                      <div>
-                        <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                          {showRbi
-                            ? t('Preferred RBI Partner', 'पसंदीदा बैंक')
-                            : t('Preferred Partner Desk', 'पसंदीदा बैंक')}
-                        </label>
-                        <select
-                          value={quickPartner}
-                          onChange={(e) =>
-                            setQuickPartner(e.target.value as LendingPartnerName | 'Best Match')
-                          }
-                          className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-amber-300/90 dark:border-slate-700 rounded-xl font-semibold text-base sm:text-sm text-slate-950 dark:text-white focus:outline-none focus:border-amber-500"
-                        >
-                          <option value="Best Match">Best Match (Auto-Route Top Approval)</option>
-                          {partners.map((p) => (
-                            <option key={p.id} value={p.name}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => openEligibilityFlow(canShowCibil ? 'cibil' : 'bank_selection')}
-                      className="text-left font-bold text-amber-900 dark:text-amber-400 hover:underline"
-                    >
-                      {canShowCibil
-                        ? t('View Full 3-Step KYC & CIBIL Breakdown →', 'विस्तृत KYC व CIBIL रिपोर्ट देखें →')
-                        : showPartners
-                        ? t('View Full KYC & Bank Eligibility Breakdown →', 'विस्तृत KYC व बैंक पात्रता देखें →')
-                        : t('View Full KYC & Eligibility Breakdown →', 'विस्तृत KYC व पात्रता देखें →')}
-                    </button>
-                    <button
-                      type="submit"
-                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                    >
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>{t('Submit Details for Under Review →', 'जानकारी सबमिट करें (Under Review)')}</span>
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
 
             {/* CLEAN FINTECH HOME OFFERS BELOW */}
 
@@ -3826,110 +3195,242 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
           />
         )}
 
-        {/* ==================== TAB 2: EXECUTIVE FINTECH STATUS DESK ==================== */}
+        {/* ==================== TAB 2: CLEAN APPLICATION STATUS TRACKER ==================== */}
         {effectiveSubTab === 'loans' && (() => {
-          const activeStatusApp =
-            clientApps.find((a) => a.id === trackerOverrideId) || clientApps[0] || null;
-          const activeStatusMeta = activeStatusApp ? getStatusMeta(activeStatusApp.status) : null;
+          const isCardApplication = (a: LoanApplication) =>
+            a.loanRequest?.loanType === 'Credit Card' ||
+            Boolean(a.disbursalChecklist?.cardOrder?.isCreditCardOrder);
+
+          const cardOrderApp = clientApps.find(isCardApplication) || null;
+          const cardOrderInfo = cardOrderApp?.disbursalChecklist?.cardOrder;
+          const loanFiles = clientApps.filter((a) => !isCardApplication(a));
+
+          const activeLoanApp =
+            loanFiles.find((a) => a.id === trackerOverrideId) || loanFiles[0] || null;
+          const activeStatusMeta = activeLoanApp ? getStatusMeta(activeLoanApp.status) : null;
           const activeStepIdx = activeStatusMeta?.stepIndex || 1;
-          const activeStepPct = Math.round((Math.max(1, activeStepIdx) / 5) * 100);
           const isApprovedOrDisbursed =
-            activeStatusApp?.status === 'approved' || activeStatusApp?.status === 'disbursed';
-          const isRejectedApp = activeStatusApp?.status === 'rejected';
-          const heroDisplayAmount = activeStatusApp
-            ? activeStatusApp.sanctionDetails?.sanctionedAmount || activeStatusApp.loanRequest.requestedAmount
+            activeLoanApp?.status === 'approved' || activeLoanApp?.status === 'disbursed';
+          const isRejectedApp = activeLoanApp?.status === 'rejected';
+          const heroDisplayAmount = activeLoanApp
+            ? activeLoanApp.sanctionDetails?.sanctionedAmount || activeLoanApp.loanRequest.requestedAmount
             : 0;
           const docFeePendingOrUnderReview = Boolean(
-            activeStatusApp &&
-              activeStatusApp.status !== 'rejected' &&
-              activeStatusApp.status !== 'disbursed' &&
-              (activeStatusApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+            activeLoanApp &&
+              activeLoanApp.status !== 'rejected' &&
+              activeLoanApp.status !== 'disbursed' &&
+              (activeLoanApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
                 appConfig.enableDocFeePaymentPage === true) &&
-              activeStatusApp.disbursalChecklist?.docFeeStatus !== 'Verified Paid'
+              activeLoanApp.disbursalChecklist?.docFeeStatus !== 'Verified Paid'
+          );
+
+          const cardStage = cardOrderApp ? resolveCardApprovalStage(cardOrderApp) : 'Apply';
+          const cardStagesOrder = ['Apply', 'Under Process', 'Document Verification', 'Approved'] as const;
+          const cardStageIdx = cardStagesOrder.indexOf(cardStage);
+          const isCardApproved =
+            cardStage === 'Approved' && Number(cardOrderInfo?.approvedCardLimit || 0) > 0;
+          const hasOrderedPhysicalCard = Boolean(
+            cardOrderInfo &&
+              (cardOrderInfo.feeUtr ||
+                cardOrderInfo.deliveryAddress?.line1 ||
+                cardOrderInfo.feeStatus === 'Verified Paid' ||
+                cardOrderInfo.feeStatus === 'Under Verification')
           );
 
           return (
             <div className="space-y-4">
-              {/* Clean Application Status & File Pipeline Card */}
-              <div className="rounded-3xl bg-gradient-to-br from-[#07142B] via-[#0B1E3D] to-[#10264C] text-white border border-amber-400/35 shadow-xl overflow-hidden">
-                <div className="p-4 sm:p-6 space-y-4">
-                  {/* Top Bar: File ID & Kicker + Live Sync + Apply */}
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-amber-300/90">
-                        <span>{t('Application Status Tracker', 'आवेदन स्टेटस ट्रैकर')}</span>
-                        {activeStatusApp && (
-                          <>
-                            <span aria-hidden="true" className="text-slate-500">·</span>
-                            <span className="font-mono text-slate-200 tabular-nums">{activeStatusApp.id}</span>
-                            <span aria-hidden="true" className="text-slate-500">·</span>
-                            <span className="text-slate-300 truncate max-w-[140px]">
-                              {activeStatusApp.loanRequest.loanType}
-                            </span>
-                          </>
-                        )}
+              {/* Clean Top Header Bar */}
+              <div className="flex items-center justify-between gap-3 px-1">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                    {t('Application Status', 'आवेदन स्टेटस')}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {t(
+                      'Live step-by-step updates from Udaan Desk',
+                      'उड़ान डेस्क से लाइव स्टेज अपडेट'
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      syncLive();
+                      if (activeLoanApp) {
+                        void fetchBackendEligibilityStatus(activeLoanApp.id);
+                      }
+                    }}
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{t('Refresh', 'रिफ्रेश')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onApplyProduct(
+                        'Personal Loan',
+                        Math.min(client.preApprovedLimit, 500000),
+                        showPartners ? client.preferredPartner : 'Best Match'
+                      )
+                    }
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    {t('+ New Loan', '+ नया लोन')}
+                  </button>
+                </div>
+              </div>
+
+              {/* 1. CLEAN CREDIT CARD 4-STAGE TRACKER (Same Clean Visual Style as Credit Limit) */}
+              {cardOrderApp && cardOrderInfo && (
+                <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-xs">
+                  {/* Compact Green Card Header */}
+                  <div className="rounded-2xl bg-gradient-to-br from-[#C8FB3A] via-[#96E618] to-[#5CC007] text-[#173A05] p-4 sm:p-5 border border-[#7ED312] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 text-[11px] font-bold text-[#1C4A05]">
+                        <span className="font-black italic tracking-tight text-sm">udaan</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">{cardOrderApp.id}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{cardOrderInfo.panNumber}</span>
                       </div>
-                      <h2 className="text-base sm:text-xl font-extrabold text-white tracking-tight text-balance mt-0.5">
-                        {activeStatusApp
-                          ? activeStatusApp.status === 'disbursed'
-                            ? t('Stage 5 of 5 · Funds Credited to Bank', 'चरण 5/5 · बैंक खाते में राशि ट्रांसफर हो चुकी है')
-                            : activeStatusApp.status === 'approved'
-                            ? t('Stage 5 of 5 · Sanction Issued (Disbursal Pending)', 'चरण 5/5 · फाइल स्वीकृत (बैंक ट्रांसफर बाकी)')
-                            : activeStatusApp.status === 'rejected'
-                            ? t('File Declined · Alternate NBFC Match Available', 'फाइल अस्वीकृत · वैकल्पिक बैंक विकल्प उपलब्ध')
-                            : `${t(`Stage ${activeStepIdx} of 5`, `चरण ${activeStepIdx}/5`)} · ${activeStatusMeta?.label || 'In Review'}`
-                          : t('Live Loan Application Tracker', 'लाइव लोन आवेदन ट्रैकर')}
-                      </h2>
+                      {isCardApproved ? (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#1C4A05]/85 block">
+                            {t('Approved Credit Limit', 'स्वीकृत क्रेडिट लिमिट')}
+                          </span>
+                          <strong className="text-2xl sm:text-3xl font-black font-mono text-[#0D2702] tabular-nums">
+                            {formatINR(cardOrderInfo.approvedCardLimit)}
+                          </strong>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#1C4A05]/85 block">
+                            {t('Credit Card Status', 'क्रेडिट कार्ड स्टेटस')}
+                          </span>
+                          <strong className="text-lg sm:text-xl font-black text-[#0D2702] block">
+                            {t(`Stage: ${cardStage}`, `चरण: ${cardStage}`)}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {activeStatusApp && (
-                        <LiveSyncStatusIndicator
-                          compact
-                          darkSurface
-                          partnerName={showPartners ? activeStatusApp.assignedPartner : 'Udaan Credit Desk'}
-                          updatedAt={activeStatusApp.updatedAt}
-                          syncedAt={backendEligibilityStatus.syncedAt || undefined}
-                          onManualSync={() => {
-                            syncLive();
-                            void fetchBackendEligibilityStatus(activeStatusApp.id);
-                          }}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onApplyProduct(
-                            'Personal Loan',
-                            Math.min(client.preApprovedLimit, 500000),
-                            showPartners ? client.preferredPartner : 'Best Match'
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubTab('home');
+                        setIsCreditCardCheckerOpen(true);
+                      }}
+                      className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#112B04] hover:bg-slate-900 text-lime-200 font-extrabold text-xs whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      {!isCardApproved
+                        ? t('View Card Status →', 'कार्ड स्टेटस देखें →')
+                        : !hasOrderedPhysicalCard
+                        ? t(
+                            `Order Card · ₹${cardOrderInfo.deliveryFeeAmount} →`,
+                            `कार्ड ऑर्डर करें · ₹${cardOrderInfo.deliveryFeeAmount} →`
                           )
-                        }
-                        className="min-h-[40px] px-3.5 py-2 bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 text-slate-950 font-black text-xs rounded-xl whitespace-nowrap shrink-0 transition-colors shadow-xs"
-                      >
-                        {t('+ Apply', '+ नया लोन')}
-                      </button>
-                    </div>
+                        : t('View Card & Delivery →', 'कार्ड व डिलीवरी देखें →')}
+                    </button>
                   </div>
 
-                  {/* Multi-File Segmented Switcher (Shown only when borrower has 2+ loans) */}
-                  {clientApps.length > 1 && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                      {clientApps.map((appItem) => {
-                        const isSel = activeStatusApp?.id === appItem.id;
+                  {/* Clean 4-Stage Stepper */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                    {([
+                      {
+                        stage: 'Apply',
+                        label: '1. Apply',
+                        sub: t('Details received securely', 'विवरण प्राप्त हो गया'),
+                      },
+                      {
+                        stage: 'Under Process',
+                        label: '2. Under Process',
+                        sub: t('Credit profile review', 'क्रेडिट प्रोफाइल जांच'),
+                      },
+                      {
+                        stage: 'Document Verification',
+                        label: '3. Document Verification',
+                        sub: t('PAN & income verification', 'PAN व आय सत्यापन'),
+                      },
+                      {
+                        stage: 'Approved',
+                        label: '4. Approved',
+                        sub: isCardApproved
+                          ? `${formatINR(cardOrderInfo.approvedCardLimit)} ${t('unlocked', 'स्वीकृत')}`
+                          : t('Limit unlocked on approval', 'अप्रूवल पर लिमिट खुलेगी'),
+                      },
+                    ] as const).map((item, idx) => {
+                      const doneOrCurrent = idx <= cardStageIdx;
+                      const isCurrent = idx === cardStageIdx;
+                      return (
+                        <div key={item.stage} className="flex items-start gap-2.5">
+                          <div
+                            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-[11px] font-black ${
+                              doneOrCurrent
+                                ? 'bg-[#7ED312] text-[#112B04]'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {doneOrCurrent ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : idx + 1}
+                          </div>
+                          <div className="min-w-0">
+                            <p
+                              className={`font-extrabold ${
+                                doneOrCurrent
+                                  ? 'text-slate-900 dark:text-white'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {item.label}
+                              {isCurrent && (
+                                <span className="ml-1.5 text-[10px] font-bold text-emerald-700 dark:text-lime-400">
+                                  · {item.stage === 'Approved' ? t('Active', 'स्वीकृत') : t('Current', 'चालू')}
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {item.sub}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {cardOrderInfo.cardAdminRemark && (
+                    <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                      <strong className="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-lime-400 block">
+                        {t('Desk Update', 'क्रेडिट डेस्क संदेश')}
+                      </strong>
+                      <span>{cardOrderInfo.cardAdminRemark}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 2. CLEAN LOAN APPLICATION TRACKER (Shown cleanly when Loan files exist) */}
+              {activeLoanApp && (
+                <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-xs">
+                  {/* Multi-File Switcher when borrower has 2+ loan applications */}
+                  {loanFiles.length > 1 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                      {loanFiles.map((appItem) => {
+                        const isSel = activeLoanApp.id === appItem.id;
                         return (
                           <button
                             key={appItem.id}
                             type="button"
                             onClick={() => setTrackerOverrideId(appItem.id)}
-                            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                               isSel
-                                ? 'bg-amber-400 text-slate-950 border-amber-300'
-                                : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/15'
+                                ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 border-slate-900 dark:border-amber-400'
+                                : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                             }`}
                           >
                             <span className="font-mono">{appItem.id}</span>
-                            <span className="mx-1 opacity-60">·</span>
+                            <span className="mx-1 opacity-50">·</span>
                             <span>{getStatusMeta(appItem.status).label}</span>
                           </button>
                         );
@@ -3937,359 +3438,354 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     </div>
                   )}
 
-                  {activeStatusApp ? (
-                    <>
-                      {/* Application File Summary Row */}
-                      <div className="rounded-2xl bg-slate-950/65 border border-white/15 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1.5 min-w-0">
-                          <div className="flex items-center gap-2 text-xs font-bold">
-                            {isApprovedOrDisbursed ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                            ) : isRejectedApp ? (
-                              <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                            ) : (
-                              <Clock className="w-4 h-4 text-amber-300 shrink-0" />
-                            )}
-                            <span
-                              className={
-                                isApprovedOrDisbursed
-                                  ? 'text-emerald-300'
-                                  : isRejectedApp
-                                  ? 'text-rose-300'
-                                  : 'text-amber-300'
-                              }
-                            >
-                              {isApprovedOrDisbursed
-                                ? t('Approved File Amount', 'स्वीकृत फाइल राशि')
-                                : t('Applied Loan Amount', 'आवेदित लोन राशि')}
-                            </span>
-                          </div>
-
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-sm font-bold text-emerald-400/90">Rs</span>
-                            <strong className="font-mono font-black text-2xl sm:text-3xl text-emerald-400 tracking-tight tabular-nums">
-                              {formatINR(heroDisplayAmount).replace(/^₹\s*/, '')}
-                            </strong>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
-                            <span className="font-semibold text-white">
-                              {!showPartners || activeStatusApp.assignedPartner === 'Unassigned'
-                                ? t('Udaan Underwriting Desk', 'उड़ान अंडरराइटिंग डेस्क')
-                                : activeStatusApp.assignedPartner}
-                            </span>
-                            <span aria-hidden="true" className="text-slate-500">·</span>
-                            <span className="font-mono text-slate-300 tabular-nums">
-                              {deriveLoanAccountId(activeStatusApp)}
-                            </span>
-                            <span aria-hidden="true" className="text-slate-500">·</span>
-                            <span className="font-mono text-slate-400 tabular-nums">
-                              {activeStatusApp.sanctionDetails?.approvedTenureMonths || activeStatusApp.loanRequest.requestedTenureMonths} Months
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Step Completion Readout */}
-                        <div className="sm:text-right shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
-                          <span className="text-[11px] text-slate-400 font-medium">
-                            {t('Verification Stage', 'जांच चरण')}
-                          </span>
-                          <div className="flex items-baseline gap-1.5">
-                            <strong className="font-mono text-lg sm:text-xl font-black text-amber-300 tabular-nums">
-                              {activeStepIdx}/5
-                            </strong>
-                            <span className="text-[11px] text-slate-300 font-semibold">
-                              {activeStatusMeta?.label}
-                            </span>
-                          </div>
-                        </div>
+                  {/* Top Summary Strip */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span className="font-mono text-slate-800 dark:text-slate-200 font-bold">
+                          {activeLoanApp.id}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeLoanApp.loanRequest.loanType}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {!showPartners || activeLoanApp.assignedPartner === 'Unassigned'
+                            ? t('Udaan Credit Desk', 'उड़ान क्रेडिट डेस्क')
+                            : activeLoanApp.assignedPartner}
+                        </span>
                       </div>
-
-                      {/* 5-Stage Connected Progress Bar */}
-                      <div className="space-y-2">
-                        <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              isRejectedApp
-                                ? 'bg-gradient-to-r from-rose-500 to-rose-400'
-                                : isApprovedOrDisbursed
-                                ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-amber-300'
-                                : 'bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300'
-                            }`}
-                            style={{ width: `${activeStepPct}%` }}
-                          />
-                        </div>
-                        <div className="grid grid-cols-5 gap-1 text-[10px] font-semibold">
-                          {[
-                            t('Applied', 'आवेदन'),
-                            t('KYC', 'KYC'),
-                            t('Bank Login', 'बैंक लॉगिन'),
-                            isRejectedApp ? t('Declined', 'रिव्यू') : t('Review', 'जांच'),
-                            activeStatusApp.status === 'disbursed' ? t('Credited', 'ट्रांसफर') : t('Decision', 'फैसला'),
-                          ].map((lbl, idx) => {
-                            const doneOrNow = idx + 1 <= activeStepIdx;
-                            return (
-                              <span
-                                key={lbl}
-                                className={`truncate ${
-                                  idx === 0
-                                    ? 'text-left'
-                                    : idx === 4
-                                    ? 'text-right'
-                                    : 'text-center'
-                                } ${
-                                  doneOrNow
-                                    ? isRejectedApp && idx + 1 === activeStepIdx
-                                      ? 'text-rose-300 font-bold'
-                                      : 'text-amber-300 font-bold'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {lbl}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Single Contextual Next Step + Logs Toggle */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div>
-                          {docFeePendingOrUnderReview ? (
-                            <button
-                              type="button"
-                              onClick={() => openProfileTab('disbursal_desk')}
-                              className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                            >
-                              <QrCode className="w-4 h-4" />
-                              <span>
-                                {t(
-                                  `Pay ₹${appConfig.documentationFeeAmount ?? 999} Stamp Fee →`,
-                                  `₹${appConfig.documentationFeeAmount ?? 999} स्टांप फीस भरें →`
-                                )}
-                              </span>
-                            </button>
-                          ) : isApprovedOrDisbursed ? (
-                            <button
-                              type="button"
-                              onClick={() => setSubTab('my_loan')}
-                              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                            >
-                              <Wallet className="w-4 h-4" />
-                              <span>
-                                {activeStatusApp.status === 'disbursed'
-                                  ? t('Open My Loan & EMI Schedule →', 'मेरा लोन व EMI शेड्यूल देखें →')
-                                  : t('Open My Loan (EMI & Disbursal) →', 'मेरा लोन व डिस्बर्सल खोलें →')}
-                              </span>
-                            </button>
-                          ) : null}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !statusViewAll;
-                            setStatusViewAll(next);
-                            setShowStatusActiveRow(next);
-                            setShowSavedLetters(next);
-                          }}
-                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                        >
-                          <span>
-                            {statusViewAll
-                              ? t('Hide Timeline & Docs', 'टाइमलाइन बंद करें')
-                              : t('View Full Timeline & Docs', 'पूरा विवरण व दस्तावेज़')}
-                          </span>
-                          {statusViewAll ? (
-                            <ChevronUp className="w-4 h-4 text-amber-300" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 text-amber-300" />
-                          )}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    /* Premium Empty State Inside Hero Card */
-                    <div className="rounded-2xl bg-slate-950/65 border border-amber-400/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="space-y-1 text-xs">
-                        <strong className="text-sm font-extrabold text-white block">
-                          {t('No Loan File Linked Yet', 'अभी कोई लोन फाइल लिंक नहीं है')}
+                      <div className="flex items-baseline gap-2">
+                        <strong className="text-2xl font-black font-mono text-slate-900 dark:text-white tabular-nums">
+                          {formatINR(heroDisplayAmount)}
                         </strong>
-                        <p className="text-slate-300 leading-relaxed max-w-md">
-                          {t(
-                            `Mobile +91 ${client.phone} par abhi koi active application nahi hai. Naya loan 2 minute me apply karein ya File ID neeche search karein.`,
-                            `मोबाइल +91 ${client.phone} पर अभी कोई लोन फाइल नहीं है। नया लोन 2 मिनट में अप्लाई करें या नीचे अपनी File ID खोजें।`
-                          )}
-                        </p>
+                        <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                          · {activeLoanApp.sanctionDetails?.approvedTenureMonths || activeLoanApp.loanRequest.requestedTenureMonths} {t('Months', 'महीने')}
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onApplyProduct(
-                            'Personal Loan',
-                            Math.min(client.preApprovedLimit, 500000),
-                            showPartners ? client.preferredPartner : 'Best Match'
-                          )
-                        }
-                        className="min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs rounded-xl whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        {t('Apply in 2 Minutes →', '2 मिनट में अप्लाई करें →')}
-                      </button>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              <CustomerAccount
-                clientPortalMode
-                cibilEnabled={canShowCibil}
-                loggedInPhone={client.phone}
-                loggedInEmail={client.email}
-                initialSearchId={trackerOverrideId || clientApps[0]?.id || client.phone}
-                viewAllTrigger={statusViewAll}
-                onOpenApply={() =>
-                  onApplyProduct(
-                    'Personal Loan',
-                    Math.min(client.preApprovedLimit, 500000),
-                    showPartners ? client.preferredPartner : 'Best Match'
-                  )
-                }
-              />
-
-              <DevicePushAlertCard client={client} clientApps={clientApps} />
-
-              {/* Saved Sanction Letters & QR Verifier (Clean Edge-Tinted Drawer) */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setShowSavedLetters((v) => !v)}
-                  aria-expanded={showSavedLetters}
-                  className="w-full min-h-[56px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-400 flex items-center justify-center shrink-0">
-                      <Mail className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <strong className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white block truncate">
-                        {t('Saved Sanction Letters & QR Verifier', 'सैंक्शन लेटर व QR सत्यापन')}
-                      </strong>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
-                        {t(
-                          `${clientNotifications.length} alerts · Offline PDF downloads & QR checksum check`,
-                          `${clientNotifications.length} अलर्ट · ऑफलाइन PDF व QR चेकसम जांच`
-                        )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isApprovedOrDisbursed ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      ) : isRejectedApp ? (
+                        <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      ) : (
+                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                      )}
+                      <span
+                        className={`text-xs font-extrabold ${
+                          isApprovedOrDisbursed
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : isRejectedApp
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {activeStatusMeta?.label || 'In Review'}
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-                      {clientNotifications.length} {t('items', 'दस्तावेज़')}
-                    </span>
+
+                  {/* Clean Vertical Stage Checklist */}
+                  <div className="space-y-2.5 text-xs">
+                    {[
+                      {
+                        step: 1,
+                        title: t('Apply', 'आवेदन दर्ज'),
+                        desc: t('Loan request & profile received', 'आपका लोन आवेदन प्राप्त हो गया है'),
+                      },
+                      {
+                        step: 2,
+                        title: t('Document Verification', 'दस्तावेज़ सत्यापन'),
+                        desc: t('PAN, Aadhaar & bank verification', 'PAN, आधार व बैंक दस्तावेज़ जांच'),
+                      },
+                      {
+                        step: 3,
+                        title: t('Under Process', 'प्रक्रिया में'),
+                        desc: t('Credit limit & eligibility assessment', 'क्रेडिट पात्रता व ऑफर मूल्यांकन'),
+                      },
+                      {
+                        step: 4,
+                        title: isRejectedApp
+                          ? t('File Update', 'आवेदन अपडेट')
+                          : activeLoanApp.status === 'disbursed'
+                          ? t('Approved & Disbursed', 'स्वीकृत व बैंक ट्रांसफर पूर्ण')
+                          : t('Approved', 'स्वीकृत'),
+                        desc: isRejectedApp
+                          ? t('Alternate lender option available', 'वैकल्पिक बैंक विकल्प उपलब्ध')
+                          : isApprovedOrDisbursed
+                          ? `${formatINR(heroDisplayAmount)} ${t('sanctioned', 'स्वीकृत')}`
+                          : t('Final decision & bank transfer readiness', 'अंतिम स्वीकृति व बैंक ट्रांसफर'),
+                      },
+                    ].map((row) => {
+                      const mappedStep = Math.min(4, Math.max(1, activeStepIdx === 5 ? 4 : activeStepIdx));
+                      const doneOrNow = row.step <= mappedStep;
+                      return (
+                        <div key={row.step} className="flex items-start gap-3">
+                          <div
+                            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-[11px] font-black ${
+                              isRejectedApp && row.step === mappedStep
+                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                : doneOrNow
+                                ? 'bg-[#7ED312] text-[#112B04]'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {doneOrNow && !(isRejectedApp && row.step === mappedStep) ? (
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            ) : (
+                              row.step
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`font-extrabold ${
+                                doneOrNow
+                                  ? 'text-slate-900 dark:text-white'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {row.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {row.desc}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Single Primary Action + Compact Timeline/Docs Toggle */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div>
+                      {docFeePendingOrUnderReview ? (
+                        <button
+                          type="button"
+                          onClick={() => openProfileTab('disbursal_desk')}
+                          className="min-h-[42px] px-4 py-2 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-extrabold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <QrCode className="w-4 h-4" />
+                          <span>
+                            {t(
+                              `Pay ₹${appConfig.documentationFeeAmount ?? 999} Documentation Fee →`,
+                              `₹${appConfig.documentationFeeAmount ?? 999} दस्तावेज़ फीस भरें →`
+                            )}
+                          </span>
+                        </button>
+                      ) : isApprovedOrDisbursed ? (
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('my_loan')}
+                          className="min-h-[42px] px-4 py-2 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-extrabold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <Wallet className="w-4 h-4" />
+                          <span>
+                            {activeLoanApp.status === 'disbursed'
+                              ? t('Open My Loan & EMI Schedule →', 'मेरा लोन व EMI देखें →')
+                              : t('Open Disbursal & Bank Transfer →', 'डिबर्सल व बैंक ट्रांसफर खोलें →')}
+                          </span>
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !statusViewAll;
+                        setStatusViewAll(next);
+                        setShowSavedLetters(next);
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <span>
+                        {statusViewAll
+                          ? t('Hide Timeline & Docs', 'दस्तावेज़ बंद करें')
+                          : t('Timeline & Documents', 'टाइमलाइन व दस्तावेज़')}
+                      </span>
+                      {statusViewAll ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. CLEAN EMPTY STATE (Only if customer has neither Card Request nor Loan File) */}
+              {!activeLoanApp && !cardOrderApp && (
+                <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 text-center space-y-4 shadow-xs">
+                  <div className="w-12 h-12 rounded-2xl bg-lime-50 dark:bg-lime-950/40 border border-lime-200 dark:border-lime-800 text-[#4FA805] flex items-center justify-center mx-auto">
+                    <FileCheck2 className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <strong className="text-base font-extrabold text-slate-900 dark:text-white block">
+                      {t('No Active Application Yet', 'अभी कोई सक्रिय आवेदन नहीं है')}
+                    </strong>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {t(
+                        'Apply for an instant loan or submit your Credit Card Limit request — live stages will track right here.',
+                        'नया लोन या क्रेडिट कार्ड लिमिट के लिए आवेदन करें — लाइव स्टेटस यहीं दिखेगा।'
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    {appConfig.showCreditCardChecker !== false && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubTab('home');
+                          setIsCreditCardCheckerOpen(true);
+                        }}
+                        className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#94E218] hover:bg-[#85D40C] text-[#112B04] font-extrabold text-xs"
+                      >
+                        {t('Check Credit Card Limit →', 'क्रेडिट कार्ड लिमिट जांचें →')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onApplyProduct(
+                          'Personal Loan',
+                          Math.min(client.preApprovedLimit, 500000),
+                          showPartners ? client.preferredPartner : 'Best Match'
+                        )
+                      }
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-slate-900 dark:bg-slate-800 text-white font-bold text-xs"
+                    >
+                      {t('Apply for Loan →', 'लोन के लिए आवेदन करें →')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Expanded Timeline, Documents & Official Letters (Hidden by default so Status tab stays super clean!) */}
+              {statusViewAll && activeLoanApp && (
+                <div className="space-y-4">
+                  <CustomerAccount
+                    clientPortalMode
+                    cibilEnabled={canShowCibil}
+                    loggedInPhone={client.phone}
+                    loggedInEmail={client.email}
+                    initialSearchId={activeLoanApp.id}
+                    viewAllTrigger={statusViewAll}
+                    onOpenApply={() =>
+                      onApplyProduct(
+                        'Personal Loan',
+                        Math.min(client.preApprovedLimit, 500000),
+                        showPartners ? client.preferredPartner : 'Best Match'
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              {/* Compact Official Sanction Letters & Alerts Bar (Only when items exist) */}
+              {(loanFiles.length > 0 || clientNotifications.length > 0) && (
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowSavedLetters((v) => !v)}
+                    aria-expanded={showSavedLetters}
+                    className="w-full min-h-[54px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                        <Mail className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">
+                          {t('Sanction Letters & Desk Alerts', 'सैंक्शन लेटर व डेस्क संदेश')}
+                        </strong>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                          {clientNotifications.length} {t('alerts & PDF downloads', 'अलर्ट व PDF दस्तावेज़')}
+                        </span>
+                      </div>
+                    </div>
                     {showSavedLetters ? (
                       <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
                     ) : (
                       <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
                     )}
-                  </div>
-                </button>
+                  </button>
 
-                {showSavedLetters && (
-                <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 space-y-4 text-xs">
-                  <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-2.5">
-                      <QrCode className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="text-slate-900 dark:text-white font-bold block">
-                          Verify Official Sanction Letter (QR / Checksum)
-                        </strong>
-                        <span className="text-emerald-900 dark:text-emerald-300 text-[11px]">
-                          Confirm authenticity of any Udaan Finance letter online.
-                        </span>
-                      </div>
+                  {showSavedLetters && (
+                    <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 space-y-3 text-xs">
+                      {loanFiles.length > 0 && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {loanFiles.map((app) => {
+                            const canDownloadPdf = app.status === 'approved' || app.status === 'disbursed';
+                            return (
+                              <div
+                                key={app.id}
+                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <strong className="font-mono text-slate-900 dark:text-white block">
+                                    {app.id} · {deriveLoanAccountId(app)}
+                                  </strong>
+                                  <span className="text-slate-500 dark:text-slate-400 text-[11px] block truncate">
+                                    {app.loanRequest.loanType}
+                                  </span>
+                                </div>
+                                {canDownloadPdf ? (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPdfModalApp(app)}
+                                      className="min-h-[34px] px-3 py-1.5 bg-[#94E218] text-[#112B04] font-bold rounded-lg flex items-center gap-1"
+                                    >
+                                      <FileText className="w-3.5 h-3.5" />
+                                      <span>PDF</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => downloadOfflineHdDocument(app, websiteCfg)}
+                                      className="min-h-[34px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-lg"
+                                      title="Save Offline HTML"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                                    {t('After Approval', 'अप्रूवल के बाद')}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {clientNotifications.length > 0 && (
+                        <div className="space-y-2">
+                          {clientNotifications.map((notif) => (
+                            <button
+                              key={notif.id}
+                              type="button"
+                              onClick={() => setActiveMailNotif(notif)}
+                              className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-lime-400 bg-slate-50 dark:bg-slate-800 flex items-center justify-between gap-3 text-left"
+                            >
+                              <div className="min-w-0">
+                                <strong className="text-slate-900 dark:text-white font-bold block truncate">
+                                  {notif.title}
+                                </strong>
+                                <span className="text-slate-500 dark:text-slate-400 text-[11px] block truncate">
+                                  {formatDate(notif.createdAt)} · {notif.applicationId}
+                                </span>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => window.dispatchEvent(new CustomEvent('udaan_open_verifier'))}
-                      className="min-h-[40px] px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl shrink-0 transition-colors"
-                    >
-                      Open Verifier
-                    </button>
-                  </div>
-
-                {clientApps.length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {clientApps.map((app) => {
-                      const canDownloadPdf = app.status === 'approved' || app.status === 'disbursed';
-                      return (
-                        <div
-                          key={app.id}
-                          className="p-3.5 rounded-xl bg-gradient-to-r from-[#FFFDF7] to-amber-50/50 dark:from-slate-800 dark:to-slate-800 border border-amber-200 dark:border-slate-700 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <strong className="font-mono text-slate-900 dark:text-white block">
-                              {app.id} · <span className="text-amber-900 dark:text-amber-300">{deriveLoanAccountId(app)}</span>
-                            </strong>
-                            <span className="text-slate-600 dark:text-slate-300 text-[11px] block truncate">
-                              {app.loanRequest.loanType} · {showPartners ? app.assignedPartner : 'Udaan Credit Desk'}
-                            </span>
-                          </div>
-                          {canDownloadPdf ? (
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setPdfModalApp(app)}
-                                className="min-h-[36px] px-3 py-1.5 bg-gradient-to-r from-amber-300 to-amber-400 text-slate-950 border border-amber-400/80 font-black rounded-lg flex items-center gap-1"
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>PDF</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => downloadOfflineHdDocument(app, websiteCfg)}
-                                className="min-h-[36px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-slate-600 text-amber-950 dark:text-slate-200 font-bold rounded-lg"
-                                title="Save Offline HTML"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 shrink-0">
-                              {t('Unlocks on Sanction', 'अप्रूवल पर खुलेगा')}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {clientNotifications.length > 0 && (
-                  <div className="space-y-2">
-                    <strong className="text-slate-800 dark:text-slate-200 block">Official Mail &amp; Dispatch Inbox</strong>
-                    {clientNotifications.map((notif) => (
-                      <button
-                        key={notif.id}
-                        type="button"
-                        onClick={() => setActiveMailNotif(notif)}
-                        className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-amber-400 bg-slate-50/80 dark:bg-slate-800 flex items-center justify-between gap-3 text-left"
-                      >
-                        <div className="min-w-0">
-                          <strong className="text-slate-900 dark:text-white font-bold block truncate">{notif.title}</strong>
-                          <span className="text-slate-600 dark:text-slate-300 text-[11px] block truncate">{notif.emailSubject}</span>
-                          <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 block mt-0.5">
-                            {formatDate(notif.createdAt)} · App #{notif.applicationId}
-                          </span>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
               )}
             </div>
-          </div>
           );
         })()}
 
@@ -4874,137 +4370,6 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
           />
         )}
       </Suspense>
-
-      {/* HERO CAROUSEL PHOTO GALLERY VIEWER MODAL (VIEW ALL 3 CURATED RBI / MILESTONE SLIDES) */}
-      {isHeroGalleryOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setIsHeroGalleryOpen(false)}
-        >
-          <div
-            className="w-full sm:max-w-xl bg-[#07142B] text-white rounded-t-3xl sm:rounded-3xl border border-amber-400/40 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Landmark className="w-4 h-4 text-emerald-400 shrink-0" />
-                <strong className="text-sm font-black text-white">
-                  {showPartners
-                    ? showRbi
-                      ? t('Udaan Finance · RBI Partner Highlights', 'Udaan Finance · RBI पार्टनर हाइलाइट्स')
-                      : t('Udaan Finance · Partner Highlights', 'Udaan Finance · पार्टनर हाइलाइट्स')
-                    : t('Udaan Finance · Credit Highlights', 'Udaan Finance · लोन हाइलाइट्स')}
-                </strong>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsHeroGalleryOpen(false)}
-                aria-label="Close gallery"
-                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
-              {[
-                {
-                  idx: 0,
-                  img: heroMilestoneHorizon,
-                  tag: showPartners
-                    ? showRbi
-                      ? 'RBI Regulated NBFC / Bank Network'
-                      : 'Verified NBFC / Bank Partner Network'
-                    : zeroFee
-                    ? '₹0 Zero Processing Fee · Digital Credit Desk'
-                    : 'Verified Digital Lending Desk',
-                  title: 'Financial Support for Every Milestone',
-                  desc: showPartners
-                    ? `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} across ${partners.length} ${showRbi ? 'RBI-licensed partners' : 'authorized partners'}.`
-                    : `Pre-Approved offers up to ${formatINR(Math.max(client.preApprovedLimit || 0, softEstimatedEligibility))} with fast digital KYC & direct credit.`,
-                },
-                {
-                  idx: 1,
-                  img: heroInstantSanctionSunrise,
-                  tag: zeroFee
-                    ? '₹0 Processing Fee · ₹10,000 – ₹1,00,000 Instant'
-                    : '100% Paperless · ₹10,000 – ₹1,00,000 Instant',
-                  title: 'Instant Cash Loan in Minutes',
-                  desc: 'Fast digital Aadhaar & PAN e-Sign approval from ₹10,000 to ₹1,00,000 with direct IMPS bank credit.',
-                },
-                {
-                  idx: 2,
-                  img: heroRbiLowInterest,
-                  tag: zeroFee
-                    ? '₹0 Zero Processing Fee · Zero Advance Fee'
-                    : 'Zero Advance Fee · Verified KFS',
-                  title: showRbi
-                    ? `Rates From ${websiteCfg.kfsStandardRoi}% p.a. & RBI KFS`
-                    : `Rates From ${websiteCfg.kfsStandardRoi}% p.a. & Verified KFS`,
-                  desc: zeroFee
-                    ? 'Every loan comes with ₹0 Zero Processing Fee, transparent Key Fact Statement and direct bank transfer.'
-                    : 'Every loan comes with a transparent Key Fact Statement and direct bank transfer with ₹0 upfront charges.',
-                },
-              ].map((item) => (
-                <div
-                  key={item.idx}
-                  onClick={() => setHeroSlideIdx(item.idx)}
-                  className={`rounded-2xl overflow-hidden border transition-all cursor-pointer ${
-                    heroSlideIdx === item.idx
-                      ? 'border-amber-400 ring-2 ring-amber-400/30 bg-[#0B1D3B]'
-                      : 'border-white/15 bg-[#091731] hover:border-amber-300/60'
-                  }`}
-                >
-                  <div className="relative h-40 sm:h-48 w-full overflow-hidden">
-                    <img
-                      src={item.img}
-                      alt={item.title}
-                      className="w-full h-full object-cover object-right"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#07142B] via-[#07142B]/80 to-transparent" />
-                    <div className="absolute inset-0 p-4 flex flex-col justify-end max-w-sm">
-                      <span className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold mb-1.5">
-                        <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                        <span>{item.tag}</span>
-                      </span>
-                      <strong className="text-base font-black text-white leading-tight">
-                        {item.title}
-                      </strong>
-                      <p className="text-[11px] text-slate-200 mt-1 leading-snug">
-                        {item.desc}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsHeroGalleryOpen(false);
-                    onApplyProduct('Instant Cash Loan', 50000, showPartners ? 'Si Creva Capital' : 'Best Match');
-                  }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>{t('Instant ₹10K–₹1L →', 'तुरंत ₹10K–₹1L लोन →')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsHeroGalleryOpen(false);
-                    openEligibilityFlow();
-                  }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5"
-                >
-                  <span>{t('Check Eligibility →', 'पात्रता जांचें →')}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 24x7 WHATSAPP HELPDESK & HEADPHONES SUPPORT MODAL */}
       {isHelpDeskOpen && (() => {

@@ -108,7 +108,9 @@ export function findActiveLoanConflict(params: {
   fullName?: string;
   dob?: string;
   ignoreAppId?: string;
+  loanType?: string;
 }): ActiveLoanConflictResult | null {
+  const isIncomingCard = params.loanType === 'Credit Card';
   const sorted = [...params.applications].sort(
     (a, b) =>
       new Date(b.updatedAt || b.createdAt).getTime() -
@@ -117,6 +119,11 @@ export function findActiveLoanConflict(params: {
 
   for (const app of sorted) {
     if (params.ignoreAppId && app.id === params.ignoreAppId) continue;
+    const isAppCard =
+      app.loanRequest?.loanType === 'Credit Card' ||
+      Boolean(app.disbursalChecklist?.cardOrder?.isCreditCardOrder);
+    // Keep Credit Card orders independent from Loans so a borrower can order a card alongside an active loan
+    if (isIncomingCard !== isAppCard) continue;
     if (!isLoanApplicationActivePending(app.status)) continue;
     const matchedBy = matchBorrowerReasons(app, params);
     if (matchedBy.length > 0) {

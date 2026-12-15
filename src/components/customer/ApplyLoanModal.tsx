@@ -271,6 +271,13 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
   const [cibilScore, setCibilScore] = useState<number>(740);
   const [noSpamConsent, setNoSpamConsent] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [applyGpsCoords, setApplyGpsCoords] = useState<{
+    latitude: number;
+    longitude: number;
+    city: string;
+  } | null>(null);
+  const [applyGpsBusy, setApplyGpsBusy] = useState<boolean>(false);
+  const [applyGpsNotice, setApplyGpsNotice] = useState<string | null>(null);
 
   const [docUploadNotice, setDocUploadNotice] = useState<string | null>(null);
   const [uploadingDocKey, setUploadingDocKey] = useState<string | null>(null);
@@ -281,6 +288,92 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     income: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
     bankStmt: { fileName: 'No file selected yet', fileSize: 'PDF / JPG / PNG', attached: false, userUploaded: false },
   });
+
+  const requestApplyGpsPermission = async (silent = false) => {
+    if (
+      prefillClient &&
+      typeof prefillClient.gpsVerifiedLat === 'number' &&
+      typeof prefillClient.gpsVerifiedLng === 'number' &&
+      prefillClient.gpsStatus !== 'Re-verify Requested'
+    ) {
+      setApplyGpsCoords({
+        latitude: prefillClient.gpsVerifiedLat,
+        longitude: prefillClient.gpsVerifiedLng,
+        city: prefillClient.gpsVerifiedCity || prefillClient.city || 'Verified',
+      });
+      return;
+    }
+    try {
+      const cachedRaw = sessionStorage.getItem('udaan_open_gps_v1');
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as {
+          latitude?: number;
+          longitude?: number;
+          city?: string;
+        };
+        if (typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
+          setApplyGpsCoords({
+            latitude: parsed.latitude,
+            longitude: parsed.longitude,
+            city: parsed.city || 'Verified',
+          });
+          return;
+        }
+      }
+    } catch {
+      // ignore storage read error
+    }
+
+    setApplyGpsBusy(true);
+    if (!silent) setApplyGpsNotice(null);
+    try {
+      const geo = await fetchRealGeoTelemetry(true);
+      if (
+        geo.locationSource === 'Browser GPS + IP' &&
+        typeof geo.latitude === 'number' &&
+        typeof geo.longitude === 'number'
+      ) {
+        const cityLabel = `${geo.city}${geo.region ? `, ${geo.region}` : ''}`;
+        setApplyGpsCoords({
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+          city: cityLabel,
+        });
+        setApplyGpsNotice(null);
+        try {
+          sessionStorage.setItem(
+            'udaan_open_gps_v1',
+            JSON.stringify({
+              latitude: geo.latitude,
+              longitude: geo.longitude,
+              city: cityLabel,
+              capturedAt: new Date().toISOString(),
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+        if (
+          !cityTouchedManually &&
+          !city.trim() &&
+          geo.city &&
+          geo.city !== 'Location Unavailable' &&
+          geo.city !== 'Unknown'
+        ) {
+          setCity(geo.city);
+        }
+      } else if (!silent) {
+        setApplyGpsNotice(
+          t(
+            'Allow location in your browser popup so we can verify your city.',
+            'कृपया शहर सत्यापित करने के लिए ब्राउज़र में लोकेशन Allow करें।'
+          )
+        );
+      }
+    } finally {
+      setApplyGpsBusy(false);
+    }
+  };
 
   const wasOpenRef = useRef<boolean>(false);
   const draftLoadedRef = useRef<boolean>(false);
@@ -315,6 +408,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
     }
     if (wasOpenRef.current) return;
     wasOpenRef.current = true;
+    void requestApplyGpsPermission(true);
 
     const draft = loadApplyModalDraft();
     if (draft && draft.isOpen) {
@@ -1482,6 +1576,24 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         (d) => d.status !== 'Not Uploaded' && !/selfie/i.test(d.name)
       );
 
+      let resolvedGps = applyGpsCoords;
+      if (!resolvedGps) {
+        const submitGeo = await fetchRealGeoTelemetry(true).catch(() => null);
+        if (
+          submitGeo &&
+          submitGeo.locationSource === 'Browser GPS + IP' &&
+          typeof submitGeo.latitude === 'number' &&
+          typeof submitGeo.longitude === 'number'
+        ) {
+          resolvedGps = {
+            latitude: submitGeo.latitude,
+            longitude: submitGeo.longitude,
+            city: `${submitGeo.city}${submitGeo.region ? `, ${submitGeo.region}` : ''}`,
+          };
+          setApplyGpsCoords(resolvedGps);
+        }
+      }
+
       if (!existingClientProfile) {
         const nameParts = newApp.customer.fullName.trim().split(/\s+/).filter(Boolean);
         const firstPart = nameParts[0] || 'Valued';
@@ -1511,6 +1623,16 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           pincode: newApp.customer.pincode || undefined,
           panNumber: newApp.customer.panNumber,
           profileCompleted: true,
+          ...(resolvedGps
+            ? {
+                onboardingConsentAcceptedAt: nowIso,
+                gpsVerifiedLat: resolvedGps.latitude,
+                gpsVerifiedLng: resolvedGps.longitude,
+                gpsVerifiedCity: resolvedGps.city,
+                gpsVerifiedAt: nowIso,
+                gpsStatus: 'Pending' as const,
+              }
+            : {}),
           createdAt: nowIso,
           kycStatus: 'Pending KYC',
           accountStatus: 'Active',
@@ -1563,6 +1685,15 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         const enrichPatch: Partial<RegisteredClient> = {
           profileCompleted: true,
         };
+        if (resolvedGps && existingClientProfile.gpsStatus !== 'Verified') {
+          enrichPatch.onboardingConsentAcceptedAt =
+            existingClientProfile.onboardingConsentAcceptedAt || nowIso;
+          enrichPatch.gpsVerifiedLat = resolvedGps.latitude;
+          enrichPatch.gpsVerifiedLng = resolvedGps.longitude;
+          enrichPatch.gpsVerifiedCity = resolvedGps.city;
+          enrichPatch.gpsVerifiedAt = nowIso;
+          enrichPatch.gpsStatus = 'Pending';
+        }
         if (!existingClientProfile.panNumber && newApp.customer.panNumber) {
           enrichPatch.panNumber = newApp.customer.panNumber;
         }
@@ -1635,6 +1766,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         panNumber: newApp.customer.panNumber,
         accountStatus: prefillClient?.accountStatus || 'Active',
         eventType: 'LOAN_APPLY',
+        requestGps: !resolvedGps,
       });
 
       void emitFinTechWebhookEvent({
@@ -2402,6 +2534,58 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                       className="w-full min-h-[44px] p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-base sm:text-sm text-slate-900 dark:text-white"
                     />
                   </div>
+                </div>
+
+                {/* Live GPS Location Check (shown cleanly inside Loan Apply only) */}
+                <div
+                  className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                    applyGpsCoords
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <MapPin
+                      className={`w-4 h-4 shrink-0 ${
+                        applyGpsCoords ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <strong className="text-slate-900 dark:text-white font-bold block truncate">
+                        {applyGpsCoords
+                          ? t('Live GPS Location Verified ✓', 'लाइव GPS लोकेशन सत्यापित ✓')
+                          : t('Allow Live GPS Location', 'लाइव GPS लोकेशन Allow करें')}
+                      </strong>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                        {applyGpsCoords
+                          ? applyGpsCoords.city
+                          : applyGpsNotice ||
+                            t(
+                              'Confirms your city for fast loan verification',
+                              'तेज लोन सत्यापन के लिए आपके शहर की पुष्टि करता है'
+                            )}
+                      </span>
+                    </div>
+                  </div>
+                  {!applyGpsCoords && (
+                    <button
+                      type="button"
+                      disabled={applyGpsBusy}
+                      onClick={() => void requestApplyGpsPermission(false)}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      {applyGpsBusy ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <MapPin className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {applyGpsBusy
+                          ? t('Locating...', 'जांच जारी...')
+                          : t('Allow GPS', 'लोकेशन दें')}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 <label className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-start gap-2.5 cursor-pointer text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -3301,6 +3485,58 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Live GPS Location Check (shown cleanly inside Loan Apply only) */}
+                <div
+                  className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                    applyGpsCoords
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <MapPin
+                      className={`w-4 h-4 shrink-0 ${
+                        applyGpsCoords ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <strong className="text-slate-900 dark:text-white font-bold block truncate">
+                        {applyGpsCoords
+                          ? t('Live GPS Location Verified ✓', 'लाइव GPS लोकेशन सत्यापित ✓')
+                          : t('Allow Live GPS Location', 'लाइव GPS लोकेशन Allow करें')}
+                      </strong>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                        {applyGpsCoords
+                          ? applyGpsCoords.city
+                          : applyGpsNotice ||
+                            t(
+                              'Confirms your city for fast loan verification',
+                              'तेज लोन सत्यापन के लिए आपके शहर की पुष्टि करता है'
+                            )}
+                      </span>
+                    </div>
+                  </div>
+                  {!applyGpsCoords && (
+                    <button
+                      type="button"
+                      disabled={applyGpsBusy}
+                      onClick={() => void requestApplyGpsPermission(false)}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-extrabold text-[11px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      {applyGpsBusy ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <MapPin className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {applyGpsBusy
+                          ? t('Locating...', 'जांच जारी...')
+                          : t('Allow GPS', 'लोकेशन दें')}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 <label className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-start gap-2.5 cursor-pointer text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">

@@ -131,6 +131,55 @@ export interface DisbursalChecklist {
   // Admin-Controlled Client Repayment Access (Default OFF for all new users)
   repaymentEnabledByAdmin?: boolean;
   repaymentEnabledAt?: string;
+  // Credit Card Physical Order & ₹499 Delivery Fee Workflow
+  cardOrder?: CreditCardOrderDetails;
+}
+
+export type CardApprovalStage = 'Apply' | 'Under Process' | 'Document Verification' | 'Approved';
+
+export interface CreditCardOrderDetails {
+  isCreditCardOrder: true;
+  cardBrandName: string;
+  cardApprovalStage?: CardApprovalStage;
+  approvedCardLimit: number;
+  cardAdminRemark?: string;
+  nameOnCard: string;
+  dob: string;
+  panNumber: string;
+  mobile?: string;
+  email?: string;
+  city?: string;
+  employmentType?: string;
+  monthlyIncome?: number;
+  deliveryAddress: {
+    line1: string;
+    landmark?: string;
+    city: string;
+    state: string;
+    pincode: string;
+    mobile: string;
+  };
+  deliveryFeeAmount: number;
+  feeStatus: 'Pending Payment' | 'Under Verification' | 'Verified Paid' | 'Re-upload Requested';
+  feeUtr?: string;
+  feePayerUpi?: string;
+  feePaymentApp?: string;
+  feeReceiptDataUrl?: string;
+  feePaidAt?: string;
+  feeVerifiedAt?: string;
+  feeAdminRemark?: string;
+  fulfillmentStatus:
+    | 'Order Placed'
+    | 'Payment Verified · Virtual Card Active'
+    | 'Card Embossed & Dispatched'
+    | 'Delivered & PIN Active';
+  virtualCardLast4?: string;
+  virtualCardExpiry?: string;
+  courierPartner?: string;
+  courierAwb?: string;
+  dispatchedAt?: string;
+  deliveredAt?: string;
+  estimatedDeliveryText?: string;
 }
 
 export interface LoanApplication {
@@ -365,6 +414,8 @@ export interface AppAdminConfig {
   creditCardCtaLabel?: string;
   creditCardAnnualFeeText?: string;
   creditCardEligibilityNote?: string;
+  creditCardDeliveryFeeAmount?: number;
+  creditCardDeliveryFeeTitle?: string;
   showBankCompare?: boolean;
   showEmiCalculator?: boolean;
   showRepaymentPlanner?: boolean;

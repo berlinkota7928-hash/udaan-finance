@@ -63,7 +63,9 @@ import {
   mergeCloudDuplicateAttempts,
   seedAllLocalToCloudAsAdmin,
   syncWithServerPortalState,
+  updateRegisteredClient,
 } from './utils/storage';
+import { fetchRealGeoTelemetry, recordClientSecurityEvent } from './utils/fraudTelemetry';
 import { startCloudSyncEngine, signOutFromGoogleCloud, CloudAuthState } from './utils/cloudSync';
 import { auth, isAuthorizedAdminEmail } from './firebase';
 import { isUploadMemoryGuardActive } from './utils/imageCompress';
@@ -139,6 +141,74 @@ export default function App() {
     window.addEventListener('vittriddhi_storage_update', syncVisibility);
     return () => window.removeEventListener('vittriddhi_storage_update', syncVisibility);
   }, []);
+
+  // Request live GPS location smoothly when customer opens the app (without cluttering Home screen)
+  useEffect(() => {
+    if (currentView !== 'customer') return;
+    if (typeof window === 'undefined' || !navigator?.geolocation) return;
+
+    let cancelled = false;
+    const requestOpenGps = async () => {
+      try {
+        if (sessionStorage.getItem('udaan_boot_gps_asked_v1') === '1') return;
+        if (navigator.permissions?.query) {
+          const perm = await navigator.permissions
+            .query({ name: 'geolocation' as PermissionName })
+            .catch(() => null);
+          if (perm?.state === 'denied') return;
+        }
+        sessionStorage.setItem('udaan_boot_gps_asked_v1', '1');
+        const geo = await fetchRealGeoTelemetry(true);
+        if (cancelled) return;
+        if (
+          geo.locationSource === 'Browser GPS + IP' &&
+          typeof geo.latitude === 'number' &&
+          typeof geo.longitude === 'number'
+        ) {
+          const cityLabel = `${geo.city}${geo.region ? `, ${geo.region}` : ''}`;
+          const nowIso = new Date().toISOString();
+          sessionStorage.setItem(
+            'udaan_open_gps_v1',
+            JSON.stringify({
+              latitude: geo.latitude,
+              longitude: geo.longitude,
+              city: cityLabel,
+              capturedAt: nowIso,
+            })
+          );
+          if (loggedInClient && loggedInClient.gpsStatus !== 'Verified') {
+            const updated = updateRegisteredClient(loggedInClient.id, {
+              onboardingConsentAcceptedAt: loggedInClient.onboardingConsentAcceptedAt || nowIso,
+              gpsVerifiedLat: geo.latitude,
+              gpsVerifiedLng: geo.longitude,
+              gpsVerifiedCity: cityLabel,
+              gpsVerifiedAt: nowIso,
+              gpsStatus: 'Pending',
+            });
+            if (updated) setLoggedInClient(updated);
+            void recordClientSecurityEvent({
+              clientId: loggedInClient.id,
+              clientName: `${loggedInClient.firstName} ${loggedInClient.lastName}`.trim(),
+              phone: loggedInClient.phone,
+              email: loggedInClient.email,
+              declaredCity: loggedInClient.city,
+              panNumber: loggedInClient.panNumber,
+              accountStatus: loggedInClient.accountStatus,
+              eventType: 'GPS_VERIFICATION',
+              requestGps: false,
+            });
+          }
+        }
+      } catch {
+        // ignore geolocation/storage blocks
+      }
+    };
+
+    void requestOpenGps();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentView, loggedInClient?.id]);
 
   const handleToggleFullDisplay = () => {
     setIsFullDisplay((prev) => {
@@ -741,6 +811,16 @@ export default function App() {
         onTrackStatus={() => {
           setShowWelcomeSplash(false);
           setActiveCustomerTab('track');
+        }}
+        showCreditLimitAction={appConfig.showCreditCardChecker !== false}
+        onCheckCreditLimit={() => {
+          setShowWelcomeSplash(false);
+          setActiveCustomerTab('home');
+          setIsPublicCreditCardOpen(true);
+        }}
+        onBrowseWebsite={() => {
+          setShowWelcomeSplash(false);
+          setActiveCustomerTab('home');
         }}
       />
     );

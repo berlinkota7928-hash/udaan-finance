@@ -16,6 +16,9 @@ import {
 interface OnboardingWelcomeScreenProps {
   onGetStarted: () => void;
   onTrackStatus?: () => void;
+  onCheckCreditLimit?: () => void;
+  onBrowseWebsite?: () => void;
+  showCreditLimitAction?: boolean;
 }
 
 const ROTATING_FINTECH_FEATURES = [
@@ -40,6 +43,9 @@ const FLOATING_WATERMARKS = [
 
 export const OnboardingWelcomeScreen: React.FC<OnboardingWelcomeScreenProps> = ({
   onGetStarted,
+  onCheckCreditLimit,
+  onBrowseWebsite,
+  showCreditLimitAction = true,
 }) => {
   const [featureIdx, setFeatureIdx] = useState<number>(0);
 
@@ -175,17 +181,39 @@ export const OnboardingWelcomeScreen: React.FC<OnboardingWelcomeScreenProps> = (
       </section>
 
       {/* Bottom Pinned Action Area */}
-      <div className="relative z-20 mx-auto w-full max-w-[480px] pb-6 pt-2">
+      <div className="relative z-20 mx-auto w-full max-w-[480px] pb-5 pt-2 space-y-2.5">
         <button
           type="button"
           onClick={onGetStarted}
-          className="flex min-h-[64px] w-full items-center justify-center gap-4 rounded-full border-[2px] border-[#eab52d] bg-[#082958] px-7 py-4 text-xl font-bold text-white shadow-[0_10px_22px_rgba(8,41,88,0.28)] transition hover:bg-[#103b73] active:scale-[0.98] focus:outline-none sm:text-2xl"
+          className="flex min-h-[60px] w-full items-center justify-center gap-4 rounded-full border-[2px] border-[#eab52d] bg-[#082958] px-7 py-3.5 text-xl font-bold text-white shadow-[0_10px_22px_rgba(8,41,88,0.28)] transition hover:bg-[#103b73] active:scale-[0.98] focus:outline-none sm:text-2xl"
         >
           <span>Get Started</span>
-          <span aria-hidden="true" className="text-3xl leading-none">
+          <span aria-hidden="true" className="text-2xl leading-none">
             →
           </span>
         </button>
+
+        <div className="flex items-center justify-center gap-2.5">
+          {showCreditLimitAction && onCheckCreditLimit && (
+            <button
+              type="button"
+              onClick={onCheckCreditLimit}
+              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-full bg-gradient-to-r from-[#C8FB3A] via-[#94E218] to-[#65C70A] hover:brightness-105 text-[#112B04] font-black text-xs sm:text-sm border border-[#7ED312] shadow-sm inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
+            >
+              <CreditCard className="w-4 h-4 shrink-0" />
+              <span>Check Credit Limit</span>
+            </button>
+          )}
+          {onBrowseWebsite && (
+            <button
+              type="button"
+              onClick={onBrowseWebsite}
+              className="min-h-[46px] px-4 py-2.5 rounded-full bg-white/90 hover:bg-white text-[#082958] font-bold text-xs sm:text-sm border border-[#082958]/20 shadow-2xs transition-colors"
+            >
+              Explore Website
+            </button>
+          )}
+        </div>
       </div>
     </main>
   );

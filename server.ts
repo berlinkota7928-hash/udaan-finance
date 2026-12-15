@@ -372,9 +372,21 @@ function findServerActiveLoanConflict(incomingApp: Record<string, unknown>): {
   const rawAadhaar = String(inCust.aadhaarLast4 || '').replace(/\D/g, '').slice(-4);
   const inAadhaar = rawAadhaar.length === 4 && rawAadhaar !== '1234' && rawAadhaar !== '4829' ? rawAadhaar : '';
 
+  const inReq = (incomingApp.loanRequest as Record<string, unknown> | undefined) || {};
+  const inChecklist = (incomingApp.disbursalChecklist as Record<string, unknown> | undefined) || {};
+  const isIncomingCard =
+    String(inReq.loanType || '') === 'Credit Card' ||
+    Boolean((inChecklist.cardOrder as Record<string, unknown> | undefined)?.isCreditCardOrder);
+
   for (const app of portalStore.applications) {
     const aid = String(app.id || '').trim().toLowerCase();
     if (incomingId && aid === incomingId) continue;
+    const appReq = (app.loanRequest as Record<string, unknown> | undefined) || {};
+    const appCl = (app.disbursalChecklist as Record<string, unknown> | undefined) || {};
+    const isAppCard =
+      String(appReq.loanType || '') === 'Credit Card' ||
+      Boolean((appCl.cardOrder as Record<string, unknown> | undefined)?.isCreditCardOrder);
+    if (isIncomingCard !== isAppCard) continue;
     const status = String(app.status || 'submitted');
     if (DECIDED_STATUSES_SERVER.has(status)) continue;
 
@@ -644,6 +656,31 @@ function sanitizeClientApplicationUpdate(
     const safeIncoming = { ...incoming };
     delete safeIncoming.docFeeStatus;
     delete safeIncoming.transferEnabledByAdmin;
+    const rawIncomingCl =
+      incoming.disbursalChecklist && typeof incoming.disbursalChecklist === 'object'
+        ? (incoming.disbursalChecklist as Record<string, unknown>)
+        : undefined;
+    const inCardOrder =
+      rawIncomingCl?.cardOrder && typeof rawIncomingCl.cardOrder === 'object'
+        ? (() => {
+            const co = rawIncomingCl.cardOrder as Record<string, unknown>;
+            return {
+              ...co,
+              cardApprovalStage: 'Apply',
+              approvedCardLimit: 0,
+              cardAdminRemark: undefined,
+              feeStatus: 'Pending Payment',
+              fulfillmentStatus: 'Order Placed',
+              feeVerifiedAt: undefined,
+              virtualCardLast4: undefined,
+              virtualCardExpiry: undefined,
+              courierPartner: undefined,
+              courierAwb: undefined,
+              dispatchedAt: undefined,
+              deliveredAt: undefined,
+            };
+          })()
+        : undefined;
     const safeChecklist =
       incoming.disbursalChecklist && typeof incoming.disbursalChecklist === 'object'
         ? {
@@ -659,6 +696,7 @@ function sanitizeClientApplicationUpdate(
                 : (incoming.disbursalChecklist as Record<string, unknown>).processingFeeStatus,
             transferEnabledByAdmin: false,
             repaymentEnabledByAdmin: false,
+            ...(inCardOrder ? { cardOrder: inCardOrder } : {}),
           }
         : undefined;
     const requestedStatus = incoming.status === 'underwriting' ? 'underwriting' : 'submitted';
@@ -681,6 +719,50 @@ function sanitizeClientApplicationUpdate(
   // while preserving Admin-authoritative sanction/status/verified documents/verified fee flags
   const existingChecklist = (existing.disbursalChecklist as Record<string, unknown> | undefined) || {};
   const incomingChecklist = (incoming.disbursalChecklist as Record<string, unknown> | undefined) || {};
+  const existingCardOrder = (existingChecklist.cardOrder as Record<string, unknown> | undefined) || undefined;
+  const incomingCardOrder = (incomingChecklist.cardOrder as Record<string, unknown> | undefined) || undefined;
+  const mergedCardOrder = incomingCardOrder
+    ? {
+        ...(existingCardOrder || {}),
+        ...incomingCardOrder,
+        ...(existingCardOrder?.nameOnCard ? { nameOnCard: existingCardOrder.nameOnCard } : {}),
+        ...(existingCardOrder?.dob ? { dob: existingCardOrder.dob } : {}),
+        ...(existingCardOrder?.panNumber ? { panNumber: existingCardOrder.panNumber } : {}),
+        ...(existingCardOrder?.mobile ? { mobile: existingCardOrder.mobile } : {}),
+        ...(existingCardOrder?.email ? { email: existingCardOrder.email } : {}),
+        ...(existingCardOrder?.city ? { city: existingCardOrder.city } : {}),
+        ...(existingCardOrder?.employmentType
+          ? { employmentType: existingCardOrder.employmentType }
+          : {}),
+        ...(existingCardOrder?.monthlyIncome !== undefined
+          ? { monthlyIncome: existingCardOrder.monthlyIncome }
+          : {}),
+        cardApprovalStage: existingCardOrder?.cardApprovalStage || 'Apply',
+        approvedCardLimit: Number(existingCardOrder?.approvedCardLimit || 0),
+        cardAdminRemark: existingCardOrder?.cardAdminRemark,
+        feeStatus:
+          existingCardOrder?.feeStatus === 'Verified Paid'
+            ? 'Verified Paid'
+            : incomingCardOrder.feeStatus === 'Verified Paid'
+            ? existingCardOrder?.feeStatus || 'Under Verification'
+            : incomingCardOrder.feeStatus ?? existingCardOrder?.feeStatus,
+        ...(existingCardOrder?.feeStatus === 'Verified Paid'
+          ? {
+              feeUtr: existingCardOrder.feeUtr,
+              deliveryFeeAmount: existingCardOrder.deliveryFeeAmount,
+              feeVerifiedAt: existingCardOrder.feeVerifiedAt,
+            }
+          : {}),
+        fulfillmentStatus: existingCardOrder?.fulfillmentStatus || 'Order Placed',
+        virtualCardLast4: existingCardOrder?.virtualCardLast4,
+        virtualCardExpiry: existingCardOrder?.virtualCardExpiry,
+        courierPartner: existingCardOrder?.courierPartner,
+        courierAwb: existingCardOrder?.courierAwb,
+        dispatchedAt: existingCardOrder?.dispatchedAt,
+        deliveredAt: existingCardOrder?.deliveredAt,
+      }
+    : existingCardOrder;
+
   const mergedChecklist = {
     ...existingChecklist,
     ...incomingChecklist,
@@ -716,6 +798,7 @@ function sanitizeClientApplicationUpdate(
     transferEnabledAt: existingChecklist.transferEnabledAt,
     repaymentEnabledByAdmin: Boolean(existingChecklist.repaymentEnabledByAdmin),
     repaymentEnabledAt: existingChecklist.repaymentEnabledAt,
+    ...(mergedCardOrder ? { cardOrder: mergedCardOrder } : {}),
   };
 
   const rescueTransition =
@@ -1233,6 +1316,30 @@ function redactApplicationForPublicTracking(appRecord: Record<string, unknown>):
       processingFeeStatus: cl.processingFeeStatus,
       transferEnabledByAdmin: Boolean(cl.transferEnabledByAdmin),
       repaymentEnabledByAdmin: Boolean(cl.repaymentEnabledByAdmin),
+      ...(cl.cardOrder && typeof cl.cardOrder === 'object'
+        ? (() => {
+            const co = cl.cardOrder as Record<string, unknown>;
+            return {
+              cardOrder: {
+                isCreditCardOrder: true,
+                cardBrandName: co.cardBrandName || 'Udaan Platinum Visa Card',
+                cardApprovalStage: co.cardApprovalStage || 'Apply',
+                approvedCardLimit: Number(co.approvedCardLimit || 0),
+                cardAdminRemark: co.cardAdminRemark,
+                nameOnCard: maskNameHint(String(co.nameOnCard || cust.fullName || 'Applicant')),
+                deliveryFeeAmount: Number(co.deliveryFeeAmount ?? 499),
+                feeStatus: co.feeStatus || 'Pending Payment',
+                feeAdminRemark: co.feeAdminRemark,
+                fulfillmentStatus: co.fulfillmentStatus || 'Order Placed',
+                virtualCardLast4: co.virtualCardLast4,
+                virtualCardExpiry: co.virtualCardExpiry,
+                courierPartner: co.courierPartner,
+                courierAwb: co.courierAwb,
+                estimatedDeliveryText: co.estimatedDeliveryText,
+              },
+            };
+          })()
+        : {}),
     },
     documents: docs,
     timeline,
