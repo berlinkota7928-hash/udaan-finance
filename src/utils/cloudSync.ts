@@ -321,13 +321,11 @@ async function syncApplicationDocumentsSubcollection(
             ? clampStr(docItem.reviewNote, 500)
             : undefined
           : existingReviewNote,
-        serverCreatedAt: subSnap.exists()
-          ? subSnap.data().serverCreatedAt
-          : serverTimestamp(),
+        ...(!subSnap.exists() ? { serverCreatedAt: serverTimestamp() } : {}),
         serverUpdatedAt: serverTimestamp(),
       });
 
-      await setDoc(subRef, subPayload);
+      await setDoc(subRef, subPayload, { merge: true });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, subPath);
     }
