@@ -815,6 +815,63 @@ export const AdminRefundToolsPanel: React.FC<AdminRefundToolsPanelProps> = ({
         </form>
       )}
 
+      {/* Priority Queue: Customer Self-Raised Refund Requests (Clear & Unconfusing for Admin) */}
+      {(() => {
+        const customerPending = allRefunds.filter(
+          (r) => r.status === 'Requested' || r.status === 'Under Review'
+        );
+        if (customerPending.length === 0) return null;
+        return (
+          <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-xs font-black text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <span>Action Required: Customer Refund Requests ({customerPending.length})</span>
+              </strong>
+              <span className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">
+                Approving updates both Refund Status &amp; client&apos;s Refundable Deposit Balance instantly.
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {customerPending.map((req) => (
+                <div
+                  key={req.id}
+                  className="bg-white dark:bg-slate-900 rounded-xl border border-emerald-200 dark:border-emerald-800/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <strong className="text-slate-900 dark:text-white truncate">{req.clientName}</strong>
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-black">
+                        {formatINR(req.refundAmount)}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                      {req.feeType} · {req.destinationUpi || req.destinationAccountMasked || req.mode}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickStageUpdate(req, 'Approved')}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10.5px]"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(req)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[10.5px]"
+                    >
+                      Pay / UTR
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Quick Candidates (Clients with Paid Fees & No Refund Case Yet) */}
       {quickCandidates.length > 0 && (
         <div className="rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-300/80 dark:border-amber-700/50 p-4 space-y-2.5">

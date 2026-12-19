@@ -661,7 +661,7 @@ service cloud.firestore {
 
     // Registered Client CRM Profiles (Strictly Owner-Isolated + Admin)
     match /registered_clients/{clientId} {
-      allow get: if isSignedIn() && isValidId(clientId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(clientId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(clientId) && isValidRegisteredClient(incoming()) &&
         incoming().serverCreatedAt == request.time &&
@@ -697,12 +697,13 @@ service cloud.firestore {
             (!('cibilEnabledByAdmin' in incoming()) || incoming().cibilEnabledByAdmin != true))
         );
       allow update: if isVerifiedUser() && isValidId(clientId) && isValidRegisteredClient(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().serverCreatedAt == existing().serverCreatedAt &&
         (
           isAdmin() ||
-          (existing().ownerUid == request.auth.uid &&
+          (
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().serverCreatedAt == existing().serverCreatedAt &&
+            existing().ownerUid == request.auth.uid &&
             existing().accountStatus == 'Active' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'firstName', 'lastName', 'city', 'employmentType', 'monthlySalary', 'panNumber', 'preferredPartner',

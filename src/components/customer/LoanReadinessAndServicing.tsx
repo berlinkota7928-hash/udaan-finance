@@ -698,10 +698,41 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
   );
   const [bankError, setBankError] = useState<string | null>(null);
 
-  // Step 4: NPCI e-Mandate
+  // Step 4: NPCI e-Mandate (Safe PCI-DSS metadata only — NEVER full card number, expiry, or CVV)
   const [mandateMethod, setMandateMethod] = useState<
     'NetBanking' | 'Debit Card' | 'Aadhaar e-Sign' | 'UPI AutoPay'
-  >(checklist.eMandateMethod || 'Aadhaar e-Sign');
+  >(checklist.eMandateMethod || 'UPI AutoPay');
+  const [mandateUpiId, setMandateUpiId] = useState<string>(checklist.eMandateUpiId || '');
+  const [mandatePreferredApp, setMandatePreferredApp] = useState<
+    'Paytm' | 'PhonePe' | 'Google Pay' | 'BHIM'
+  >(checklist.eMandatePreferredApp || 'Paytm');
+  const [mandateBankName, setMandateBankName] = useState<string>(
+    checklist.eMandateBankName || checklist.disbursalBankName || app.financials.salaryCreditBank || ''
+  );
+  const [mandateCardNetwork, setMandateCardNetwork] = useState<'RuPay' | 'Visa' | 'Mastercard'>(
+    checklist.eMandateCardNetwork || 'RuPay'
+  );
+  const [mandateCardLast4, setMandateCardLast4] = useState<string>(
+    checklist.eMandateCardLast4 || ''
+  );
+  const [mandateAccountHolder, setMandateAccountHolder] = useState<string>(
+    checklist.eMandateAccountHolder || checklist.accountHolderName || app.customer.fullName || ''
+  );
+  const [mandateAccountLast4, setMandateAccountLast4] = useState<string>(
+    checklist.eMandateAccountLast4 || checklist.bankAccountLast4 || ''
+  );
+  const [mandateIfsc, setMandateIfsc] = useState<string>(
+    checklist.eMandateIfsc || checklist.ifscCode || ''
+  );
+  const [mandateAadhaarMobile, setMandateAadhaarMobile] = useState<string>(
+    app.customer.mobile ? app.customer.mobile.replace(/\D/g, '').slice(-10) : ''
+  );
+  const [mandateRefInput, setMandateRefInput] = useState<string>(checklist.eMandateRef || '');
+  const [mandateConsent, setMandateConsent] = useState<boolean>(
+    Boolean(checklist.eMandateConsentAccepted)
+  );
+  const [mandateError, setMandateError] = useState<string | null>(null);
+  const [mandateProofBusy, setMandateProofBusy] = useState<boolean>(false);
   const [busyStep, setBusyStep] = useState<string | null>(null);
 
   // Step 2: Digital KFS & OTP e-Sign Modal state
@@ -898,30 +929,205 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
   };
 
   const handleSetupEmandate = () => {
+    setMandateError(null);
+
+    if (mandateMethod === 'UPI AutoPay') {
+      const cleanUpi = mandateUpiId.trim();
+      if (!cleanUpi || !cleanUpi.includes('@') || cleanUpi.length < 5) {
+        setMandateError(
+          t('Please enter a valid UPI ID (e.g. name@paytm).', 'कृपया सही UPI ID दर्ज करें (जैसे name@paytm)।')
+        );
+        return;
+      }
+    } else if (mandateMethod === 'Debit Card') {
+      const last4 = mandateCardLast4.replace(/\D/g, '');
+      if (!mandateBankName.trim()) {
+        setMandateError(t('Please enter your bank name.', 'कृपया अपने बैंक का नाम लिखें।'));
+        return;
+      }
+      if (last4.length !== 4) {
+        setMandateError(
+          t(
+            'Enter only the last 4 digits of your debit card (never full card/CVV).',
+            'केवल डेबिट कार्ड के अंतिम 4 अंक दर्ज करें (पूरा कार्ड नंबर/CVV न डालें)।'
+          )
+        );
+        return;
+      }
+      if (!mandateAccountHolder.trim()) {
+        setMandateError(t('Please enter cardholder name.', 'कृपया कार्डधारक का नाम दर्ज करें।'));
+        return;
+      }
+    } else if (mandateMethod === 'NetBanking') {
+      if (!mandateBankName.trim() || !mandateAccountHolder.trim()) {
+        setMandateError(
+          t('Please enter bank name and account holder name.', 'कृपया बैंक और खाताधारक का नाम भरें।')
+        );
+        return;
+      }
+      if (mandateIfsc.trim() && mandateIfsc.trim().length < 8) {
+        setMandateError(t('Please enter a valid IFSC code.', 'कृपया सही IFSC कोड दर्ज करें।'));
+        return;
+      }
+    } else if (mandateMethod === 'Aadhaar e-Sign') {
+      const mobDigits = mandateAadhaarMobile.replace(/\D/g, '');
+      if (mobDigits.length < 10) {
+        setMandateError(
+          t(
+            'Enter your 10-digit Aadhaar-linked mobile number.',
+            'कृपया आधार से जुड़ा 10 अंकों का मोबाइल नंबर दर्ज करें।'
+          )
+        );
+        return;
+      }
+    }
+
+    if (!mandateConsent) {
+      setMandateError(
+        t('Please tick the authorization checkbox to proceed.', 'आगे बढ़ने के लिए सहमति बॉक्स टिक करें।')
+      );
+      return;
+    }
+
     setBusyStep('emandate');
-    const umrn = `NPCI-UMRN-UF${Math.floor(100000 + Math.random() * 899999)}`;
+    const reqRef =
+      mandateRefInput.trim().toUpperCase() ||
+      `NACH-REQ-${Math.floor(100000 + Math.random() * 899999)}`;
+    const nowIso = new Date().toISOString();
+
     setTimeout(() => {
       commitChecklist(
         {
           ...checklist,
-          eMandateStatus: 'Verified Active',
+          eMandateStatus: 'Pending Auth',
           eMandateMethod: mandateMethod,
-          eMandateRef: umrn,
-          eMandateCompletedAt: new Date().toISOString(),
+          eMandateRef: reqRef,
+          eMandateSubmittedAt: nowIso,
+          eMandateConsentAccepted: true,
+          ...(mandateMethod === 'UPI AutoPay'
+            ? {
+                eMandateUpiId: mandateUpiId.trim(),
+                eMandatePreferredApp: mandatePreferredApp,
+              }
+            : {}),
+          ...(mandateMethod === 'Debit Card'
+            ? {
+                eMandateBankName: mandateBankName.trim(),
+                eMandateCardNetwork: mandateCardNetwork,
+                eMandateCardLast4: mandateCardLast4.replace(/\D/g, '').slice(-4),
+                eMandateAccountHolder: mandateAccountHolder.trim(),
+              }
+            : {}),
+          ...(mandateMethod === 'NetBanking'
+            ? {
+                eMandateBankName: mandateBankName.trim(),
+                eMandateAccountHolder: mandateAccountHolder.trim(),
+                eMandateAccountLast4: mandateAccountLast4.replace(/\D/g, '').slice(-4) || undefined,
+                eMandateIfsc: mandateIfsc.trim().toUpperCase() || undefined,
+              }
+            : {}),
+          ...(mandateMethod === 'Aadhaar e-Sign'
+            ? {
+                eMandateAadhaarMobileLast4: mandateAadhaarMobile.replace(/\D/g, '').slice(-4),
+              }
+            : {}),
         },
-        `NPCI e-Mandate Activated (${umrn})`,
-        `Auto-debit mandate registered via ${mandateMethod}. Account queued for final loan credit.`
+        `e-Mandate Request Submitted (${reqRef})`,
+        `Safe ${mandateMethod} mandate authorization details submitted for Accounts Desk verification.`
       );
       void emitFinTechWebhookEvent({
-        eventType: 'mandate.npci_activated',
+        eventType: 'mandate.npci_requested',
         applicationId: app.id,
         partnerName: app.assignedPartner,
         status: app.status,
-        summary: `NPCI e-Mandate activated (${umrn}) via ${mandateMethod}`,
-        payload: { umrn, mandateMethod },
+        summary: `Client submitted safe ${mandateMethod} e-Mandate request (${reqRef})`,
+        payload: { reqRef, mandateMethod },
       });
       setBusyStep(null);
-    }, 350);
+    }, 300);
+  };
+
+  const mandateProofFiles = Array.isArray(checklist.eMandateProofFiles)
+    ? checklist.eMandateProofFiles
+    : [];
+  const mandateProofStatus = checklist.eMandateProofStatus || 'Not Uploaded';
+  const isMandateProofLocked = mandateProofStatus === 'Verified';
+
+  const handleUploadMandateProofPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isMandateProofLocked) {
+      e.target.value = '';
+      return;
+    }
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+
+    const remaining = Math.max(0, 4 - mandateProofFiles.length);
+    if (remaining <= 0) {
+      setMandateError(
+        t('Maximum 4 photos allowed. Remove one to upload another.', 'अधिकतम 4 फोटो ही अपलोड हो सकती हैं।')
+      );
+      return;
+    }
+
+    const toProcess = picked.slice(0, remaining);
+    setMandateError(null);
+    setMandateProofBusy(true);
+    try {
+      const added: NonNullable<LoanApplication['disbursalChecklist']>['eMandateProofFiles'] = [];
+      for (const file of toProcess) {
+        if (!file.type.startsWith('image/')) {
+          setMandateError(
+            t('Please upload image photos only (JPG / PNG / WebP).', 'कृपया केवल फोटो (JPG / PNG / WebP) ही चुनें।')
+          );
+          continue;
+        }
+        const res = await prepareDocumentPreviewDataUrl(file);
+        if (res.fileDataUrl) {
+          added.push({
+            id: `mp-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+            fileName: file.name || `Mandate_Proof_${mandateProofFiles.length + added.length + 1}.jpg`,
+            fileDataUrl: res.fileDataUrl,
+            mimeType: file.type || 'image/jpeg',
+            uploadedAt: new Date().toISOString(),
+          });
+        }
+      }
+      if (added.length > 0) {
+        const nextFiles = [...mandateProofFiles, ...added].slice(0, 4);
+        commitChecklist(
+          {
+            ...checklist,
+            eMandateProofFiles: nextFiles,
+            eMandateProofStatus: 'Pending Review',
+            eMandateProofAdminRemark: undefined,
+            eMandateMethod: checklist.eMandateMethod || mandateMethod,
+          },
+          `Mandate Proof Photos Uploaded (${nextFiles.length}/4)`,
+          `Borrower uploaded ${added.length} supporting e-Mandate proof photo(s) for Accounts Desk review.`
+        );
+      }
+    } catch {
+      setMandateError(
+        t('Unable to process selected photo(s). Please try smaller JPG/PNG images.', 'फोटो अपलोड नहीं हो सकी। कृपया छोटी JPG/PNG फोटो चुनें।')
+      );
+    } finally {
+      setMandateProofBusy(false);
+    }
+  };
+
+  const handleRemoveMandateProofPhoto = (photoId: string) => {
+    if (isMandateProofLocked) return;
+    const nextFiles = mandateProofFiles.filter((p) => p.id !== photoId);
+    commitChecklist(
+      {
+        ...checklist,
+        eMandateProofFiles: nextFiles,
+        eMandateProofStatus: nextFiles.length > 0 ? 'Pending Review' : 'Not Uploaded',
+      },
+      'Mandate Proof Photo Removed',
+      `Borrower updated supporting e-Mandate photos (${nextFiles.length}/4 remaining).`
+    );
   };
 
   const isDocFeeEnabled = Boolean(
@@ -1165,30 +1371,317 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
           {checklist.eMandateStatus === 'Verified Active' ? (
             <div className="space-y-1 text-[11px] text-emerald-800 dark:text-emerald-300">
               <p className="font-bold">Status: Verified Active ({checklist.eMandateMethod})</p>
-              <p className="font-mono">UMRN: {checklist.eMandateRef}</p>
+              <p className="font-mono">UMRN: {checklist.eMandateUmn || checklist.eMandateRef}</p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
+              {checklist.eMandateStatus === 'Pending Auth' && (
+                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-[11px] text-amber-900 dark:text-amber-200 space-y-0.5">
+                  <strong className="font-bold block">
+                    {t('Submitted — Pending Desk Verification', 'अनुरोध भेजा गया — सत्यापन बाकी')}
+                  </strong>
+                  <span className="block">
+                    {checklist.eMandateMethod}
+                    {checklist.eMandateUpiId ? ` · ${checklist.eMandateUpiId}` : ''}
+                    {checklist.eMandateCardLast4 ? ` · Card •••• ${checklist.eMandateCardLast4}` : ''}
+                    {checklist.eMandateRef ? ` · Ref: ${checklist.eMandateRef}` : ''}
+                  </span>
+                </div>
+              )}
+
               <select
                 value={mandateMethod}
-                onChange={(e) => setMandateMethod(e.target.value as any)}
+                onChange={(e) => {
+                  setMandateMethod(e.target.value as any);
+                  setMandateError(null);
+                }}
                 className="w-full min-h-[40px] p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg text-xs font-semibold"
               >
-                <option value="Aadhaar e-Sign">Aadhaar e-Sign (Instant OTP)</option>
-                <option value="UPI AutoPay">UPI AutoPay (GPay / PhonePe / Paytm)</option>
+                <option value="UPI AutoPay">UPI AutoPay (Paytm / PhonePe / GPay)</option>
+                <option value="Debit Card">ATM / Debit Card NACH (Safe Last-4)</option>
                 <option value="NetBanking">NetBanking e-Mandate</option>
-                <option value="Debit Card">ATM / Debit Card NACH</option>
+                <option value="Aadhaar e-Sign">Aadhaar e-Sign (Linked Mobile)</option>
               </select>
+
+              {mandateMethod === 'UPI AutoPay' && (
+                <div className="space-y-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px]">
+                  <input
+                    type="text"
+                    value={mandateUpiId}
+                    onChange={(e) => setMandateUpiId(e.target.value)}
+                    placeholder="Enter UPI ID (e.g. name@paytm)"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                  <select
+                    value={mandatePreferredApp}
+                    onChange={(e) => setMandatePreferredApp(e.target.value as any)}
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-semibold"
+                  >
+                    <option value="Paytm">Preferred App: Paytm</option>
+                    <option value="PhonePe">Preferred App: PhonePe</option>
+                    <option value="Google Pay">Preferred App: Google Pay</option>
+                    <option value="BHIM">Preferred App: BHIM</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={mandateRefInput}
+                    onChange={(e) => setMandateRefInput(e.target.value.toUpperCase())}
+                    placeholder="Optional: Mandate / Ref No. after approval"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                  />
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                    {t(
+                      'Note: Live automatic Paytm/UPI recurring debit requires a licensed gateway (Razorpay / Cashfree / Paytm Business). Submitting here shares your UPI handle safely with our desk to send your official mandate link.',
+                      'नोट: असली ऑटो-डेबिट (UPI AutoPay) के लिए लाइसेंस प्राप्त गेटवे लिंक ज़रूरी है। यहाँ सबमिट करने से आपकी UPI ID सुरक्षित रूप से टीम को मिल जाती है।'
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {mandateMethod === 'Debit Card' && (
+                <div className="space-y-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px]">
+                  <input
+                    type="text"
+                    value={mandateBankName}
+                    onChange={(e) => setMandateBankName(e.target.value)}
+                    placeholder="Issuing Bank Name (e.g. SBI / HDFC)"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={mandateCardNetwork}
+                      onChange={(e) => setMandateCardNetwork(e.target.value as any)}
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-semibold"
+                    >
+                      <option value="RuPay">RuPay</option>
+                      <option value="Visa">Visa</option>
+                      <option value="Mastercard">Mastercard</option>
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={mandateCardLast4}
+                      onChange={(e) => setMandateCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="Last 4 digits"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={mandateAccountHolder}
+                    onChange={(e) => setMandateAccountHolder(e.target.value)}
+                    placeholder="Cardholder Name (as on bank A/C)"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                  <p className="text-[10px] text-emerald-800 dark:text-emerald-300 font-semibold leading-snug">
+                    {t(
+                      'Safe Mode: Full card number, expiry date & CVV are never collected or stored (PCI-DSS / RBI compliant). Complete real card auth only on your bank’s official e-NACH link.',
+                      'सुरक्षित तरीका: सुरक्षा व RBI नियमों के अनुसार पूरा कार्ड नंबर, एक्सपायरी या CVV कभी नहीं माँगा या सेव किया जाता।'
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {mandateMethod === 'NetBanking' && (
+                <div className="space-y-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px]">
+                  <input
+                    type="text"
+                    value={mandateBankName}
+                    onChange={(e) => setMandateBankName(e.target.value)}
+                    placeholder="Bank Name (e.g. ICICI / Axis)"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={mandateAccountHolder}
+                    onChange={(e) => setMandateAccountHolder(e.target.value)}
+                    placeholder="Account Holder Name"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={mandateAccountLast4}
+                      onChange={(e) => setMandateAccountLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="A/C Last 4 digits"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                    />
+                    <input
+                      type="text"
+                      maxLength={11}
+                      value={mandateIfsc}
+                      onChange={(e) => setMandateIfsc(e.target.value.toUpperCase())}
+                      placeholder="IFSC Code"
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono uppercase"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {mandateMethod === 'Aadhaar e-Sign' && (
+                <div className="space-y-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px]">
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={mandateAadhaarMobile}
+                    onChange={(e) => setMandateAadhaarMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit Aadhaar-linked mobile"
+                    className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                  />
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {t(
+                      'Only the last 4 digits of your linked mobile are shared to send your official Aadhaar e-NACH link.',
+                      'केवल अंतिम 4 अंक सुरक्षित रूप से शेयर किए जाते हैं (पूरा आधार नंबर नहीं)।'
+                    )}
+                  </p>
+                </div>
+              )}
+
+              <label className="flex items-start gap-2 text-[10.5px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mandateConsent}
+                  onChange={(e) => setMandateConsent(e.target.checked)}
+                  className="mt-0.5 shrink-0"
+                />
+                <span>
+                  {t(
+                    'I request the official bank/gateway e-Mandate authorization link for my EMI auto-debit.',
+                    'मैं EMI ऑटो-डेबिट के लिए आधिकारिक बैंक/गेटवे e-Mandate लिंक का अनुरोध करता/करती हूँ।'
+                  )}
+                </span>
+              </label>
+
+              {mandateError && (
+                <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  {mandateError}
+                </p>
+              )}
+
               <button
                 type="button"
                 disabled={busyStep === 'emandate'}
                 onClick={handleSetupEmandate}
                 className="w-full min-h-[42px] py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl"
               >
-                {busyStep === 'emandate' ? 'Registering NPCI...' : t('Activate NPCI e-Mandate', 'e-Mandate चालू करें')}
+                {busyStep === 'emandate'
+                  ? t('Submitting...', 'सबमिट हो रहा है...')
+                  : t('Submit Mandate Request', 'e-Mandate अनुरोध भेजें')}
               </button>
             </div>
           )}
+
+          {/* Supporting Mandate Proof Photos Upload (2–4 Photos, Locked once Admin verifies) */}
+          <div className="pt-2.5 mt-2 border-t border-slate-200 dark:border-slate-700/80 space-y-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>{t('Mandate Proof Photos', 'e-Mandate प्रूफ फोटो')} ({mandateProofFiles.length}/4)</span>
+              </strong>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border ${
+                  mandateProofStatus === 'Verified'
+                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                    : mandateProofStatus === 'Re-upload Requested'
+                    ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                    : mandateProofStatus === 'Pending Review'
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {mandateProofStatus === 'Verified'
+                  ? t('Verified ✓ Locked', 'सत्यापित ✓ लॉक')
+                  : mandateProofStatus === 'Re-upload Requested'
+                  ? t('Re-upload Asked', 'दोबारा अपलोड करें')
+                  : mandateProofStatus === 'Pending Review'
+                  ? t('Pending Review', 'जांच में')
+                  : t('Optional 2–4', '2–4 फोटो')}
+              </span>
+            </div>
+
+            {mandateProofStatus === 'Re-upload Requested' && checklist.eMandateProofAdminRemark && (
+              <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-[10.5px] font-semibold">
+                {t('Admin Remark:', 'एडमिन नोट:')} {checklist.eMandateProofAdminRemark}
+              </div>
+            )}
+
+            <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
+              {appConfig.mandateProofInstructions ||
+                t(
+                  'Upload 2–4 photos: UPI AutoPay screenshot, signed NACH form, cancelled cheque, or passbook photo.',
+                  '2–4 फोटो अपलोड करें: UPI AutoPay स्क्रीनशॉट, साइन किया हुआ NACH फॉर्म, कैंसल्ड चेक, या पासबुक फोटो।'
+                )}
+            </p>
+            <p className="text-[10px] text-amber-800 dark:text-amber-300 font-semibold leading-snug">
+              {t(
+                'Security Notice: Do NOT upload Debit/Credit Card front or back photos (no card number / CVV).',
+                'सुरक्षा सूचना: डेबिट/क्रेडिट कार्ड के आगे-पीछे की फोटो कभी अपलोड न करें (कार्ड नंबर / CVV शेयर न करें)।'
+              )}
+            </p>
+
+            {mandateProofFiles.length > 0 && (
+              <div className="grid grid-cols-4 gap-1.5">
+                {mandateProofFiles.map((pf) => (
+                  <div
+                    key={pf.id}
+                    className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
+                  >
+                    <img
+                      src={pf.fileDataUrl}
+                      alt={pf.fileName}
+                      className="w-full h-full object-cover"
+                    />
+                    {!isMandateProofLocked && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMandateProofPhoto(pf.id)}
+                        aria-label="Remove photo"
+                        className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-slate-900/80 text-white flex items-center justify-center hover:bg-rose-600"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isMandateProofLocked ? (
+              <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-semibold flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t(
+                    'Proofs verified & locked by Admin — re-upload disabled.',
+                    'एडमिन ने फोटो वेरिफाई कर दी हैं — अब दोबारा अपलोड बंद है।'
+                  )}
+                </span>
+              </div>
+            ) : mandateProofFiles.length < 4 ? (
+              <label className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-dashed border-amber-400 dark:border-amber-500/50 text-amber-900 dark:text-amber-300 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {mandateProofBusy
+                    ? t('Uploading...', 'अपलोड हो रहा है...')
+                    : t(
+                        `Upload Photo(s) (${mandateProofFiles.length}/4)`,
+                        `फोटो अपलोड करें (${mandateProofFiles.length}/4)`
+                      )}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={mandateProofBusy}
+                  onChange={handleUploadMandateProofPhotos}
+                  className="hidden"
+                />
+              </label>
+            ) : null}
+          </div>
         </div>
       </div>
 

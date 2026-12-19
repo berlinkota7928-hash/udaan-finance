@@ -120,6 +120,12 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
     useState<DocumentItem['category']>('Identity Proof');
   const [adminUploadingDocKey, setAdminUploadingDocKey] = useState<string | null>(null);
   const [adminDocToast, setAdminDocToast] = useState<string | null>(null);
+  const [depositHoldNoteInput, setDepositHoldNoteInput] = useState<string>(
+    currentApp.disbursalChecklist?.depositHoldNote || ''
+  );
+  const [mandateProofRemarkInput, setMandateProofRemarkInput] = useState<string>(
+    currentApp.disbursalChecklist?.eMandateProofAdminRemark || ''
+  );
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   // Decision Form State
@@ -301,6 +307,150 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
     if (updated) {
       setCurrentApp(updated);
       setDecisionSavedMsg(`Reset ₹${feeAmt} fee to Pending Payment so client can re-upload proof.`);
+      setTimeout(() => setDecisionSavedMsg(null), 4000);
+    }
+  };
+
+  const handleToggleEarlyDepositRefund = (unlock: boolean) => {
+    const existingChecklist = currentApp.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const nowIso = new Date().toISOString();
+    const updated = updateApplication(currentApp.id, {
+      disbursalChecklist: {
+        ...existingChecklist,
+        depositRefundUnlockedByAdmin: unlock,
+        depositRefundUnlockedAt: unlock ? nowIso : undefined,
+      },
+      timeline: [
+        {
+          id: `tl-dep-${Date.now()}`,
+          timestamp: nowIso,
+          title: unlock
+            ? 'Early Deposit Refund Unlocked by Admin'
+            : 'Early Deposit Refund Locked (Unlocks on Loan Transfer)',
+          description: unlock
+            ? 'Customer can now raise a self-service ₹999 deposit refund request from Profile → Refundable Deposit.'
+            : 'Deposit refund button will unlock automatically once loan transfers to customer bank.',
+          actor: 'Udaan Finance Accounts Desk',
+          stage: currentApp.status,
+          isClientVisible: true,
+        },
+        ...currentApp.timeline,
+      ],
+    });
+    if (updated) {
+      setCurrentApp(updated);
+      setDecisionSavedMsg(
+        unlock
+          ? 'Early Deposit Refund Unlocked! Client can now raise refund request in Profile → Refundable Deposit.'
+          : 'Deposit Refund locked until loan transfer completes.'
+      );
+      setTimeout(() => setDecisionSavedMsg(null), 4000);
+    }
+  };
+
+  const handleSaveDepositHoldNote = () => {
+    const existingChecklist = currentApp.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const updated = updateApplication(currentApp.id, {
+      disbursalChecklist: {
+        ...existingChecklist,
+        depositHoldNote: depositHoldNoteInput.trim() || undefined,
+      },
+    });
+    if (updated) {
+      setCurrentApp(updated);
+      setDecisionSavedMsg('Deposit note updated & synced to client Profile!');
+      setTimeout(() => setDecisionSavedMsg(null), 3500);
+    }
+  };
+
+  const handleVerifyMandateProofs = () => {
+    const existingChecklist = currentApp.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const nowIso = new Date().toISOString();
+    const updated = updateApplication(currentApp.id, {
+      disbursalChecklist: {
+        ...existingChecklist,
+        eMandateProofStatus: 'Verified',
+        eMandateProofVerifiedAt: nowIso,
+        eMandateProofAdminRemark: mandateProofRemarkInput.trim() || undefined,
+      },
+      timeline: [
+        {
+          id: `tl-mpv-${Date.now()}`,
+          timestamp: nowIso,
+          title: 'e-Mandate Proof Photos Verified & Locked ✓',
+          description:
+            'Accounts Desk verified uploaded e-Mandate proof photos. Client upload is now permanently locked.',
+          actor: 'Udaan Finance Accounts Desk',
+          stage: currentApp.status,
+          isClientVisible: true,
+        },
+        ...currentApp.timeline,
+      ],
+    });
+    if (updated) {
+      setCurrentApp(updated);
+      const notif = buildNotificationForApplication(
+        updated,
+        `e-Mandate Proofs Verified ✓ (${updated.id})`,
+        'Your uploaded e-Mandate proof photos have been verified by Udaan Finance Accounts Desk.',
+        'Udaan Finance Accounts Desk'
+      );
+      addClientNotification(notif);
+      setDispatchedList(getClientNotifications(updated.id));
+      setDecisionSavedMsg('e-Mandate proofs Verified & locked! Client can no longer re-upload.');
+      setTimeout(() => setDecisionSavedMsg(null), 4000);
+    }
+  };
+
+  const handleRequestMandateProofReupload = () => {
+    const existingChecklist = currentApp.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const remark =
+      mandateProofRemarkInput.trim() ||
+      'Uploaded proof photo(s) were unclear or incomplete. Please re-upload clear photos.';
+    const nowIso = new Date().toISOString();
+    const updated = updateApplication(currentApp.id, {
+      disbursalChecklist: {
+        ...existingChecklist,
+        eMandateProofStatus: 'Re-upload Requested',
+        eMandateProofAdminRemark: remark,
+        eMandateProofVerifiedAt: undefined,
+      },
+      timeline: [
+        {
+          id: `tl-mpr-${Date.now()}`,
+          timestamp: nowIso,
+          title: 'e-Mandate Proof Re-upload Requested',
+          description: remark,
+          actor: 'Udaan Finance Accounts Desk',
+          stage: currentApp.status,
+          isClientVisible: true,
+        },
+        ...currentApp.timeline,
+      ],
+    });
+    if (updated) {
+      setCurrentApp(updated);
+      const notif = buildNotificationForApplication(
+        updated,
+        `Action Needed: Re-upload e-Mandate Proofs (${updated.id})`,
+        remark,
+        'Udaan Finance Accounts Desk'
+      );
+      addClientNotification(notif);
+      setDispatchedList(getClientNotifications(updated.id));
+      setDecisionSavedMsg('Re-upload unlocked & client notified with your remark!');
       setTimeout(() => setDecisionSavedMsg(null), 4000);
     }
   };
@@ -1561,6 +1711,146 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                   </div>
                 </div>
 
+                {/* Clean Single-Box ₹999 Refundable Deposit Control for Admin */}
+                {(() => {
+                  const dc = currentApp.disbursalChecklist;
+                  const depAmt = dc?.docFeeAmount || getAppConfig().documentationFeeAmount || 999;
+                  const depPaid = dc?.docFeeStatus === 'Verified Paid';
+                  const depUnlocked = Boolean(dc?.depositRefundUnlockedByAdmin);
+                  const latestRef = dc?.refundRecord;
+                  const isRefOpen =
+                    latestRef &&
+                    (latestRef.status === 'Requested' ||
+                      latestRef.status === 'Under Review' ||
+                      latestRef.status === 'Approved' ||
+                      latestRef.status === 'Initiated');
+                  const isRefDone = latestRef?.status === 'Processed';
+                  return (
+                    <div className="p-3 bg-gradient-to-r from-[#FFFDF7] to-[#FEF5DC] dark:from-slate-900 dark:to-amber-950/20 rounded-xl border border-amber-300/90 dark:border-amber-700/60 space-y-2.5 text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <strong className="text-[11.5px] font-extrabold text-amber-950 dark:text-amber-200 block">
+                            ₹{depAmt} Refundable Deposit Control (Client Profile → Refundable Deposit)
+                          </strong>
+                          <span className="text-[10.5px] text-slate-600 dark:text-slate-300 block">
+                            {isRefDone
+                              ? `Refunded ✓ (${latestRef?.refundUtr || 'Settled'}) — Balance shows ₹0 to client.`
+                              : isRefOpen
+                              ? `Client Refund ${latestRef?.status}: ₹${latestRef?.refundAmount} (${latestRef?.destinationUpi || latestRef?.destinationAccountMasked || latestRef?.mode})`
+                              : depPaid
+                              ? currentApp.status === 'disbursed' || depUnlocked
+                                ? `Active ₹${depAmt} Verified Paid — Client CAN raise refund request now.`
+                                : `Active ₹${depAmt} Verified Paid — Locked until Loan Transfer (or unlock early below).`
+                              : `Not verified yet — once you click "Verify ₹${depAmt} Fee Paid ✓", it shows instantly in client's Refundable Deposit balance.`}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {depPaid && !isRefDone && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleEarlyDepositRefund(!depUnlocked)}
+                              className={`px-2.5 py-1.5 rounded-lg font-bold text-[10.5px] border transition-colors ${
+                                depUnlocked
+                                  ? 'bg-emerald-600 text-white border-emerald-700'
+                                  : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-amber-300 hover:bg-amber-100'
+                              }`}
+                            >
+                              {depUnlocked ? 'Early Refund Unlocked ✓' : 'Unlock Early Refund'}
+                            </button>
+                          )}
+                          {isRefOpen && latestRef && (
+                            <>
+                              {latestRef.status !== 'Approved' && latestRef.status !== 'Initiated' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const { updatedApp } = saveRefundRecordOnApplication({
+                                      app: currentApp,
+                                      existingRefund: latestRef,
+                                      feeType: latestRef.feeType,
+                                      originalPaidAmount: latestRef.originalPaidAmount,
+                                      deductionAmount: latestRef.deductionAmount,
+                                      refundAmount: latestRef.refundAmount,
+                                      originalPaymentUtr: latestRef.originalPaymentUtr,
+                                      status: 'Approved',
+                                      mode: latestRef.mode,
+                                      destinationUpi: latestRef.destinationUpi,
+                                      destinationBankName: latestRef.destinationBankName,
+                                      destinationAccountMasked: latestRef.destinationAccountMasked,
+                                      destinationIfsc: latestRef.destinationIfsc,
+                                      reason: latestRef.reason,
+                                      actor: 'Udaan Finance Accounts Desk (Admin)',
+                                      notifyClient: true,
+                                    });
+                                    if (updatedApp) {
+                                      setCurrentApp(updatedApp);
+                                      setDecisionSavedMsg(`Refund ${latestRef.id} Approved & synced to client!`);
+                                      setTimeout(() => setDecisionSavedMsg(null), 4000);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10.5px]"
+                                >
+                                  Approve Refund
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const autoUtr =
+                                    latestRef.refundUtr || `UDNRFD${Date.now().toString().slice(-8)}`;
+                                  const { updatedApp } = saveRefundRecordOnApplication({
+                                    app: currentApp,
+                                    existingRefund: latestRef,
+                                    feeType: latestRef.feeType,
+                                    originalPaidAmount: latestRef.originalPaidAmount,
+                                    deductionAmount: latestRef.deductionAmount,
+                                    refundAmount: latestRef.refundAmount,
+                                    originalPaymentUtr: latestRef.originalPaymentUtr,
+                                    status: 'Processed',
+                                    mode: latestRef.mode,
+                                    destinationUpi: latestRef.destinationUpi,
+                                    destinationBankName: latestRef.destinationBankName,
+                                    destinationAccountMasked: latestRef.destinationAccountMasked,
+                                    destinationIfsc: latestRef.destinationIfsc,
+                                    refundUtr: autoUtr,
+                                    reason: latestRef.reason,
+                                    actor: 'Udaan Finance Accounts Desk (Admin)',
+                                    notifyClient: true,
+                                  });
+                                  if (updatedApp) {
+                                    setCurrentApp(updatedApp);
+                                    setDecisionSavedMsg(`Refund Marked Processed (${autoUtr}) & Deposit Balance set to ₹0!`);
+                                    setTimeout(() => setDecisionSavedMsg(null), 4500);
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[10.5px]"
+                              >
+                                Mark Refunded ✓
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={depositHoldNoteInput}
+                          onChange={(e) => setDepositHoldNoteInput(e.target.value)}
+                          placeholder="Optional note shown to client inside Refundable Deposit..."
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveDepositHoldNote}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-bold text-[10.5px] shrink-0"
+                        >
+                          Save Note
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Admin NPCI e-NACH / UPI AutoPay Mandate Editor */}
                 <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-emerald-200 dark:border-emerald-800/70 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -1623,6 +1913,170 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                       />
                     </div>
                   </div>
+
+                  {/* Safe Client-Submitted e-Mandate Details (PCI-DSS compliant — never full card/CVV/expiry) */}
+                  {(() => {
+                    const dc = currentApp.disbursalChecklist;
+                    if (!dc?.eMandateSubmittedAt && !dc?.eMandateUpiId && !dc?.eMandateCardLast4 && !dc?.eMandateBankName && !dc?.eMandateAadhaarMobileLast4) {
+                      return null;
+                    }
+                    return (
+                      <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] space-y-1">
+                        <strong className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300 block">
+                          Client Submitted Mandate Details ({dc.eMandateMethod || 'NACH'})
+                        </strong>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-800 dark:text-slate-200">
+                          {dc.eMandateUpiId && (
+                            <span>
+                              UPI ID: <strong className="font-mono">{dc.eMandateUpiId}</strong>
+                              {dc.eMandatePreferredApp ? ` (${dc.eMandatePreferredApp})` : ''}
+                            </span>
+                          )}
+                          {dc.eMandateCardLast4 && (
+                            <span>
+                              Card: <strong className="font-mono">{dc.eMandateCardNetwork || 'Card'} •••• {dc.eMandateCardLast4}</strong>
+                            </span>
+                          )}
+                          {dc.eMandateBankName && (
+                            <span>
+                              Bank: <strong>{dc.eMandateBankName}</strong>
+                            </span>
+                          )}
+                          {dc.eMandateAccountHolder && (
+                            <span>
+                              Holder: <strong>{dc.eMandateAccountHolder}</strong>
+                            </span>
+                          )}
+                          {dc.eMandateAccountLast4 && (
+                            <span>
+                              A/C: <strong className="font-mono">•••• {dc.eMandateAccountLast4}</strong>
+                            </span>
+                          )}
+                          {dc.eMandateIfsc && (
+                            <span>
+                              IFSC: <strong className="font-mono">{dc.eMandateIfsc}</strong>
+                            </span>
+                          )}
+                          {dc.eMandateAadhaarMobileLast4 && (
+                            <span>
+                              Aadhaar Mobile: <strong className="font-mono">••••••{dc.eMandateAadhaarMobileLast4}</strong>
+                            </span>
+                          )}
+                          {dc.eMandateRef && (
+                            <span>
+                              Ref: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{dc.eMandateRef}</strong>
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                          Full card number, expiry &amp; CVV are intentionally never collected (PCI-DSS / RBI safe). Send your official gateway/bank e-NACH link to complete live authorization.
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Admin Viewer & Verify/Re-upload Controls for Client e-Mandate Proof Photos */}
+                  {(() => {
+                    const dc = currentApp.disbursalChecklist;
+                    const proofFiles = Array.isArray(dc?.eMandateProofFiles) ? dc.eMandateProofFiles : [];
+                    const proofStatus = dc?.eMandateProofStatus || (proofFiles.length > 0 ? 'Pending Review' : 'Not Uploaded');
+                    return (
+                      <div className="p-2.5 rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-[11px] space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-950 dark:text-amber-200">
+                            Uploaded Mandate Proof Photos ({proofFiles.length}/4)
+                          </strong>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              proofStatus === 'Verified'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                : proofStatus === 'Re-upload Requested'
+                                ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                                : proofStatus === 'Pending Review'
+                                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {proofStatus === 'Verified' ? 'Verified ✓ (Client Locked)' : proofStatus}
+                          </span>
+                        </div>
+
+                        {proofFiles.length === 0 ? (
+                          <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                            No mandate proof photos uploaded by client yet.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {proofFiles.map((pf, idx) => (
+                              <button
+                                key={pf.id}
+                                type="button"
+                                onClick={() =>
+                                  setInspectDocState({
+                                    doc: {
+                                      id: pf.id,
+                                      name: `Mandate Proof Photo #${idx + 1}`,
+                                      category: 'Banking',
+                                      fileName: pf.fileName,
+                                      uploadedAt: pf.uploadedAt,
+                                      status: proofStatus === 'Verified' ? 'Verified' : 'Pending Review',
+                                      fileDataUrl: pf.fileDataUrl,
+                                      mimeType: pf.mimeType || 'image/jpeg',
+                                    },
+                                  })
+                                }
+                                className="group relative aspect-square rounded-lg overflow-hidden border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-left"
+                              >
+                                <img
+                                  src={pf.fileDataUrl}
+                                  alt={pf.fileName}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                />
+                                <span className="absolute bottom-0 inset-x-0 bg-slate-950/70 text-white text-[9px] font-bold px-1.5 py-0.5 truncate">
+                                  #{idx + 1} · View
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {proofFiles.length > 0 && (
+                          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={mandateProofRemarkInput}
+                              onChange={(e) => setMandateProofRemarkInput(e.target.value)}
+                              placeholder="Optional remark / re-upload reason for client..."
+                              className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-[10.5px]"
+                            />
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={handleRequestMandateProofReupload}
+                                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-rose-50 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 font-bold text-[10.5px]"
+                              >
+                                Ask Re-upload
+                              </button>
+                              {proofStatus !== 'Verified' && (
+                                <button
+                                  type="button"
+                                  onClick={handleVerifyMandateProofs}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[10.5px] inline-flex items-center gap-1"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Verify Proofs ✓</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <span className="text-[9.5px] text-slate-500 dark:text-slate-400 block">
+                          Acceptable proofs: Signed NACH form, UPI AutoPay screenshot, cancelled cheque, or passbook. Never ask for debit card front/back photos.
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* PG EMI Repayments & 1-Click EMI Due Reminder (For Disbursed Accounts) */}

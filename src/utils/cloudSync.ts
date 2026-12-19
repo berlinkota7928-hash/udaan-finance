@@ -523,9 +523,57 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
     const ref = doc(db, 'registered_clients', docId);
     const existingSnap = await getDoc(ref);
     const existingData = existingSnap.exists() ? existingSnap.data() : undefined;
-    const resolvedOwnerUid = existingData
-      ? (existingData.ownerUid as string)
-      : client.ownerUid || currentUid;
+    const stripNullAndUndef = (input: Record<string, unknown>): Record<string, unknown> => {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(input)) {
+        if (v === undefined || v === null) continue;
+        if (Array.isArray(v)) {
+          out[k] = v.map((item) =>
+            isPlainObject(item) ? stripNullAndUndef(item) : item
+          );
+        } else if (isPlainObject(v)) {
+          out[k] = stripNullAndUndef(v);
+        } else {
+          out[k] = v;
+        }
+      }
+      return out;
+    };
+
+    const rawOwner =
+      existingData && typeof existingData.ownerUid === 'string' && existingData.ownerUid.trim()
+        ? existingData.ownerUid.trim()
+        : client.ownerUid && client.ownerUid.trim()
+        ? client.ownerUid.trim()
+        : currentUid;
+    const resolvedOwnerUid = sanitizeId(rawOwner);
+
+    const safePhoneRaw = String(client.phone ?? '').trim();
+    const safePhone =
+      safePhoneRaw.length >= 6 ? safePhoneRaw.slice(0, 20) : '0000000000';
+    const safeEmailRaw = String(client.email ?? '').trim();
+    const safeEmail =
+      safeEmailRaw.length >= 3 ? safeEmailRaw.slice(0, 160) : 'unknown@udaan.local';
+    const safeFirstName = String(client.firstName ?? '').trim().slice(0, 80) || 'Borrower';
+    const safeEmployment = String(client.employmentType ?? '').trim().slice(0, 60) || 'Salaried';
+    const safeCity = String(client.city ?? '').trim().slice(0, 80) || 'India';
+    const safePartner = String(client.preferredPartner ?? '').trim().slice(0, 80) || 'Best Match';
+    const safeReferralCode =
+      String(client.referralCode ?? '').trim().slice(0, 40) || `UF-${docId.slice(-6)}`;
+    const safeCreatedAt =
+      (existingData && typeof existingData.createdAt === 'string' && existingData.createdAt.trim()
+        ? existingData.createdAt.trim()
+        : String(client.createdAt ?? '').trim()) || new Date().toISOString();
+
+    const safeEnum = <T extends string>(val: unknown, allowed: readonly T[]): T | undefined =>
+      typeof val === 'string' && (allowed as readonly string[]).includes(val)
+        ? (val as T)
+        : undefined;
+
+    const safeNum = (val: unknown): number | undefined => {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : undefined;
+    };
 
     const safeBankFileDataUrl =
       typeof client.bankStatementFileDataUrl === 'string' &&
@@ -536,26 +584,31 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
         ? (existingData.bankStatementFileDataUrl as string)
         : undefined;
 
-    const payload = stripUndefinedDeep({
+    const payload = stripNullAndUndef({
       id: docId,
       ownerUid: resolvedOwnerUid,
-      firstName: clampStr(client.firstName, 80),
+      firstName: safeFirstName,
       lastName: clampStr(client.lastName, 80),
-      email: clampStr(client.email, 160),
-      phone: clampStr(client.phone, 20),
-      employmentType: clampStr(client.employmentType, 60),
-      monthlySalary: Number(client.monthlySalary) || 0,
-      city: clampStr(client.city, 80),
+      email: safeEmail,
+      phone: safePhone,
+      employmentType: safeEmployment,
+      monthlySalary: safeNum(client.monthlySalary) ?? 0,
+      city: safeCity,
       panNumber: client.panNumber ? clampStr(client.panNumber, 20) : undefined,
-      kycStatus: client.kycStatus || 'Pending KYC',
-      accountStatus: client.accountStatus || 'Active',
-      preApprovedLimit: Number(client.preApprovedLimit) || 0,
-      preferredPartner: clampStr(client.preferredPartner || 'Best Match', 80),
-      referralCode: clampStr(client.referralCode, 40),
-      referralEarnings: Number(client.referralEarnings) || 0,
+      kycStatus: safeEnum(client.kycStatus, ['Pending KYC', 'Verified', 'Reviewing']) || 'Pending KYC',
+      accountStatus: safeEnum(client.accountStatus, ['Active', 'Suspended']) || 'Active',
+      preApprovedLimit: safeNum(client.preApprovedLimit) ?? 0,
+      preferredPartner: safePartner,
+      referralCode: safeReferralCode,
+      referralEarnings: safeNum(client.referralEarnings) ?? 0,
       ...(client.referredByCode ? { referredByCode: clampStr(client.referredByCode, 40) } : {}),
-      ...(typeof client.verifiedReferralsCount === 'number'
-        ? { verifiedReferralsCount: Math.max(0, Math.min(5000, Math.round(client.verifiedReferralsCount))) }
+      ...(safeNum(client.verifiedReferralsCount) !== undefined
+        ? {
+            verifiedReferralsCount: Math.max(
+              0,
+              Math.min(5000, Math.round(safeNum(client.verifiedReferralsCount)!))
+            ),
+          }
         : {}),
       adminNote: isAdmin
         ? client.adminNote
@@ -565,8 +618,8 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
         ? clampStr(existingData.adminNote as string, 500)
         : undefined,
       adminPriorityTag: isAdmin
-        ? client.adminPriorityTag
-        : existingData?.adminPriorityTag,
+        ? safeEnum(client.adminPriorityTag, ['hot', 'warm', 'inclusion'])
+        : safeEnum(existingData?.adminPriorityTag, ['hot', 'warm', 'inclusion']),
       adminFollowUpNote: isAdmin
         ? client.adminFollowUpNote
           ? clampStr(client.adminFollowUpNote, 500)
@@ -584,14 +637,14 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
       onboardingConsentAcceptedAt: client.onboardingConsentAcceptedAt
         ? clampStr(client.onboardingConsentAcceptedAt, 64)
         : undefined,
-      gpsVerifiedLat: typeof client.gpsVerifiedLat === 'number' ? client.gpsVerifiedLat : undefined,
-      gpsVerifiedLng: typeof client.gpsVerifiedLng === 'number' ? client.gpsVerifiedLng : undefined,
+      gpsVerifiedLat: safeNum(client.gpsVerifiedLat),
+      gpsVerifiedLng: safeNum(client.gpsVerifiedLng),
       gpsVerifiedCity: client.gpsVerifiedCity ? clampStr(client.gpsVerifiedCity, 80) : undefined,
       gpsVerifiedAt: client.gpsVerifiedAt ? clampStr(client.gpsVerifiedAt, 64) : undefined,
-      gpsStatus: client.gpsStatus,
+      gpsStatus: safeEnum(client.gpsStatus, ['Pending', 'Verified', 'Re-verify Requested']),
       kycSelfieDataUrl: client.kycSelfieDataUrl ? clampStr(client.kycSelfieDataUrl, 80000) : undefined,
       kycSelfieCapturedAt: client.kycSelfieCapturedAt ? clampStr(client.kycSelfieCapturedAt, 64) : undefined,
-      selfieStatus: client.selfieStatus,
+      selfieStatus: safeEnum(client.selfieStatus, ['Pending Review', 'Verified', 'Re-upload Requested']),
       bankStatementFileName: client.bankStatementFileName ? clampStr(client.bankStatementFileName, 140) : undefined,
       bankStatementFileSize: client.bankStatementFileSize ? clampStr(client.bankStatementFileSize, 32) : undefined,
       bankStatementFileDataUrl: safeBankFileDataUrl,
@@ -601,8 +654,18 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
       bankStatementUploadedAt: client.bankStatementUploadedAt
         ? clampStr(client.bankStatementUploadedAt, 64)
         : undefined,
-      bankStatementStatus: client.bankStatementStatus,
-      smsPermissionStatus: client.smsPermissionStatus,
+      bankStatementStatus: safeEnum(client.bankStatementStatus, [
+        'Not Uploaded',
+        'Pending Review',
+        'Verified',
+        'Re-upload Requested',
+      ]),
+      smsPermissionStatus: safeEnum(client.smsPermissionStatus, [
+        'Not Asked',
+        'Approved',
+        'Declined',
+        'Revoked by Admin',
+      ]),
       smsPermissionGrantedAt: client.smsPermissionGrantedAt
         ? clampStr(client.smsPermissionGrantedAt, 64)
         : undefined,
@@ -638,10 +701,10 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
         : undefined,
       smsMetadataSummary: client.smsMetadataSummary
         ? {
-            totalSynced: Number(client.smsMetadataSummary.totalSynced) || 0,
-            bankAlertsCount: Number(client.smsMetadataSummary.bankAlertsCount) || 0,
-            salaryAlertsCount: Number(client.smsMetadataSummary.salaryAlertsCount) || 0,
-            emiAlertsCount: Number(client.smsMetadataSummary.emiAlertsCount) || 0,
+            totalSynced: safeNum(client.smsMetadataSummary.totalSynced) ?? 0,
+            bankAlertsCount: safeNum(client.smsMetadataSummary.bankAlertsCount) ?? 0,
+            salaryAlertsCount: safeNum(client.smsMetadataSummary.salaryAlertsCount) ?? 0,
+            emiAlertsCount: safeNum(client.smsMetadataSummary.emiAlertsCount) ?? 0,
             ...(client.smsMetadataSummary.lastSender
               ? { lastSender: clampStr(client.smsMetadataSummary.lastSender, 40) }
               : {}),
@@ -662,21 +725,24 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
             sender: clampStr(r.sender, 40),
             category: r.category,
             snippet: clampStr(r.snippet, 240),
-            ...(typeof r.detectedAmountInr === 'number'
-              ? { detectedAmountInr: Number(r.detectedAmountInr) || 0 }
+            ...(safeNum(r.detectedAmountInr) !== undefined
+              ? { detectedAmountInr: safeNum(r.detectedAmountInr)! }
               : {}),
             receivedAt: clampStr(r.receivedAt, 64),
             syncedAt: clampStr(r.syncedAt, 64),
             syncMethod: r.syncMethod,
           }))
         : undefined,
-      createdAt: existingData
-        ? (existingData.createdAt as string)
-        : clampStr(client.createdAt, 64),
-      referralPayoutStatus: client.referralPayoutStatus,
+      createdAt: safeCreatedAt.slice(0, 64),
+      referralPayoutStatus: safeEnum(client.referralPayoutStatus, [
+        'None',
+        'Requested',
+        'Paid',
+        'Declined',
+      ]),
       referralPayoutAmount:
-        typeof client.referralPayoutAmount === 'number'
-          ? Math.max(0, Math.round(client.referralPayoutAmount))
+        safeNum(client.referralPayoutAmount) !== undefined
+          ? Math.max(0, Math.min(1000000, Math.round(safeNum(client.referralPayoutAmount)!)))
           : undefined,
       referralPayoutUpi: client.referralPayoutUpi ? clampStr(client.referralPayoutUpi, 120) : undefined,
       referralPayoutRequestedAt: client.referralPayoutRequestedAt
@@ -686,17 +752,23 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
         ? client.referralPayoutPaidAt
           ? clampStr(client.referralPayoutPaidAt, 64)
           : undefined
-        : existingData?.referralPayoutPaidAt,
+        : typeof existingData?.referralPayoutPaidAt === 'string'
+        ? existingData.referralPayoutPaidAt
+        : undefined,
       referralPayoutUtr: isAdmin
         ? client.referralPayoutUtr
           ? clampStr(client.referralPayoutUtr, 80)
           : undefined
-        : existingData?.referralPayoutUtr,
+        : typeof existingData?.referralPayoutUtr === 'string'
+        ? existingData.referralPayoutUtr
+        : undefined,
       referralPayoutNote: isAdmin
         ? client.referralPayoutNote
           ? clampStr(client.referralPayoutNote, 240)
           : undefined
-        : existingData?.referralPayoutNote,
+        : typeof existingData?.referralPayoutNote === 'string'
+        ? existingData.referralPayoutNote
+        : undefined,
       repaymentEnabledByAdmin: isAdmin
         ? typeof client.repaymentEnabledByAdmin === 'boolean'
           ? client.repaymentEnabledByAdmin
@@ -711,7 +783,7 @@ export async function syncRegisteredClientToCloud(client: RegisteredClient): Pro
         : existingData && typeof existingData.cibilEnabledByAdmin === 'boolean'
         ? (existingData.cibilEnabledByAdmin as boolean)
         : undefined,
-      serverCreatedAt: existingData
+      serverCreatedAt: existingData?.serverCreatedAt
         ? existingData.serverCreatedAt
         : serverTimestamp(),
       serverUpdatedAt: serverTimestamp(),

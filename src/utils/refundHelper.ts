@@ -441,3 +441,148 @@ export function collectAllClientDocuments(
 export function isDocumentAlreadyUploaded(status?: DocumentItem['status']): boolean {
   return status === 'Verified' || status === 'Pending Review';
 }
+
+/* ==================== REFUNDABLE DEPOSIT BALANCE HELPER ==================== */
+
+export interface RefundableDepositItem {
+  app: LoanApplication;
+  depositAmount: number;
+  feeStatus: 'Pending Payment' | 'Under Verification' | 'Verified Paid';
+  utr?: string;
+  payerUpi?: string;
+  verifiedAt?: string;
+  paidAt?: string;
+  isDisbursed: boolean;
+  isEarlyUnlocked: boolean;
+  holdNote?: string;
+  latestRefund?: RefundRecord;
+  isActiveHeldDeposit: boolean;
+  isRefundInProgress: boolean;
+  isRefunded: boolean;
+  canClientRaiseRefund: boolean;
+}
+
+export interface RefundableDepositSummary {
+  items: RefundableDepositItem[];
+  activeHeldBalance: number;
+  pendingVerificationBalance: number;
+  inProgressRefundBalance: number;
+  totalRefundedBalance: number;
+  totalVerifiedCount: number;
+  hasEligibleRefundAction: boolean;
+}
+
+function isDepositFeeRefund(r: RefundRecord): boolean {
+  return r.feeType === '₹999 Documentation Fee' || r.feeType === 'Security / Other Fee';
+}
+
+export function computeDepositSummaryForApps(clientApps: LoanApplication[]): RefundableDepositSummary {
+  const items: RefundableDepositItem[] = [];
+  let activeHeldBalance = 0;
+  let pendingVerificationBalance = 0;
+  let inProgressRefundBalance = 0;
+  let totalRefundedBalance = 0;
+  let totalVerifiedCount = 0;
+  let hasEligibleRefundAction = false;
+
+  for (const app of clientApps) {
+    const cl = app.disbursalChecklist;
+    if (!cl) continue;
+
+    const feeStatus = cl.docFeeStatus || 'Pending Payment';
+    const hasFeeActivity =
+      feeStatus === 'Verified Paid' ||
+      feeStatus === 'Under Verification' ||
+      Boolean(cl.docFeeUtr) ||
+      Boolean(cl.docFeeEnabledByAdmin);
+
+    const appRefunds: RefundRecord[] = [];
+    if (Array.isArray(cl.refundHistory)) {
+      for (const r of cl.refundHistory) {
+        if (r && r.id && isDepositFeeRefund(r)) appRefunds.push(r);
+      }
+    }
+    if (cl.refundRecord && isDepositFeeRefund(cl.refundRecord)) {
+      if (!appRefunds.some((x) => x.id === cl.refundRecord?.id)) {
+        appRefunds.push(cl.refundRecord);
+      }
+    }
+    appRefunds.sort(
+      (a, b) =>
+        new Date(b.updatedAt || b.requestedAt).getTime() -
+        new Date(a.updatedAt || a.requestedAt).getTime()
+    );
+    const latestRefund = appRefunds[0];
+
+    if (!hasFeeActivity && !latestRefund) continue;
+
+    const depositAmount = Number(cl.docFeeAmount || latestRefund?.originalPaidAmount || 999);
+    const isDisbursed = app.status === 'disbursed';
+    const isEarlyUnlocked = Boolean(cl.depositRefundUnlockedByAdmin);
+    const isRefunded = latestRefund?.status === 'Processed';
+    const isRefundInProgress = Boolean(
+      latestRefund &&
+        (latestRefund.status === 'Requested' ||
+          latestRefund.status === 'Under Review' ||
+          latestRefund.status === 'Approved' ||
+          latestRefund.status === 'Initiated')
+    );
+
+    const isActiveHeldDeposit = feeStatus === 'Verified Paid' && !isRefunded;
+
+    if (feeStatus === 'Verified Paid') {
+      totalVerifiedCount += 1;
+      if (!isRefunded) activeHeldBalance += depositAmount;
+    } else if (feeStatus === 'Under Verification') {
+      pendingVerificationBalance += depositAmount;
+    }
+
+    if (isRefundInProgress && latestRefund) {
+      inProgressRefundBalance += latestRefund.refundAmount;
+    }
+    for (const r of appRefunds) {
+      if (r.status === 'Processed') {
+        totalRefundedBalance += r.refundAmount;
+      }
+    }
+
+    const canClientRaiseRefund =
+      feeStatus === 'Verified Paid' &&
+      !isRefunded &&
+      !isRefundInProgress &&
+      (isDisbursed || isEarlyUnlocked);
+
+    if (canClientRaiseRefund) {
+      hasEligibleRefundAction = true;
+    }
+
+    items.push({
+      app,
+      depositAmount,
+      feeStatus,
+      utr: cl.docFeeUtr,
+      payerUpi: cl.docFeePayerUpi,
+      verifiedAt: cl.docFeeVerifiedAt,
+      paidAt: cl.docFeePaidAt,
+      isDisbursed,
+      isEarlyUnlocked,
+      holdNote: cl.depositHoldNote,
+      latestRefund,
+      isActiveHeldDeposit,
+      isRefundInProgress,
+      isRefunded,
+      canClientRaiseRefund,
+    });
+  }
+
+  return {
+    items,
+    activeHeldBalance,
+    pendingVerificationBalance,
+    inProgressRefundBalance,
+    totalRefundedBalance,
+    totalVerifiedCount,
+    hasEligibleRefundAction,
+  };
+}
+

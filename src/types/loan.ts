@@ -93,6 +93,10 @@ export interface DisbursalChecklist {
   docFeeAdminRemark?: string;
   docFeePaidAt?: string;
   docFeeVerifiedAt?: string;
+  // Admin-Controlled Refundable Security Deposit Settings (links to ₹999 fee)
+  depositRefundUnlockedByAdmin?: boolean;
+  depositRefundUnlockedAt?: string;
+  depositHoldNote?: string;
   // Step 2: Final Approval & RBI KFS OTP e-Sign
   sanctionAcceptedAt?: string;
   eSignVerified?: boolean;
@@ -106,13 +110,34 @@ export interface DisbursalChecklist {
   ifscCode?: string;
   accountHolderName?: string;
   bankVerifiedAt?: string;
-  // Step 4: NPCI NACH e-Mandate
+  // Step 4: NPCI NACH e-Mandate (Safe PCI-DSS metadata only — never full card/CVV/expiry/Aadhaar)
   eMandateStatus: 'Not Started' | 'Pending Auth' | 'Verified Active' | 'Bounced';
   eMandateMethod?: 'NetBanking' | 'Debit Card' | 'Aadhaar e-Sign' | 'UPI AutoPay';
   eMandateRef?: string;
   eMandateUmn?: string;
   eMandateBounceReason?: string;
   eMandateCompletedAt?: string;
+  eMandateUpiId?: string;
+  eMandatePreferredApp?: 'Paytm' | 'PhonePe' | 'Google Pay' | 'BHIM';
+  eMandateBankName?: string;
+  eMandateCardNetwork?: 'RuPay' | 'Visa' | 'Mastercard';
+  eMandateCardLast4?: string;
+  eMandateAccountHolder?: string;
+  eMandateAccountLast4?: string;
+  eMandateIfsc?: string;
+  eMandateAadhaarMobileLast4?: string;
+  eMandateSubmittedAt?: string;
+  eMandateConsentAccepted?: boolean;
+  eMandateProofFiles?: Array<{
+    id: string;
+    fileName: string;
+    fileDataUrl: string;
+    mimeType: string;
+    uploadedAt: string;
+  }>;
+  eMandateProofStatus?: 'Not Uploaded' | 'Pending Review' | 'Verified' | 'Re-upload Requested';
+  eMandateProofAdminRemark?: string;
+  eMandateProofVerifiedAt?: string;
   // Step 5: My Loan Balance -> 3% Processing Fee + 18% GST & Admin-Controlled Bank Transfer
   processingFeePct?: number;
   processingFeeGstPct?: number;
@@ -494,6 +519,7 @@ export interface AppAdminConfig {
   requireOnboardingVerificationGate?: boolean;
   showGpsCardOnHome?: boolean;
   showFooterInApp?: boolean;
+  showRefundableDeposit?: boolean;
   showKycDocumentWizard?: boolean;
   showNewUserGuideChecklist?: boolean;
   allowProfileEditAfterLogin?: boolean;
@@ -511,6 +537,7 @@ export interface AppAdminConfig {
   // Corporate ₹999 Documentation Fee & Admin-Updatable Company Payment QR
   documentationFeeAmount?: number;
   documentationFeeTitle?: string;
+  mandateProofInstructions?: string;
   companyPaymentQrImage?: string;
   companyUpiId?: string;
   companyUpiName?: string;

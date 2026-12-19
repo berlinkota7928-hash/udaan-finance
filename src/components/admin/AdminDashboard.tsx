@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { DuplicateLoanAttempt, LoanApplication, RegisteredClient } from '../../types/loan';
 import {
   getApplications,
@@ -55,8 +55,13 @@ import { AdminCollectionPanel } from './AdminCollectionPanel';
 import { AdminActionInboxPanel } from './AdminActionInboxPanel';
 import { AdminCardOrdersPanel } from './AdminCardOrdersPanel';
 import { AdminRefundToolsPanel } from './AdminRefundToolsPanel';
+import { AdminNachDeskPanel } from './AdminNachDeskPanel';
 import { collectAllRefundRecords } from '../../utils/refundHelper';
 import { buildClientWhatsAppHref } from '../../utils/whatsappHelper';
+import {
+  ADMIN_QUICK_SEARCH_CHIPS,
+  ADMIN_SEARCH_CATALOG,
+} from '../../utils/adminSearchIndex';
 import {
   Search,
   RotateCcw,
@@ -90,6 +95,7 @@ import {
   RefreshCw,
   GlobeLock,
   CreditCard,
+  Landmark,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -126,6 +132,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [globalSearch, setGlobalSearch] = useState<string>('');
+  const [appControlFocus, setAppControlFocus] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
+  const globalSearchInputRef = useRef<HTMLInputElement>(null);
   const [inspectClientId, setInspectClientId] = useState<string | null>(null);
   const [callbacksList, setCallbacksList] = useState<ReturnType<typeof getCallbackRequests>>([]);
   const [ticketsList, setTicketsList] = useState<ReturnType<typeof getGrievanceTickets>>([]);
@@ -139,6 +150,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'new_users'
     | 'card_orders'
     | 'refund_tools'
+    | 'nach_desk'
     | 'pipeline'
     | 'collection_crm'
     | 'analytics_view'
@@ -197,11 +209,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     loadData();
     const handleUpdate = () => loadData();
     const handleCloud = () => setCloudAuth(getCloudAuthState());
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        globalSearchInputRef.current?.focus();
+        globalSearchInputRef.current?.select();
+      }
+    };
     window.addEventListener('vittriddhi_storage_update', handleUpdate);
     window.addEventListener('udaan_cloud_auth_update', handleCloud);
+    window.addEventListener('keydown', handleShortcut);
     return () => {
       window.removeEventListener('vittriddhi_storage_update', handleUpdate);
       window.removeEventListener('udaan_cloud_auth_update', handleCloud);
+      window.removeEventListener('keydown', handleShortcut);
     };
   }, []);
 
@@ -857,9 +878,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           );
         })()}
 
-        {/* #5 Global 1-Search Bar Across Loans + Clients + Callbacks + GRO Tickets */}
+        {/* #5 360° Universal Search Bar Across All Admin Options, Controls, Tabs + Loans + Clients + Callbacks + GRO */}
         {(() => {
           const q = globalSearch.trim().toLowerCase();
+          const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
+          const matchedCatalog = q
+            ? ADMIN_SEARCH_CATALOG.filter((entry) => {
+                const haystack = `${entry.title} ${entry.category} ${entry.desc} ${entry.keywords.join(' ')}`.toLowerCase();
+                return qTokens.every((tok) => haystack.includes(tok));
+              }).slice(0, 12)
+            : [];
+          const matchedControls = matchedCatalog.filter((e) => e.kind === 'control');
+          const matchedTabs = matchedCatalog.filter((e) => e.kind === 'tab');
           const matchedApps = q
             ? applications
                 .filter((a) =>
@@ -897,6 +927,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 .slice(0, 3)
             : [];
           const totalMatches =
+            matchedCatalog.length +
             matchedApps.length +
             matchedClients.length +
             matchedCallbacks.length +
@@ -908,12 +939,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-amber-600 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    ref={globalSearchInputRef}
                     type="text"
                     value={globalSearch}
                     onChange={(e) => setGlobalSearch(e.target.value)}
-                    placeholder="Global 1-Search: Type Name, Mobile, PAN, File ID, City across Loans + Clients + Callbacks + GRO..."
-                    className="w-full min-h-[42px] pl-10 pr-9 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
+                    placeholder="360° Search: Any Admin Option (QR, Refund, Deposit, Blue Footer, e-Mandate, Credit Card, KYC, CMS), Client, Mobile, PAN or File ID..."
+                    className="w-full min-h-[42px] pl-10 pr-20 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400/70"
                   />
+                  {!globalSearch && (
+                    <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                      Ctrl+K
+                    </span>
+                  )}
                   {globalSearch && (
                     <button
                       type="button"
@@ -935,14 +972,111 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
 
+              {!q && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <span className="text-[10px] font-black uppercase tracking-wide text-slate-400 dark:text-slate-500 shrink-0 mr-1">
+                    Quick Find:
+                  </span>
+                  {ADMIN_QUICK_SEARCH_CHIPS.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => setGlobalSearch(chip.query)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 dark:bg-slate-800 dark:hover:bg-amber-950/40 border border-slate-200 dark:border-slate-700 hover:border-amber-300 text-[11px] font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {q && (
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-xs space-y-2.5">
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-xs space-y-3">
                   {totalMatches === 0 ? (
                     <p className="text-slate-500 dark:text-slate-400">
-                      No loan files, clients, callbacks or GRO tickets matched &quot;{globalSearch}&quot;.
+                      No admin options, tabs, loan files, clients, callbacks or GRO tickets matched &quot;{globalSearch}&quot;.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <>
+                      {matchedControls.length > 0 && (
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-black uppercase tracking-wide text-amber-700 dark:text-amber-300 block">
+                            Admin Controls &amp; Settings ({matchedControls.length})
+                          </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            {matchedControls.map((entry) => (
+                              <button
+                                key={entry.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab('app_config');
+                                  if (entry.focusText) {
+                                    setAppControlFocus({
+                                      text: entry.focusText,
+                                      nonce: Date.now(),
+                                    });
+                                  }
+                                  setGlobalSearch('');
+                                }}
+                                className="text-left p-2.5 rounded-xl bg-amber-50/75 hover:bg-amber-100/80 dark:bg-amber-950/25 dark:hover:bg-amber-950/45 border border-amber-300/80 dark:border-amber-700/60 flex items-center justify-between gap-2 transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="text-[9px] font-black uppercase text-amber-800 dark:text-amber-300 block">
+                                    {entry.category}
+                                  </span>
+                                  <strong className="text-slate-900 dark:text-white block truncate">
+                                    {entry.title}
+                                  </strong>
+                                  <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
+                                    {entry.desc}
+                                  </span>
+                                </div>
+                                <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] whitespace-nowrap shrink-0">
+                                  Jump to Setting →
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {matchedTabs.length > 0 && (
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-black uppercase tracking-wide text-indigo-700 dark:text-indigo-300 block">
+                            Admin Workspace Tabs ({matchedTabs.length})
+                          </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            {matchedTabs.map((entry) => (
+                              <button
+                                key={entry.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab(entry.tab);
+                                  setGlobalSearch('');
+                                }}
+                                className="text-left p-2.5 rounded-xl bg-indigo-50/70 hover:bg-indigo-100/70 dark:bg-indigo-950/25 dark:hover:bg-indigo-950/45 border border-indigo-200 dark:border-indigo-700/60 flex items-center justify-between gap-2 transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="text-[9px] font-black uppercase text-indigo-700 dark:text-indigo-300 block">
+                                    {entry.category}
+                                  </span>
+                                  <strong className="text-slate-900 dark:text-white block truncate">
+                                    {entry.title}
+                                  </strong>
+                                  <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
+                                    {entry.desc}
+                                  </span>
+                                </div>
+                                <span className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-indigo-400 text-white dark:text-slate-950 font-black text-[10px] whitespace-nowrap shrink-0">
+                                  Open Tab →
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                       {matchedClients.map((c) => (
                         <div
                           key={`gc-${c.id}`}
@@ -1077,7 +1211,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </button>
                         </div>
                       ))}
-                    </div>
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -1148,6 +1283,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <RotateCcw className="w-3.5 h-3.5" />
             <span>
               Refund Tools ({collectAllRefundRecords(applications).length})
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('nach_desk')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'nach_desk'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-teal-50 dark:bg-teal-950/40 text-teal-950 dark:text-teal-300 border border-teal-300 dark:border-teal-600/50 hover:bg-teal-100'
+            }`}
+          >
+            <Landmark className="w-3.5 h-3.5" />
+            <span>
+              e-NACH &amp; Mandates (
+              {
+                applications.filter((a) => {
+                  if (a.status === 'rejected') return false;
+                  const dc = a.disbursalChecklist;
+                  const proofs = Array.isArray(dc?.eMandateProofFiles) ? dc.eMandateProofFiles : [];
+                  const ps =
+                    dc?.eMandateProofStatus || (proofs.length > 0 ? 'Pending Review' : 'Not Uploaded');
+                  return (
+                    (proofs.length > 0 && ps === 'Pending Review') ||
+                    dc?.eMandateStatus === 'Pending Auth' ||
+                    dc?.eMandateStatus === 'Bounced'
+                  );
+                }).length
+              }
+              )
             </span>
           </button>
 
@@ -1783,6 +1947,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           />
         )}
 
+        {/* TAB 0E: DEDICATED NPCI e-NACH / UPI AUTOPAY MANDATE DESK */}
+        {activeTab === 'nach_desk' && (
+          <AdminNachDeskPanel
+            applications={applications}
+            onRefresh={loadData}
+            onInspectApp={(app) => setSelectedApp(app)}
+          />
+        )}
+
         {/* TAB 1A: LIVE COLLECTION & TELECALLER FOLLOW-UP CRM */}
         {activeTab === 'collection_crm' && (
           <AdminCollectionPanel onOpenApplication={(app) => setSelectedApp(app)} />
@@ -1829,7 +2002,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeTab === 'security_analytics' && <AdminSecurityAnalyticsPanel />}
 
         {/* TAB 4: CLIENT APP & LOAN PRODUCTS CONTROL */}
-        {activeTab === 'app_config' && <AdminAppControlsPanel />}
+        {activeTab === 'app_config' && (
+          <AdminAppControlsPanel
+            searchFocusText={appControlFocus?.text}
+            searchFocusNonce={appControlFocus?.nonce}
+          />
+        )}
 
         {/* TAB 5: WEBSITE, TRUST CHARTER, KFS & RM VERIFICATION CMS */}
         {activeTab === 'website_cms' && <AdminWebsiteCmsPanel />}

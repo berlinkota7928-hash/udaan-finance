@@ -58,7 +58,12 @@ import { KycDocumentWizard, buildRequiredKycChecklist } from './KycDocumentWizar
 import { DevicePushAlertCard } from './DevicePushAlertCard';
 import { HelpDeskFAQView } from './HelpDeskFAQView';
 import { RefundStatusView } from './RefundStatusView';
-import { collectClientRefundRecords, getRefundStatusMeta } from '../../utils/refundHelper';
+import { RefundableDepositView } from './RefundableDepositView';
+import {
+  collectClientRefundRecords,
+  computeDepositSummaryForApps,
+  getRefundStatusMeta,
+} from '../../utils/refundHelper';
 import {
   getBiometricPrefs,
   saveBiometricPrefs,
@@ -810,6 +815,7 @@ export type HubScreen =
   | 'grievance_policy'
   | 'lending_partners'
   | 'refund_status'
+  | 'deposit_balance'
   | 'help';
 
 export interface HubViewRequest {
@@ -2558,6 +2564,24 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     );
   }
 
+  /* ==================== DEDICATED REFUNDABLE DEPOSIT BALANCE VIEW ==================== */
+  if (screen === 'deposit_balance') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4 pb-12 sm:pb-6">
+        {renderSubHeader(t('Refundable Deposit Balance', 'रिफंडेबल डिपॉजिट बैलेंस'), 'account')}
+        <RefundableDepositView
+          client={client}
+          clientApps={clientApps}
+          savedUpiId={prefs.upiId}
+          onAppUpdated={onAppUpdated}
+          onOpenRefundStatus={() => setScreen('refund_status')}
+          onOpenDisbursalDesk={() => setScreen('disbursal_desk')}
+          onOpenSupport={() => setScreen('help')}
+        />
+      </div>
+    );
+  }
+
   /* ==================== CLEAN, UNCLUTTERED ACCOUNT HUB VIEW ==================== */
   if (screen === 'account') {
     const kycChecklist = buildRequiredKycChecklist(client, clientApps[0]);
@@ -2643,6 +2667,31 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             : t('Verified ✓', 'पूर्ण ✓'),
         icon: UploadCloud,
         visible: appCfg.showKycDocumentWizard !== false,
+      },
+      {
+        id: 'deposit_balance',
+        label: t('Refundable Deposit', 'रिफंडेबल डिपॉजिट बैलेंस'),
+        rightNote: (() => {
+          const dep = computeDepositSummaryForApps(clientApps);
+          if (dep.hasEligibleRefundAction) {
+            return `${formatINR(dep.activeHeldBalance)} · ${t('Refund Ready', 'रिफंड उपलब्ध')}`;
+          }
+          if (dep.inProgressRefundBalance > 0) {
+            return `${formatINR(dep.inProgressRefundBalance)} · ${t('Refund Pending', 'प्रक्रिया में')}`;
+          }
+          if (dep.activeHeldBalance > 0) {
+            return `${formatINR(dep.activeHeldBalance)} · ${t('Refundable', 'रिफंडेबल')}`;
+          }
+          if (dep.pendingVerificationBalance > 0) {
+            return `${formatINR(dep.pendingVerificationBalance)} · ${t('Verifying', 'जांच में')}`;
+          }
+          if (dep.totalRefundedBalance > 0) {
+            return `${formatINR(dep.totalRefundedBalance)} · ${t('Refunded ✓', 'रिफंड ✓')}`;
+          }
+          return '₹0';
+        })(),
+        icon: Wallet,
+        visible: appCfg.showRefundableDeposit !== false,
       },
       {
         id: 'refund_status',

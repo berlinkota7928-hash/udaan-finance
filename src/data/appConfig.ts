@@ -44,6 +44,7 @@ export const DEFAULT_APP_CONFIG: AppAdminConfig = {
   requireOnboardingVerificationGate: true,
   showGpsCardOnHome: false,
   showFooterInApp: false,
+  showRefundableDeposit: true,
   showKycDocumentWizard: true,
   showNewUserGuideChecklist: true,
   allowProfileEditAfterLogin: true,
@@ -60,6 +61,8 @@ export const DEFAULT_APP_CONFIG: AppAdminConfig = {
   appVersionLabel: 'v2.5.0',
   documentationFeeAmount: 999,
   documentationFeeTitle: 'Documentation, Stamp Duty & Legal File Execution Fee',
+  mandateProofInstructions:
+    'Upload 2–4 photos: UPI AutoPay screenshot, signed NACH form, cancelled cheque, or passbook photo.',
   companyPaymentQrImage: '',
   companyUpiId: 'udaanfinance.corp@icici',
   companyUpiName: 'Udaan Finance Private Limited',

@@ -419,12 +419,19 @@ export function updateApplication(
         adminNote: exRf?.adminNote,
         rejectionReason: undefined,
       };
+      const existingDisbursedHistory = Array.isArray(existing.disbursalChecklist?.refundHistory)
+        ? existing.disbursalChecklist.refundHistory
+        : [];
       const updatedDisbursed: LoanApplication = {
         ...existing,
         updatedAt: new Date().toISOString(),
         disbursalChecklist: {
           ...existing.disbursalChecklist,
           refundRecord: safeDisbursedRefund,
+          refundHistory: [
+            safeDisbursedRefund,
+            ...existingDisbursedHistory.filter((h) => h && h.id !== safeDisbursedRefund.id),
+          ].slice(0, 12),
         },
         ...(Array.isArray(partial.timeline) ? { timeline: partial.timeline } : {}),
       };
@@ -455,6 +462,22 @@ export function updateApplication(
                 docFeeUtr: exCl.docFeeUtr,
                 docFeeAmount: exCl.docFeeAmount,
                 docFeeVerifiedAt: exCl.docFeeVerifiedAt,
+              }
+            : {}),
+          depositRefundUnlockedByAdmin: Boolean(exCl?.depositRefundUnlockedByAdmin),
+          depositRefundUnlockedAt: exCl?.depositRefundUnlockedAt,
+          depositHoldNote: exCl?.depositHoldNote,
+          eMandateProofStatus:
+            exCl?.eMandateProofStatus === 'Verified'
+              ? ('Verified' as const)
+              : inCl.eMandateProofStatus === 'Verified'
+              ? exCl?.eMandateProofStatus || ('Pending Review' as const)
+              : inCl.eMandateProofStatus,
+          ...(exCl?.eMandateProofStatus === 'Verified'
+            ? {
+                eMandateProofFiles: exCl.eMandateProofFiles,
+                eMandateProofVerifiedAt: exCl.eMandateProofVerifiedAt,
+                eMandateProofAdminRemark: exCl.eMandateProofAdminRemark,
               }
             : {}),
           processingFeeStatus:

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   AppAdminConfig,
   LoanProductConfig,
@@ -64,7 +64,16 @@ import {
 } from '../../utils/creditCardTheme';
 import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
 
-export const AdminAppControlsPanel: React.FC = () => {
+interface AdminAppControlsPanelProps {
+  searchFocusText?: string;
+  searchFocusNonce?: number;
+}
+
+export const AdminAppControlsPanel: React.FC<AdminAppControlsPanelProps> = ({
+  searchFocusText,
+  searchFocusNonce,
+}) => {
+  const panelRef = useRef<HTMLDivElement>(null);
   const [config, setConfig] = useState<AppAdminConfig>(getAppConfig());
   const [cmsFlags, setCmsFlags] = useState(() => ({
     showPartners: getWebsiteConfig().showLendingPartners === true,
@@ -107,6 +116,54 @@ export const AdminAppControlsPanel: React.FC = () => {
     window.addEventListener('vittriddhi_storage_update', onSync);
     return () => window.removeEventListener('vittriddhi_storage_update', onSync);
   }, []);
+
+  useEffect(() => {
+    const query = (searchFocusText || '').trim().toLowerCase();
+    if (!query || !panelRef.current) return;
+
+    let clearHighlightTimer: number | undefined;
+    let targetCard: HTMLElement | null = null;
+    const highlightClasses = [
+      'ring-4',
+      'ring-amber-400',
+      'bg-amber-50/90',
+      'dark:bg-amber-950/40',
+      'transition-all',
+      'duration-300',
+    ];
+
+    const timer = window.setTimeout(() => {
+      const root = panelRef.current;
+      if (!root) return;
+      const candidates = Array.from(
+        root.querySelectorAll<HTMLElement>('strong, label, h2, h3, h4, span')
+      );
+      const exactLeaf =
+        candidates.find((el) => (el.textContent || '').trim().toLowerCase() === query) ||
+        candidates.find((el) => (el.textContent || '').trim().toLowerCase().includes(query));
+
+      if (!exactLeaf) return;
+
+      const cardCandidate = exactLeaf.closest<HTMLElement>('.rounded-xl, .rounded-2xl');
+      targetCard =
+        cardCandidate && cardCandidate.getBoundingClientRect().height < 420
+          ? cardCandidate
+          : exactLeaf.parentElement || exactLeaf;
+
+      targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      targetCard.classList.add(...highlightClasses);
+
+      clearHighlightTimer = window.setTimeout(() => {
+        targetCard?.classList.remove(...highlightClasses);
+      }, 3200);
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (clearHighlightTimer) window.clearTimeout(clearHighlightTimer);
+      targetCard?.classList.remove(...highlightClasses);
+    };
+  }, [searchFocusText, searchFocusNonce]);
 
   const targetedRecipients = useMemo(() => {
     const allClients = getRegisteredClients();
@@ -591,7 +648,7 @@ export const AdminAppControlsPanel: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6">
+    <div ref={panelRef} className="space-y-6">
       {savedNotice && (
         <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -1197,6 +1254,12 @@ export const AdminAppControlsPanel: React.FC = () => {
                 defaultTrue: false,
                 title: 'Show Bottom Blue Footer Inside App',
                 desc: 'OFF (Default): Login ke baad App ke andar neeche wala bada blue box hide rakhe (Website par hamesha dikhega). ON: App ke andar bhi show kare.',
+              },
+              {
+                key: 'showRefundableDeposit',
+                defaultTrue: true,
+                title: 'Show Refundable Deposit in Profile',
+                desc: 'ON (Default): Client Profile me ₹999 Refundable Deposit Balance aur self-service refund request screen dikhaye. OFF: Hide rakhe.',
               },
             ] as const
           ).map((ctrl) => {
@@ -1910,6 +1973,26 @@ export const AdminAppControlsPanel: React.FC = () => {
                     }
                     className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                   />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                    e-Mandate Proof Upload Instructions (Shown to Client)
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      config.mandateProofInstructions ||
+                      'Upload 2–4 photos: UPI AutoPay screenshot, signed NACH form, cancelled cheque, or passbook photo.'
+                    }
+                    onChange={(e) =>
+                      setConfig({ ...config, mandateProofInstructions: e.target.value })
+                    }
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  />
+                  <span className="text-[10px] text-amber-700 dark:text-amber-300 block mt-1">
+                    Note: The PCI-DSS / RBI safety notice warning against debit/credit card front/back photos remains permanently visible below your custom text.
+                  </span>
                 </div>
 
                 <div className="sm:col-span-2 flex flex-wrap items-center gap-2.5 pt-1">
