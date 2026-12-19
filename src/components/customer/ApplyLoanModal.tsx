@@ -29,6 +29,7 @@ import {
   shouldShowRbi,
 } from '../../utils/presentationFilter';
 import { findActiveLoanConflict } from '../../utils/duplicateLoanGuard';
+import { collectAllClientDocuments } from '../../utils/refundHelper';
 import {
   deriveLoanAccountId,
   deriveUniqueQrToken,
@@ -535,8 +536,23 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
           prefillClient.selfieStatus === 'Verified' ? 'VERIFIED-KYC' : 'PRE-UPLOADED'
         );
       }
-      const preDocs = prefillClient.kycDocuments || [];
-      const panSaved = preDocs.find((d) => /\bpan\b/i.test(d.name) && d.status !== 'Not Uploaded');
+      const preDocs = collectAllClientDocuments(prefillClient, getApplications(), {
+        phone: prefillClient.phone,
+        email: prefillClient.email,
+        pan: prefillClient.panNumber,
+      });
+      if (!prefillClient.kycSelfieDataUrl) {
+        const selfieDoc = preDocs.find(
+          (d) => /selfie|liveness|face photo/i.test(`${d.name} ${d.fileName}`) && d.status !== 'Not Uploaded' && d.fileDataUrl
+        );
+        if (selfieDoc?.fileDataUrl) {
+          setSelfiePreviewUrl(selfieDoc.fileDataUrl);
+          setSelfieFileName(selfieDoc.fileName || `KYC_Selfie_${prefillClient.id}.jpg`);
+          setSelfieSizeLabel('Auto-Attached ✓');
+          setSelfieVerifyRef(selfieDoc.status === 'Verified' ? 'VERIFIED-KYC' : 'PRE-UPLOADED');
+        }
+      }
+      const panSaved = preDocs.find((d) => /\bpan\b/i.test(`${d.name} ${d.fileName}`) && d.status !== 'Not Uploaded');
       if (panSaved) {
         defaultAttachments.pan = {
           fileName: panSaved.fileName,
@@ -549,12 +565,12 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
       }
       const aadhaarFrontSaved =
         preDocs.find(
-          (d) => /aadhaar.*front|front.*aadhaar/i.test(d.name) && d.status !== 'Not Uploaded'
+          (d) => /aadhaar.*front|front.*aadhaar/i.test(`${d.name} ${d.fileName}`) && d.status !== 'Not Uploaded'
         ) ||
         preDocs.find(
           (d) =>
-            /aadhaar|aadhar|uid/i.test(d.name) &&
-            !/back/i.test(d.name) &&
+            /aadhaar|aadhar|uid/i.test(`${d.name} ${d.fileName}`) &&
+            !/back/i.test(`${d.name} ${d.fileName}`) &&
             d.status !== 'Not Uploaded'
         );
       if (aadhaarFrontSaved) {
@@ -568,7 +584,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         };
       }
       const aadhaarBackSaved = preDocs.find(
-        (d) => /aadhaar.*back|back.*aadhaar/i.test(d.name) && d.status !== 'Not Uploaded'
+        (d) => /aadhaar.*back|back.*aadhaar/i.test(`${d.name} ${d.fileName}`) && d.status !== 'Not Uploaded'
       );
       if (aadhaarBackSaved) {
         defaultAttachments.aadhaarBack = {
@@ -581,7 +597,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         };
       }
       const incomeSaved = preDocs.find(
-        (d) => /salary|itr|income|form 16|gst/i.test(d.name) && d.status !== 'Not Uploaded'
+        (d) => /salary|itr|income|form 16|form16|gst|udyam/i.test(`${d.name} ${d.fileName}`) && d.status !== 'Not Uploaded'
       );
       if (incomeSaved) {
         defaultAttachments.income = {
@@ -594,7 +610,7 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
         };
       }
       const bankSaved =
-        preDocs.find((d) => /bank statement/i.test(d.name) && d.status !== 'Not Uploaded') ||
+        preDocs.find((d) => /bank statement|account statement|bank_statement|passbook/i.test(`${d.name} ${d.fileName}`) && d.status !== 'Not Uploaded') ||
         (prefillClient.bankStatementUploadedAt || prefillClient.bankStatementFileDataUrl
           ? {
               fileName: prefillClient.bankStatementFileName || 'Bank_Statement.pdf',
@@ -2951,44 +2967,56 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                     </div>
                   )}
 
-                  {/* Camera Controls */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {!cameraActive ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleStartLiveCamera()}
-                        className="min-h-[46px] px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2"
-                      >
-                        <Camera className="w-4 h-4" />
-                        <span>
-                          {selfiePreviewUrl
-                            ? t('Retake Live Camera Selfie', 'दोबारा लाइव सेल्फी लें')
-                            : t('Start Live Camera', 'लाइव कैमरा चालू करें')}
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={selfieBusy}
-                        onClick={() => void handleCaptureSelfieSnapshot()}
-                        className="min-h-[46px] px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>{selfieBusy ? 'Verifying Face...' : t('Capture Face Photo', 'फोटो कैप्चर करें')}</span>
-                      </button>
-                    )}
+                  {/* Camera Controls — hidden automatically when Selfie is already uploaded & auto-attached */}
+                  {selfiePreviewUrl && (selfieVerifyRef === 'VERIFIED-KYC' || selfieVerifyRef === 'PRE-UPLOADED') ? (
+                    <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 flex items-center gap-2.5 text-xs font-bold">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                      <span>
+                        {t(
+                          'Selfie already uploaded in your KYC vault & auto-attached — no need to capture again.',
+                          'आपकी सेल्फी पहले से सेव है और इस आवेदन में अपने आप जुड़ गई है।'
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {!cameraActive ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleStartLiveCamera()}
+                          className="min-h-[46px] px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2"
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span>
+                            {selfiePreviewUrl
+                              ? t('Retake Live Camera Selfie', 'दोबारा लाइव सेल्फी लें')
+                              : t('Start Live Camera', 'लाइव कैमरा चालू करें')}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={selfieBusy}
+                          onClick={() => void handleCaptureSelfieSnapshot()}
+                          className="min-h-[46px] px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{selfieBusy ? 'Verifying Face...' : t('Capture Face Photo', 'फोटो कैप्चर करें')}</span>
+                        </button>
+                      )}
 
-                    <label className="relative overflow-hidden min-h-[46px] px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer">
-                      <UploadCloud className="w-4 h-4 text-amber-400" />
-                      <span>{t('Upload / Choose Photo', 'गैलरी / फोटो चुनें')}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => void handleSelfieFileFallback(e)}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                      />
-                    </label>
-                  </div>
+                      <label className="relative overflow-hidden min-h-[46px] px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer">
+                        <UploadCloud className="w-4 h-4 text-amber-400" />
+                        <span>{t('Upload / Choose Photo', 'गैलरी / फोटो चुनें')}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => void handleSelfieFileFallback(e)}
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -3453,35 +3481,38 @@ export const ApplyLoanModal: React.FC<ApplyLoanModalProps> = ({
                             </span>
                           </div>
                         </div>
-                        <label
-                          className={`relative overflow-hidden min-h-[38px] px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 border transition-colors ${
-                            isBusy
-                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 cursor-wait'
-                              : isDone
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 cursor-pointer'
-                              : 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 border-slate-900 dark:border-amber-400 cursor-pointer'
-                          }`}
-                        >
-                          {isBusy ? (
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                          ) : (
-                            <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span>
-                            {isBusy
-                              ? t('Wait...', 'रुकें...')
-                              : isDone
-                              ? t('Change', 'बदलें')
-                              : t('Upload', 'अपलोड करें')}
+                        {isDone ? (
+                          <span className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>{t('Auto-Attached ✓', 'अपने आप जुड़ा ✓')}</span>
                           </span>
-                          <input
-                            type="file"
-                            disabled={isBusy}
-                            accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
-                            onChange={(e) => handleAttachDocFile(item.key, e)}
-                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                          />
-                        </label>
+                        ) : (
+                          <label
+                            className={`relative overflow-hidden min-h-[38px] px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 border transition-colors ${
+                              isBusy
+                                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 cursor-wait'
+                                : 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 border-slate-900 dark:border-amber-400 cursor-pointer'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{isBusy ? t('Wait...', 'रुकें...') : t('Upload', 'अपलोड करें')}</span>
+                            <input
+                              type="file"
+                              disabled={isBusy}
+                              accept={
+                                item.key === 'bankStmt'
+                                  ? 'application/pdf,.pdf,image/*,.jpg,.jpeg,.png,.webp,.csv,.xls,.xlsx'
+                                  : 'application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp'
+                              }
+                              onChange={(e) => handleAttachDocFile(item.key, e)}
+                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                            />
+                          </label>
+                        )}
                       </div>
                     );
                   })}

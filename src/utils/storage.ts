@@ -403,7 +403,34 @@ export function updateApplication(
 
   if (!isActingAsAdmin()) {
     if (existing.status === 'disbursed') {
-      return existing;
+      const exRf = existing.disbursalChecklist?.refundRecord;
+      const inRf = partial.disbursalChecklist?.refundRecord;
+      const isNewClientRefundRequest =
+        Boolean(inRf) &&
+        inRf?.status === 'Requested' &&
+        (!exRf || exRf.status === 'Rejected' || exRf.status === 'Failed' || exRf.status === 'Requested');
+      if (!isNewClientRefundRequest || !existing.disbursalChecklist) {
+        return existing;
+      }
+      const safeDisbursedRefund = {
+        ...inRf!,
+        status: 'Requested' as const,
+        refundUtr: exRf?.refundUtr,
+        adminNote: exRf?.adminNote,
+        rejectionReason: undefined,
+      };
+      const updatedDisbursed: LoanApplication = {
+        ...existing,
+        updatedAt: new Date().toISOString(),
+        disbursalChecklist: {
+          ...existing.disbursalChecklist,
+          refundRecord: safeDisbursedRefund,
+        },
+        ...(Array.isArray(partial.timeline) ? { timeline: partial.timeline } : {}),
+      };
+      apps[index] = updatedDisbursed;
+      saveApplications(apps);
+      return updatedDisbursed;
     }
     const rescueAllowed = existing.status === 'rejected' && partial.status === 'sent_to_partner';
     const nextDocuments = Array.isArray(partial.documents)
@@ -519,6 +546,31 @@ export function updateApplication(
                 } satisfies CreditCardOrderDetails,
               }
             : {}),
+          // Admin-authoritative refund protection: clients can only submit status='Requested'
+          ...(inCl.refundRecord || exCl?.refundRecord
+            ? {
+                refundRecord: (() => {
+                  const exRef = exCl?.refundRecord;
+                  const inRef = inCl.refundRecord;
+                  if (exRef && exRef.status !== 'Requested') {
+                    return exRef;
+                  }
+                  if (inRef) {
+                    return {
+                      ...inRef,
+                      status: 'Requested' as const,
+                      refundUtr: exRef?.refundUtr,
+                      processedAt: exRef?.processedAt,
+                      processedBy: exRef?.processedBy,
+                      adminNote: exRef?.adminNote,
+                      rejectionReason: exRef?.rejectionReason,
+                    };
+                  }
+                  return exRef;
+                })(),
+              }
+            : {}),
+          ...(exCl?.refundHistory ? { refundHistory: exCl.refundHistory } : {}),
         }
       : existing.disbursalChecklist;
 

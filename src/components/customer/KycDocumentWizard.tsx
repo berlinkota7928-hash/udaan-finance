@@ -6,10 +6,15 @@ import {
 } from '../../types/loan';
 import {
   getAppConfig,
+  getApplications,
   getWebsiteConfig,
   updateApplication,
   updateRegisteredClient,
 } from '../../utils/storage';
+import {
+  collectAllClientDocuments,
+  isDocumentAlreadyUploaded,
+} from '../../utils/refundHelper';
 import { shouldShowRbi } from '../../utils/presentationFilter';
 import { verifySelfieKycApi } from '../../utils/webhookClient';
 import { formatDate, formatINR } from '../../utils/formatters';
@@ -65,7 +70,8 @@ interface ResolvedKycStep extends RequiredDocBlueprint {
 
 export function buildRequiredKycChecklist(
   client: RegisteredClient,
-  app?: LoanApplication
+  app?: LoanApplication,
+  allClientApps?: LoanApplication[]
 ): ResolvedKycStep[] {
   const empType = app?.financials.employmentType || client.employmentType;
   const loanType = app?.loanRequest.loanType || 'Personal Loan';
@@ -239,16 +245,19 @@ export function buildRequiredKycChecklist(
     });
   }
 
-  const existingAppDocs = app?.documents || [];
-  const existingClientDocs = client.kycDocuments || [];
-  const combinedDocs = [...existingAppDocs, ...existingClientDocs];
+  const activeAppDocs = app?.documents || [];
+  const unifiedDocs = collectAllClientDocuments(
+    client,
+    allClientApps && allClientApps.length > 0 ? allClientApps : getApplications(),
+    { phone: client.phone, email: client.email, pan: client.panNumber }
+  );
 
-  return blueprints.map((bp) => {
-    const matched = combinedDocs.find((d) => {
+  const matchInList = (list: DocumentItem[], bp: RequiredDocBlueprint) =>
+    list.find((d) => {
       const hay = `${d.name} ${d.fileName} ${d.category}`.toLowerCase();
       if (bp.key === 'aadhaar_front') {
         if (/aadhaar.*front|front.*aadhaar/.test(hay)) return true;
-        return (/aadhaar|aadhar|uid/.test(hay) && !/back/.test(hay));
+        return /aadhaar|aadhar|uid/.test(hay) && !/back/.test(hay);
       }
       if (bp.key === 'aadhaar_back') {
         return /aadhaar.*back|back.*aadhaar/.test(hay);
@@ -256,7 +265,18 @@ export function buildRequiredKycChecklist(
       return bp.matchKeywords.some((kw) => hay.includes(kw));
     });
 
-    if (matched) {
+  return blueprints.map((bp) => {
+    const activeMatch = matchInList(activeAppDocs, bp);
+    if (activeMatch?.status === 'Re-upload Requested') {
+      return {
+        ...bp,
+        existingDoc: activeMatch,
+        status: 'Re-upload Requested',
+      };
+    }
+
+    const matched = matchInList(unifiedDocs, bp) || activeMatch;
+    if (matched && matched.status !== 'Not Uploaded') {
       return {
         ...bp,
         existingDoc: matched,
@@ -347,7 +367,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
   );
 
   const steps = useMemo(
-    () => buildRequiredKycChecklist(client, activeApp),
+    () => buildRequiredKycChecklist(client, activeApp, clientApps),
     [client, activeApp]
   );
 
@@ -1097,7 +1117,7 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                   </div>
                 </div>
 
-                {!isVerified ? (
+                {!isDocumentAlreadyUploaded(step.status) ? (
                   <div
                     className="flex items-center gap-1.5"
                     onClick={(ev) => ev.stopPropagation()}
@@ -1106,8 +1126,6 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                       className={`flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                         isCardBusy
                           ? 'bg-amber-200 text-slate-900 cursor-wait'
-                          : isPendingReview
-                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                           : 'bg-slate-900 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-300 dark:text-slate-950'
                       }`}
                     >
@@ -1119,8 +1137,10 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                       <span>
                         {isCardBusy
                           ? t('Uploading...', 'अपलोड...')
-                          : isPendingReview
-                          ? t('Change File', 'फ़ोटो बदलें')
+                          : isReupload
+                          ? t('Re-upload Now', 'दोबारा अपलोड करें')
+                          : ['bank_stmt', 'biz_bank', 'pro_bank'].includes(step.key)
+                          ? t('Upload Statement PDF', 'बैंक स्टेटमेंट PDF')
                           : t('Upload Photo / PDF', 'फ़ोटो / PDF चुनें')}
                       </span>
                       <input
@@ -1129,6 +1149,8 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                         accept={
                           step.isSelfieStep
                             ? 'image/*'
+                            : ['bank_stmt', 'biz_bank', 'pro_bank'].includes(step.key)
+                            ? 'application/pdf,.pdf,image/*,.jpg,.jpeg,.png,.webp,.csv,.xls,.xlsx'
                             : 'image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp'
                         }
                         onChange={(ev) => {
@@ -1158,10 +1180,15 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                         : t('Options', 'विकल्प')}
                     </button>
                   </div>
-                ) : (
+                ) : isVerified ? (
                   <div className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
                     <Lock className="w-3 h-3" />
                     <span>{t('Locked & Verified by Admin', 'एडमिन द्वारा सत्यापित व लॉक')}</span>
+                  </div>
+                ) : (
+                  <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>{t('Already Uploaded · Auto-Fetched ✓', 'अपलोड है · अपने आप सेव ✓')}</span>
                   </div>
                 )}
               </div>
@@ -1270,6 +1297,31 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                 {currentStep.askPanInput && panInput && (
                   <span className="inline-block mt-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-mono font-bold text-emerald-900 dark:text-emerald-300">
                     Locked PAN: {panInput}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : currentStep.status === 'Pending Review' ? (
+            <div className="p-4 sm:p-5 rounded-2xl border border-emerald-300/80 dark:border-emerald-700/70 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <strong className="text-sm font-extrabold text-emerald-950 dark:text-emerald-200 block">
+                  {t(
+                    'Already Uploaded & Auto-Fetched Across All Loans ✓',
+                    'यह दस्तावेज़ पहले से अपलोड है और सभी लोन में अपने आप जुड़ जाएगा ✓'
+                  )}
+                </strong>
+                <p className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
+                  {t(
+                    'No need to upload this document again — it is securely saved in your KYC vault and automatically attached to new loan applications. Re-upload will only open if Admin requests a clearer copy.',
+                    'इसे दोबारा अपलोड करने की ज़रूरत नहीं है — यह आपके प्रोफाइल में सुरक्षित सेव है। केवल अगर एडमिन दोबारा मांगें तभी अपलोड बटन खुलेगा।'
+                  )}
+                </p>
+                {currentStep.askPanInput && panInput && (
+                  <span className="inline-block mt-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-mono font-bold text-emerald-900 dark:text-emerald-300">
+                    Saved PAN: {panInput}
                   </span>
                 )}
               </div>
@@ -1466,8 +1518,6 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                         <strong className="text-sm font-extrabold text-slate-900 dark:text-white block">
                           {uploading
                             ? t('Compressing & Uploading... Please Wait', 'अपलोड हो रहा है... कृपया 2 सेकंड रुकें')
-                            : currentStep.status === 'Pending Review'
-                            ? `Replace / Update ${currentStep.name}`
                             : currentStep.status === 'Re-upload Requested'
                             ? `Re-upload ${currentStep.name} (Enabled by Admin)`
                             : `1-Tap Upload: ${currentStep.name}`}
@@ -1492,6 +1542,8 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                             ? t('Uploading...', 'अपलोड जारी...')
                             : currentStep.isSelfieStep
                             ? t('Gallery Photo', 'गैलरी से फोटो')
+                            : ['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key)
+                            ? t('Upload Statement PDF', 'बैंक स्टेटमेंट PDF')
                             : t('Gallery / PDF', 'फोटो / PDF चुनें')}
                         </span>
                         <input
@@ -1501,6 +1553,8 @@ export const KycDocumentWizard: React.FC<KycDocumentWizardProps> = ({
                           accept={
                             currentStep.isSelfieStep
                               ? 'image/*'
+                              : ['bank_stmt', 'biz_bank', 'pro_bank'].includes(currentStep.key)
+                              ? 'application/pdf,.pdf,image/*,.jpg,.jpeg,.png,.webp,.csv,.xls,.xlsx'
                               : 'image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp'
                           }
                           onChange={handleSelectFile}

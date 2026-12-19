@@ -177,17 +177,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <>
                 <PWAInstallButton compact />
 
-                <button
-                  type="button"
-                  onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
-                  title="Switch English / हिंदी में देखें"
-                  className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <Languages className="w-3.5 h-3.5 text-[#082958] dark:text-amber-400 shrink-0" />
-                  <span className="sm:hidden">{lang === 'en' ? 'हिंदी' : 'EN'}</span>
-                  <span className="hidden sm:inline">{lang === 'en' ? 'हिंदी' : 'English'}</span>
-                </button>
-
                 {loggedInClient ? (
                   <button
                     onClick={() => setActiveCustomerTab('app')}

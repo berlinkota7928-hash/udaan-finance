@@ -37,6 +37,13 @@ import {
 } from '../../utils/formatters';
 import { PartnerLogo } from '../common/BankLogos';
 import { buildClientWhatsAppHref, buildClientWhatsAppMessage } from '../../utils/whatsappHelper';
+import {
+  buildRefundWhatsAppHref,
+  detectPaidFeesForApp,
+  downloadRefundVoucher,
+  getRefundStatusMeta,
+} from '../../utils/refundHelper';
+import { saveRefundRecordOnApplication } from '../../utils/refundStorage';
 import { emitFinTechWebhookEvent, sendTransactionalEmailApi } from '../../utils/webhookClient';
 import {
   AdminDocumentLightbox,
@@ -355,6 +362,41 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
           ? `₹${feeAmt} Payment Option ENABLED for client! Client can now see and pay ₹${feeAmt} in their portal.`
           : `₹${feeAmt} Payment Option hidden for this client.`
       );
+      setTimeout(() => setDecisionSavedMsg(null), 4000);
+    }
+  };
+
+  const handleToggleProcessingFeeOption = (enable: boolean) => {
+    const existingChecklist = currentApp.disbursalChecklist || {
+      pennyDropVerified: false,
+      eMandateStatus: 'Not Started' as const,
+    };
+    const nowIso = new Date().toISOString();
+    const tlEvent = {
+      id: `tl-${Date.now()}`,
+      timestamp: nowIso,
+      title: enable
+        ? 'Processing Fee Payment Option Enabled for Client ✓'
+        : 'Processing Fee Payment Option Hidden by Admin',
+      description: enable
+        ? 'Admin enabled the 3% + 18% GST Processing Fee Company QR payment step inside the customer My Loan Balance portal.'
+        : 'Admin paused/hidden the processing fee payment option for this file.',
+      actor: 'Udaan Finance Credit & Accounts Desk',
+      stage: currentApp.status,
+      isClientVisible: enable,
+    };
+
+    const updated = updateApplication(currentApp.id, {
+      disbursalChecklist: {
+        ...existingChecklist,
+        processingFeeEnabledByAdmin: enable,
+        processingFeeStatus: existingChecklist.processingFeeStatus || 'Pending Payment',
+      },
+      timeline: [tlEvent, ...currentApp.timeline],
+    });
+    if (updated) {
+      setCurrentApp(updated);
+      setDecisionSavedMsg(enable ? `Processing fee payment option enabled for client!` : `Processing fee payment option hidden.`);
       setTimeout(() => setDecisionSavedMsg(null), 4000);
     }
   };
@@ -1360,6 +1402,30 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                       )}
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleProcessingFeeOption(currentApp.disbursalChecklist?.processingFeeEnabledByAdmin === false ? true : false)
+                      }
+                      className={`px-3 py-1.5 font-black rounded-lg text-[11px] inline-flex items-center gap-1.5 transition-colors ${
+                        currentApp.disbursalChecklist?.processingFeeEnabledByAdmin !== false
+                          ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-400 dark:border-amber-700 hover:bg-rose-50 hover:text-rose-800'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-700 shadow-2xs'
+                      }`}
+                    >
+                      {currentApp.disbursalChecklist?.processingFeeEnabledByAdmin !== false ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                          <span>Processing Fee Option: ENABLED</span>
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>Enable Processing Fee Option for Client</span>
+                        </>
+                      )}
+                    </button>
+
                     {(currentApp.disbursalChecklist?.docFeeEnabledByAdmin ||
                       currentApp.disbursalChecklist?.docFeeStatus === 'Under Verification') &&
                       currentApp.disbursalChecklist?.docFeeStatus !== 'Verified Paid' && (
@@ -1888,6 +1954,134 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                         </>
                       )}
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* QUICK REFUND CONTROL CARD (ANY APPLICATION FILE) */}
+              {(() => {
+                const rf = currentApp.disbursalChecklist?.refundRecord;
+                const paidFees = detectPaidFeesForApp(currentApp);
+                const rfMeta = rf ? getRefundStatusMeta(rf.status) : null;
+                return (
+                  <div className="p-4 rounded-xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-300 dark:border-sky-800/70 text-xs space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-extrabold text-sky-950 dark:text-sky-200 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <Banknote className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                        <span>Customer Refund Control (Syncs to Client Profile)</span>
+                      </div>
+                      {rf && rfMeta && (
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${rfMeta.badgeClass}`}>
+                          {rfMeta.label} · {formatINR(rf.refundAmount)}
+                        </span>
+                      )}
+                    </div>
+                    {rf ? (
+                      <div className="space-y-2">
+                        <div className="text-[11px] text-slate-700 dark:text-slate-300">
+                          <strong className="font-mono">{rf.id}</strong> · {rf.feeType} · Mode: {rf.mode}
+                          {rf.refundUtr && <span className="font-mono text-emerald-700 dark:text-emerald-400"> · UTR: {rf.refundUtr}</span>}
+                          {rf.destinationUpi && <span> · To: {rf.destinationUpi}</span>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {rf.status !== 'Processed' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const { updatedApp } = saveRefundRecordOnApplication({
+                                  app: currentApp,
+                                  existingRefund: rf,
+                                  feeType: rf.feeType,
+                                  originalPaidAmount: rf.originalPaidAmount,
+                                  deductionAmount: rf.deductionAmount,
+                                  refundAmount: rf.refundAmount,
+                                  originalPaymentUtr: rf.originalPaymentUtr,
+                                  status: 'Processed',
+                                  mode: rf.mode,
+                                  destinationUpi: rf.destinationUpi,
+                                  destinationBankName: rf.destinationBankName,
+                                  destinationAccountMasked: rf.destinationAccountMasked,
+                                  destinationIfsc: rf.destinationIfsc,
+                                  refundUtr: rf.refundUtr || `UDNRFD${Date.now().toString().slice(-8)}`,
+                                  reason: rf.reason,
+                                  adminNote: rf.adminNote || 'Refund credited to customer account.',
+                                  actor: 'Udaan Finance Accounts Desk (Admin)',
+                                  notifyClient: true,
+                                });
+                                if (updatedApp) {
+                                  setCurrentApp(updatedApp);
+                                  setDecisionSavedMsg(`Refund ${rf.id} marked Processed & client notified!`);
+                                  setTimeout(() => setDecisionSavedMsg(null), 4000);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px]"
+                            >
+                              Mark Refund Credited ✓
+                            </button>
+                          )}
+                          <a
+                            href={buildRefundWhatsAppHref(rf)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-bold text-[11px]"
+                          >
+                            WhatsApp Update
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => downloadRefundVoucher(rf)}
+                            className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-bold text-[11px]"
+                          >
+                            Download Slip
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                          {paidFees.length > 0
+                            ? `Detected payment: ${paidFees[0].feeType} (${formatINR(paidFees[0].amount)}). No refund issued yet.`
+                            : 'No refund issued on this file yet. You can initiate one directly or from Refund Tools tab.'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const preset = paidFees[0] || {
+                              feeType: '₹999 Documentation Fee' as const,
+                              amount: currentApp.disbursalChecklist?.docFeeAmount || 999,
+                              utr: currentApp.disbursalChecklist?.docFeeUtr,
+                              payerUpi: currentApp.disbursalChecklist?.docFeePayerUpi,
+                            };
+                            const { updatedApp, refund } = saveRefundRecordOnApplication({
+                              app: currentApp,
+                              feeType: preset.feeType,
+                              originalPaidAmount: preset.amount,
+                              deductionAmount: 0,
+                              refundAmount: preset.amount,
+                              originalPaymentUtr: preset.utr,
+                              status: 'Initiated',
+                              mode: preset.payerUpi ? 'UPI' : 'IMPS',
+                              destinationUpi: preset.payerUpi,
+                              destinationBankName: currentApp.disbursalChecklist?.disbursalBankName,
+                              destinationAccountMasked: currentApp.disbursalChecklist?.bankAccountNumberMasked,
+                              destinationIfsc: currentApp.disbursalChecklist?.ifscCode,
+                              reason: `${preset.feeType} refund initiated by Accounts Desk.`,
+                              actor: 'Udaan Finance Accounts Desk (Admin)',
+                              expectedCreditDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                              notifyClient: true,
+                            });
+                            if (updatedApp) {
+                              setCurrentApp(updatedApp);
+                              setDecisionSavedMsg(`Refund ${refund.id} (${formatINR(refund.refundAmount)}) initiated & visible in Client Profile!`);
+                              setTimeout(() => setDecisionSavedMsg(null), 4000);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#082958] hover:bg-[#0B3573] text-amber-300 font-black text-[11px] shrink-0"
+                        >
+                          Initiate {paidFees[0] ? formatINR(paidFees[0].amount) : '₹999'} Refund →
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

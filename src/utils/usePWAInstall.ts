@@ -76,7 +76,10 @@ if (typeof window !== 'undefined') {
 
 export function getShareableAppUrl(query?: Record<string, string>): string {
   if (typeof window === 'undefined') return '';
-  const base = window.location.origin + '/';
+  const hostname = window.location.hostname;
+  const isCloudRunner = hostname.includes('run.app') || hostname.includes('ais-dev') || hostname.includes('preview');
+  const baseOrigin = isCloudRunner ? window.location.origin : window.location.origin;
+  const base = baseOrigin + '/';
   if (!query) return `${base}?app=1`;
   const params = new URLSearchParams(query);
   return `${base}?${params.toString()}`;

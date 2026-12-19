@@ -54,6 +54,8 @@ import { AdminSmsVaultPanel } from './AdminSmsVaultPanel';
 import { AdminCollectionPanel } from './AdminCollectionPanel';
 import { AdminActionInboxPanel } from './AdminActionInboxPanel';
 import { AdminCardOrdersPanel } from './AdminCardOrdersPanel';
+import { AdminRefundToolsPanel } from './AdminRefundToolsPanel';
+import { collectAllRefundRecords } from '../../utils/refundHelper';
 import { buildClientWhatsAppHref } from '../../utils/whatsappHelper';
 import {
   Search,
@@ -136,6 +138,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'action_inbox'
     | 'new_users'
     | 'card_orders'
+    | 'refund_tools'
     | 'pipeline'
     | 'collection_crm'
     | 'analytics_view'
@@ -1135,6 +1138,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('refund_tools')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'refund_tools'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-sky-50 dark:bg-sky-950/40 text-sky-950 dark:text-sky-300 border border-sky-300 dark:border-sky-600/50 hover:bg-sky-100'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>
+              Refund Tools ({collectAllRefundRecords(applications).length})
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('pipeline')}
             className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === 'pipeline'
@@ -1754,6 +1771,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             applications={applications}
             onRefresh={loadData}
             onOpenApplication={(app) => setSelectedApp(app)}
+          />
+        )}
+
+        {/* TAB 0D: ADMIN REFUND TOOLS & SETTLEMENT DESK */}
+        {activeTab === 'refund_tools' && (
+          <AdminRefundToolsPanel
+            applications={applications}
+            onRefresh={loadData}
+            onInspectApp={(app) => setSelectedApp(app)}
           />
         )}
 

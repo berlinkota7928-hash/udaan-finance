@@ -57,6 +57,8 @@ import {
 import { KycDocumentWizard, buildRequiredKycChecklist } from './KycDocumentWizard';
 import { DevicePushAlertCard } from './DevicePushAlertCard';
 import { HelpDeskFAQView } from './HelpDeskFAQView';
+import { RefundStatusView } from './RefundStatusView';
+import { collectClientRefundRecords, getRefundStatusMeta } from '../../utils/refundHelper';
 import {
   getBiometricPrefs,
   saveBiometricPrefs,
@@ -110,6 +112,7 @@ import {
   Clock,
   Unlock,
   Mail,
+  RotateCcw,
 } from 'lucide-react';
 
 /* ==================== LOCAL CLIENT PREFERENCES STORE ==================== */
@@ -806,6 +809,7 @@ export type HubScreen =
   | 'legal'
   | 'grievance_policy'
   | 'lending_partners'
+  | 'refund_status'
   | 'help';
 
 export interface HubViewRequest {
@@ -2106,8 +2110,23 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           </div>
         )}
 
-        {/* 3. Processing Fee Card OR ₹0 Zero Processing Fee Waiver Card */}
-        {!isDisbursed && (zeroFee || procFeeTotal === 0) ? (
+        {/* 3. Processing Fee Card OR Admin-Disabled Waiting State OR ₹0 Waiver Card */}
+        {!isDisbursed && checklist.processingFeeEnabledByAdmin === false && checklist.processingFeeStatus !== 'Verified Paid' ? (
+          <div className="bg-slate-50 dark:bg-slate-900/70 rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-6 space-y-2 text-xs shadow-2xs">
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400 block">
+              {t('Step 02 · Processing Fee Pending Desk Enablement', 'चरण 02 · प्रोसेसिंग फीस अभी चालू नहीं है')}
+            </span>
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+              {t('Processing Fee Payment Is Currently Paused by Admin', 'प्रोसेसिंग फीस भुगतान अभी एडमिन द्वारा रोका गया है')}
+            </h3>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              {t(
+                'Your file is with the underwriting desk. Once Admin enables the processing fee option for your application, the QR payment screen will appear here automatically.',
+                'आपकी फाइल जांच में है। जैसे ही एडमिन आपके लिए प्रोसेसिंग फीस का ऑप्शन चालू करेंगे, यहाँ भुगतान का QR अपने आप दिखने लगेगा।'
+              )}
+            </p>
+          </div>
+        ) : !isDisbursed && (zeroFee || procFeeTotal === 0) ? (
           <div className="bg-emerald-50/90 dark:bg-emerald-950/35 rounded-3xl border border-emerald-300 dark:border-emerald-700/70 p-5 sm:p-6 space-y-4 text-xs shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200 dark:border-emerald-800/60 pb-3">
               <div>
@@ -2529,6 +2548,21 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     );
   }
 
+  /* ==================== DEDICATED REFUND STATUS VIEW ==================== */
+  if (screen === 'refund_status') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4 pb-12 sm:pb-6">
+        {renderSubHeader(t('Refund Status & Receipts', 'रिफंड स्टेटस व रसीद'), 'account')}
+        <RefundStatusView
+          client={client}
+          clientApps={clientApps}
+          onAppUpdated={onAppUpdated}
+          onOpenSupport={() => setScreen('help')}
+        />
+      </div>
+    );
+  }
+
   /* ==================== CLEAN, UNCLUTTERED ACCOUNT HUB VIEW ==================== */
   if (screen === 'account') {
     const kycChecklist = buildRequiredKycChecklist(client, clientApps[0]);
@@ -2614,6 +2648,19 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             : t('Verified ✓', 'पूर्ण ✓'),
         icon: UploadCloud,
         visible: appCfg.showKycDocumentWizard !== false,
+      },
+      {
+        id: 'refund_status',
+        label: t('Refund Status & Receipts', 'रिफंड स्टेटस व रसीद'),
+        rightNote: (() => {
+          const allRefs = collectClientRefundRecords(clientApps);
+          if (allRefs.length === 0) return t('Check Status', 'चेक करें');
+          const latest = allRefs[0];
+          const meta = getRefundStatusMeta(latest.status);
+          return `${formatINR(latest.refundAmount)} · ${t(meta.label, meta.labelHi)}`;
+        })(),
+        icon: RotateCcw,
+        visible: true,
       },
       {
         id: 'my_upi',

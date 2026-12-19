@@ -799,6 +799,30 @@ function sanitizeClientApplicationUpdate(
     repaymentEnabledByAdmin: Boolean(existingChecklist.repaymentEnabledByAdmin),
     repaymentEnabledAt: existingChecklist.repaymentEnabledAt,
     ...(mergedCardOrder ? { cardOrder: mergedCardOrder } : {}),
+    ...(() => {
+      const exRef = existingChecklist.refundRecord as Record<string, unknown> | undefined;
+      const inRef = incomingChecklist.refundRecord as Record<string, unknown> | undefined;
+      if (exRef && String(exRef.status || '') !== 'Requested') {
+        return { refundRecord: exRef };
+      }
+      if (inRef) {
+        return {
+          refundRecord: {
+            ...inRef,
+            status: 'Requested',
+            refundUtr: exRef?.refundUtr,
+            processedAt: exRef?.processedAt,
+            processedBy: exRef?.processedBy,
+            adminNote: exRef?.adminNote,
+            rejectionReason: exRef?.rejectionReason,
+          },
+        };
+      }
+      return exRef ? { refundRecord: exRef } : {};
+    })(),
+    ...(Array.isArray(existingChecklist.refundHistory)
+      ? { refundHistory: existingChecklist.refundHistory }
+      : {}),
   };
 
   const rescueTransition =

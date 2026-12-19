@@ -1204,6 +1204,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
         action: () => openProfileTab(),
       },
       {
+        id: 'tool-refund-status',
+        title: t('Refund Status & Receipts', 'रिफंड स्टेटस व रसीदें'),
+        subtitle: t('Track ₹999 doc fee / processing fee refund UTR & receipts', 'रिफंड का स्टेटस, UTR और रसीद देखें'),
+        keywords: 'refund status money back 999 receipt utr cancel return',
+        action: () => openProfileTab('refund_status'),
+      },
+      {
         id: 'tool-credit-limit',
         title: t('Check Credit Limit (Lifetime Free Card)', 'क्रेडिट कार्ड लिमिट जांचें (Check Credit Limit)'),
         subtitle:
@@ -2042,34 +2049,20 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
           return (
           <div className="space-y-4">
 
-            {/* 1. CONTINUOUS VIDEO-LIKE HORIZONTAL MARQUEE OF ALL RBI LENDING PARTNERS (DIRECTLY BELOW SEARCH BAR) */}
+            {/* 1. COMPACT SINGLE-ROW PARTNERS MARQUEE (DIRECTLY BELOW SEARCH BAR) */}
             {showPartners && (
-            <div className="rounded-2xl bg-gradient-to-r from-[#07142B] via-[#0B2042] to-[#07142B] text-white border border-amber-400/35 shadow-sm py-2.5 overflow-hidden">
-              <div className="px-3.5 pb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Landmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="text-[11px] font-extrabold tracking-wide text-amber-200 uppercase truncate">
-                    {showRbi
-                      ? t('Official RBI Lending Partners', 'अधिकृत RBI लेंडिंग पार्टनर्स')
-                      : t('Official Lending Partners', 'अधिकृत लेंडिंग पार्टनर्स')}
-                  </span>
-                </div>
-                <span className="text-[10px] font-bold text-emerald-300 shrink-0">
-                  {t(`${partners.length} Active Banks & NBFCs`, `${partners.length} सक्रिय बैंक व NBFC`)}
-                </span>
-              </div>
-
+            <div className="rounded-xl bg-gradient-to-r from-[#07142B] via-[#0B2042] to-[#07142B] text-white border border-amber-400/30 shadow-xs py-1.5 overflow-hidden">
               <div className="udaan-marquee-wrap relative overflow-hidden">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-[#07142B] to-transparent z-10"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-[#07142B] to-transparent z-10"
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[#07142B] to-transparent z-10"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#07142B] to-transparent z-10"
                 />
 
-                <div className="udaan-marquee-track gap-2.5 px-2">
+                <div className="udaan-marquee-track gap-2 px-2">
                   {[...partners, ...partners].map((partner, idx) => (
                     <button
                       key={`${partner.id}-mq-${idx}`}
@@ -2081,18 +2074,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                           partner.name
                         )
                       }
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-amber-400/20 border border-white/15 hover:border-amber-400/60 transition-colors shrink-0 text-left"
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-amber-400/20 border border-white/15 hover:border-amber-400/50 transition-colors shrink-0 text-left"
                     >
                       <PartnerLogo partner={partner.name} size="sm" variant="icon" />
-                      <div className="leading-tight whitespace-nowrap">
-                        <strong className="text-[11px] sm:text-xs font-extrabold text-white block">
-                          {partner.name}
-                        </strong>
-                        <span className="text-[9.5px] font-mono font-semibold text-amber-300 block">
-                          {partner.interestRange}
-                          {canShowCibil ? ` · CIBIL ${partner.minCibil}+` : showRbi ? ' · RBI Partner' : ' · Partner'}
-                        </span>
-                      </div>
+                      <span className="text-[11px] font-extrabold text-white whitespace-nowrap">
+                        {partner.name}
+                      </span>
+                      <span className="text-[9.5px] font-mono font-semibold text-amber-300 whitespace-nowrap">
+                        {partner.interestRange}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -2100,251 +2090,95 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             </div>
             )}
 
-            {/* Top Check Eligibility Strip removed per streamlined Home layout */}
-
-            {/* NEW USER GUIDED 3-STEP ONBOARDING CHECKLIST (ADMIN-CONTROLLED) */}
-            {appConfig.showNewUserGuideChecklist !== false &&
-              (clientApps.length === 0 ||
-                !client.panNumber ||
-                !client.city?.trim() ||
-                client.profileCompleted === false) &&
+            {/* 2. COMPACT UNIFIED SETUP & KYC ACTION STRIP (HIDDEN AUTOMATICALLY ONCE ALL DOCS & PROFILE ARE DONE) */}
+            {(appConfig.showNewUserGuideChecklist !== false || appConfig.showKycDocumentWizard !== false) &&
               (() => {
                 const step1Done = Boolean(client.panNumber && client.city?.trim() && client.profileCompleted !== false);
-                const kycSlotsCheck = buildRequiredKycChecklist(client, clientApps[0]);
-                const kycUploadedCount = kycSlotsCheck.filter(
-                  (s) => s.status === 'Pending Review' || s.status === 'Verified'
-                ).length;
-                const step2Done = kycUploadedCount === kycSlotsCheck.length && kycSlotsCheck.length > 0;
-                const step3Done = clientApps.length > 0;
-                const completedStepCount = [step1Done, step2Done, step3Done].filter(Boolean).length;
-
-                return (
-                  <div className="rounded-2xl border border-amber-300 dark:border-amber-600/50 bg-gradient-to-br from-[#FFFDF6] via-white to-[#FFF4D6] dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/25 p-4 space-y-3 shadow-2xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <strong className="text-xs sm:text-sm font-black text-slate-950 dark:text-white block">
-                          {t(
-                            'Quick 3-Step Loan Guide — Easy Start for New Users',
-                            'नए ग्राहक के लिए आसान 3-स्टेप गाइड — बिना कन्फ्यूजन लोन पाएं'
-                          )}
-                        </strong>
-                        <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                          {t(
-                            'Tap any step below to finish your profile, upload documents, and apply.',
-                            'नीचे किसी भी स्टेप पर टैप करके प्रोफाइल पूरा करें, दस्तावेज़ अपलोड करें और लोन अप्लाई करें।'
-                          )}
-                        </span>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 font-mono font-black text-[11px] shrink-0 whitespace-nowrap tabular-nums">
-                        {completedStepCount}/3 {t('Done', 'पूर्ण')}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => openProfileTab('account', true)}
-                        className={`min-h-[56px] p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                          step1Done
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700'
-                            : 'bg-white dark:bg-slate-800/80 border-amber-300 dark:border-amber-600/60 hover:border-amber-500'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
-                            {t('Step 1 · Profile & PAN', 'स्टेप 1 · प्रोफाइल व PAN')}
-                          </span>
-                          <strong className="text-xs font-extrabold text-slate-900 dark:text-white block truncate">
-                            {step1Done
-                              ? t('PAN & City Saved ✓', 'PAN व शहर सेव ✓')
-                              : t('Add PAN, City & Work →', 'PAN, शहर व काम लिखें →')}
-                          </strong>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openProfileTab('kyc_wizard')}
-                        className={`min-h-[56px] p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                          step2Done
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700'
-                            : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
-                            {t('Step 2 · Upload KYC', 'स्टेप 2 · दस्तावेज़ अपलोड')}
-                          </span>
-                          <strong className="text-xs font-extrabold text-slate-900 dark:text-white block truncate">
-                            {step2Done
-                              ? t('All Docs Uploaded ✓', 'सभी दस्तावेज़ अपलोड ✓')
-                              : t(
-                                  `Upload Docs (${kycUploadedCount}/${kycSlotsCheck.length}) →`,
-                                  `दस्तावेज़ अपलोड (${kycUploadedCount}/${kycSlotsCheck.length}) →`
-                                )}
-                          </strong>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onApplyProduct(
-                            'Personal Loan',
-                            Math.min(client.preApprovedLimit || 300000, 500000),
-                            showPartners ? client.preferredPartner : 'Best Match'
-                          )
-                        }
-                        className={`min-h-[56px] p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                          step3Done
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700'
-                            : 'bg-gradient-to-r from-amber-300 to-amber-400 text-slate-950 border-amber-500/50 hover:brightness-105'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <span
-                            className={`text-[10px] font-black uppercase tracking-wider block ${
-                              step3Done ? 'text-emerald-800 dark:text-emerald-300' : 'text-slate-900'
-                            }`}
-                          >
-                            {t('Step 3 · Loan Request', 'स्टेप 3 · लोन आवेदन')}
-                          </span>
-                          <strong className={`text-xs font-black block truncate ${step3Done ? 'text-slate-900 dark:text-white' : 'text-slate-950'}`}>
-                            {step3Done
-                              ? t(`${clientApps.length} Loan Submitted ✓`, `${clientApps.length} आवेदन सबमिट ✓`)
-                              : t('Apply in 2 Minutes →', '2 मिनट में अप्लाई करें →')}
-                          </strong>
-                        </div>
-                        <ChevronRight className={`w-4 h-4 shrink-0 ${step3Done ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-950'}`} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-
-            {/* Top Home GPS Shield Card removed — GPS permission runs cleanly on app open & loan apply */}
-
-            {/* DIRECT HOME KYC DOCUMENTS QUICK UPLOAD CARD (ZERO-CONFUSION) */}
-            {appConfig.showKycDocumentWizard !== false &&
-              (() => {
-                const kycSlots = buildRequiredKycChecklist(client, clientApps[0]);
+                const kycSlots = buildRequiredKycChecklist(client, clientApps[0], clientApps);
                 const completedSlots = kycSlots.filter(
                   (s) => s.status === 'Pending Review' || s.status === 'Verified'
                 ).length;
                 const reuploadCount = kycSlots.filter(
                   (s) => s.status === 'Re-upload Requested'
                 ).length;
-                const pendingCount = kycSlots.length - completedSlots;
-                const allKycDone = pendingCount === 0;
+                const pendingSlots = Math.max(0, kycSlots.length - completedSlots);
+                const allKycDone = pendingSlots === 0 && reuploadCount === 0;
+                const needsProfile = !step1Done && appConfig.showNewUserGuideChecklist !== false;
+                const needsKyc = (!allKycDone) && appConfig.showKycDocumentWizard !== false;
+
+                if (!needsProfile && !needsKyc) {
+                  return null;
+                }
 
                 return (
                   <div
-                    className={`rounded-2xl border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-2xs ${
+                    className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs ${
                       reuploadCount > 0
                         ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800'
-                        : allKycDone
-                        ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-800'
-                        : 'bg-gradient-to-r from-amber-50 via-white to-amber-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/25 border-amber-300/90 dark:border-amber-700/60'
+                        : 'bg-gradient-to-r from-[#FFFDF6] to-[#FFF4D6] dark:from-slate-900 dark:to-amber-950/25 border-amber-300/80 dark:border-amber-700/60'
                     }`}
                   >
-                    <div className="min-w-0 space-y-2">
-                      <div className="flex items-start gap-2.5">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                            reuploadCount > 0
-                              ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
-                              : allKycDone
-                              ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
-                          }`}
-                        >
-                          <FileText className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <strong className="text-slate-900 dark:text-white font-extrabold block">
-                            {reuploadCount > 0
-                              ? t(
-                                  `Re-upload Needed (${reuploadCount} Doc) · KYC Documents`,
-                                  `कृपया ${reuploadCount} दस्तावेज़ दोबारा अपलोड करें`
-                                )
-                              : allKycDone
-                              ? t(
-                                  `All KYC Docs Uploaded (${completedSlots}/${kycSlots.length}) ✓`,
-                                  `सभी KYC दस्तावेज़ अपलोड हो चुके हैं (${completedSlots}/${kycSlots.length}) ✓`
-                                )
-                              : t(
-                                  `Upload KYC Docs (${completedSlots}/${kycSlots.length}) — PAN, Aadhaar Front/Back, Selfie & Bank`,
-                                  `KYC दस्तावेज़ अपलोड करें (${completedSlots}/${kycSlots.length}) — PAN, आधार आगे/पीछे, सेल्फी व बैंक`
-                                )}
-                          </strong>
-                          <span className="text-[11px] text-slate-600 dark:text-slate-300 block mt-0.5">
-                            {allKycDone
-                              ? t(
-                                  'Tap to view or replace any uploaded document anytime.',
-                                  'अपने अपलोड दस्तावेज़ देखने या बदलने के लिए टैप करें।'
-                                )
-                              : t(
-                                  'Tap button to upload each document in its separate labelled box.',
-                                  'हर दस्तावेज़ के लिए अलग साफ़ बॉक्स बना है — बटन दबाकर 1 टैप में अपलोड करें।'
-                                )}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 pl-11 sm:pl-0">
-                        {kycSlots.map((slot) => {
-                          const ok = slot.status === 'Pending Review' || slot.status === 'Verified';
-                          const warn = slot.status === 'Re-upload Requested';
-                          const shortTitle =
-                            slot.key === 'pan'
-                              ? 'PAN'
-                              : slot.key === 'aadhaar_front'
-                              ? t('Aadhaar Front', 'आधार आगे')
-                              : slot.key === 'aadhaar_back'
-                              ? t('Aadhaar Back', 'आधार पीछे')
-                              : slot.isSelfieStep
-                              ? t('Selfie', 'सेल्फी')
-                              : slot.category === 'Banking'
-                              ? t('Bank Stmt', 'बैंक')
-                              : t('Income', 'सैलरी/ITR');
-                          return (
-                            <span
-                              key={slot.key}
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                                slot.status === 'Verified'
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                                  : ok
-                                  ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                                  : warn
-                                  ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
-                                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              {shortTitle} {slot.status === 'Verified' ? '✓✓' : ok ? '✓' : warn ? '!' : '·'}
-                            </span>
-                          );
-                        })}
-                      </div>
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <FileText
+                        className={`w-4 h-4 shrink-0 ${
+                          reuploadCount > 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      />
+                      <span className="font-bold text-slate-900 dark:text-white truncate">
+                        {reuploadCount > 0
+                          ? t(
+                              `${reuploadCount} KYC Doc Re-upload Requested`,
+                              `${reuploadCount} दस्तावेज़ दोबारा अपलोड करें`
+                            )
+                          : needsProfile && needsKyc
+                          ? t(
+                              `Complete Profile & KYC (${completedSlots}/${kycSlots.length} Docs Ready)`,
+                              `प्रोफाइल व KYC पूरा करें (${completedSlots}/${kycSlots.length} अपलोड)`
+                            )
+                          : needsProfile
+                          ? t(
+                              'Finish Profile (PAN & City) to Unlock Fast Approval',
+                              'तेज़ अप्रूवल के लिए PAN व शहर सेव करें'
+                            )
+                          : t(
+                              `Upload Remaining KYC Docs (${completedSlots}/${kycSlots.length})`,
+                              `बाकी KYC दस्तावेज़ अपलोड करें (${completedSlots}/${kycSlots.length})`
+                            )}
+                      </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openProfileTab('kyc_wizard')}
-                      className={`min-h-[40px] px-4 py-2 rounded-xl font-extrabold text-xs shrink-0 transition-colors ${
-                        allKycDone
-                          ? 'bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50'
-                          : 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 hover:bg-slate-800'
-                      }`}
-                    >
-                      {allKycDone
-                        ? t('View Docs →', 'दस्तावेज़ देखें →')
-                        : t('Upload Docs Now →', 'दस्तावेज़ अपलोड करें →')}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {needsProfile && (
+                        <button
+                          type="button"
+                          onClick={() => openProfileTab('account', true)}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-600 text-slate-900 dark:text-amber-200 font-extrabold text-[11px] hover:bg-amber-50 transition-colors"
+                        >
+                          {t('Profile', 'प्रोफाइल')}
+                        </button>
+                      )}
+                      {needsKyc && (
+                        <button
+                          type="button"
+                          onClick={() => openProfileTab('kyc_wizard')}
+                          className={`min-h-[32px] px-3 py-1 rounded-lg font-extrabold text-[11px] transition-colors ${
+                            reuploadCount > 0
+                              ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                              : 'bg-slate-900 dark:bg-amber-400 text-amber-300 dark:text-slate-950 hover:bg-slate-800'
+                          }`}
+                        >
+                          {reuploadCount > 0
+                            ? t('Re-upload →', 'दोबारा अपलोड →')
+                            : t('Upload KYC →', 'KYC अपलोड →')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })()}
+
 
             {/* PROMINENT ₹999 COMPANY QR PAYMENT BANNER (UNLOCKED BY ADMIN OR GLOBAL PRE-APPROVAL) */}
             {(() => {

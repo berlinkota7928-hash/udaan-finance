@@ -124,6 +124,8 @@ export interface DisbursalChecklist {
   processingFeePayerUpi?: string;
   processingFeePaidAt?: string;
   processingFeeVerifiedAt?: string;
+  processingFeeEnabledByAdmin?: boolean;
+  processingFeeEnabledAt?: string;
   transferEnabledByAdmin?: boolean;
   transferEnabledAt?: string;
   transferRequestedAt?: string;
@@ -133,6 +135,66 @@ export interface DisbursalChecklist {
   repaymentEnabledAt?: string;
   // Credit Card Physical Order & ₹499 Delivery Fee Workflow
   cardOrder?: CreditCardOrderDetails;
+  // Refund Tracking & Admin Refund Tools
+  refundRecord?: RefundRecord;
+  refundHistory?: RefundRecord[];
+}
+
+export type RefundStatus =
+  | 'Requested'
+  | 'Under Review'
+  | 'Approved'
+  | 'Initiated'
+  | 'Processed'
+  | 'Failed'
+  | 'Rejected';
+
+export type RefundFeeType =
+  | '₹999 Documentation Fee'
+  | 'Processing Fee'
+  | 'Card Delivery Fee'
+  | 'Excess EMI / Overpayment'
+  | 'Security / Other Fee';
+
+export type RefundMode = 'UPI' | 'IMPS' | 'NEFT' | 'Original Source';
+
+export interface RefundTimelineEvent {
+  id: string;
+  status: RefundStatus;
+  title: string;
+  note?: string;
+  actor: string;
+  timestamp: string;
+}
+
+export interface RefundRecord {
+  id: string;
+  applicationId: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  feeType: RefundFeeType;
+  originalPaidAmount: number;
+  deductionAmount: number;
+  refundAmount: number;
+  originalPaymentUtr?: string;
+  status: RefundStatus;
+  mode: RefundMode;
+  destinationUpi?: string;
+  destinationBankName?: string;
+  destinationAccountMasked?: string;
+  destinationIfsc?: string;
+  refundUtr?: string;
+  reason: string;
+  adminNote?: string;
+  rejectionReason?: string;
+  expectedCreditDate?: string;
+  requestedAt: string;
+  updatedAt: string;
+  processedAt?: string;
+  processedBy?: string;
+  timeline: RefundTimelineEvent[];
 }
 
 export type CardApprovalStage = 'Apply' | 'Under Process' | 'Document Verification' | 'Approved';
