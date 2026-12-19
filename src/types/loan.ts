@@ -493,6 +493,7 @@ export interface AppAdminConfig {
   skipBiometricOnFreshLogin?: boolean;
   requireOnboardingVerificationGate?: boolean;
   showGpsCardOnHome?: boolean;
+  showFooterInApp?: boolean;
   showKycDocumentWizard?: boolean;
   showNewUserGuideChecklist?: boolean;
   allowProfileEditAfterLogin?: boolean;

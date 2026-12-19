@@ -1833,22 +1833,19 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
           </div>
         )}
 
-        {/* 1. Private Reserve Sanctioned Loan Balance Wallet Card */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#FFFDF8] via-[#FEF7DE] to-[#FBEBB6]/85 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/40 text-slate-950 dark:text-white rounded-3xl border-2 border-amber-300/90 dark:border-amber-500/45 ring-1 ring-inset ring-white/85 dark:ring-amber-300/10 p-5 sm:p-7 space-y-5 shadow-md">
-          <div className="pointer-events-none -right-14 -top-14 absolute w-52 h-52 rounded-full bg-amber-300/20 dark:bg-amber-500/10 blur-2xl" />
-          <div className="pointer-events-none -left-10 -bottom-12 absolute w-40 h-40 rounded-full bg-white/45 dark:bg-amber-400/5 blur-xl" />
-
+        {/* 1. Private Reserve Sanctioned Loan Balance Wallet Card (Calm Ghee / Ivory Cream) */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#FBF8EE] via-[#F7F1E2] to-[#EFE6D2] dark:from-[#161B22] dark:via-[#181E26] dark:to-[#1F242B] text-[#1E242B] dark:text-white rounded-3xl border border-[#DFD2B5] dark:border-[#3A352A] p-5 sm:p-7 space-y-5 shadow-sm">
           {/* Top Bank Crest & Live Status */}
           <div className="relative flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center shadow-xs border border-amber-300 shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#EFE4CA] dark:bg-[#3A3122] text-[#7A5918] dark:text-[#D9BD7D] flex items-center justify-center border border-[#DFCFA8] dark:border-[#524632] shrink-0">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-900 dark:text-amber-400 block">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#7A6232] dark:text-[#D4B878] block">
                   {t('Udaan Reserve Escrow Wallet', 'उड़ान रिज़र्व एस्क्रो वॉलेट')}
                 </span>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block">
+                <span className="text-xs font-bold text-[#3F3A30] dark:text-slate-200 truncate block">
                   {showPartners && activeBalanceApp.assignedPartner !== 'Unassigned'
                     ? activeBalanceApp.assignedPartner
                     : 'Udaan Credit Desk'}{' '}
@@ -1858,20 +1855,18 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             </div>
 
             <span
-              className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wide border shrink-0 inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wide border shrink-0 inline-flex items-center gap-1.5 ${
                 isDisbursed
-                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                  ? 'bg-[#235E45] text-white border-[#1C4D38]'
                   : transferEnabled
-                  ? 'bg-emerald-100/95 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-300 border-emerald-300 dark:border-emerald-400/50'
-                  : checklist.processingFeeStatus === 'Under Verification'
-                  ? 'bg-white/90 dark:bg-amber-400/20 text-amber-900 dark:text-amber-300 border-amber-400'
-                  : 'bg-white/85 dark:bg-amber-400/15 text-amber-950 dark:text-amber-300 border-amber-400/70'
+                  ? 'bg-[#EAF3ED] dark:bg-emerald-950/60 text-[#21593F] dark:text-emerald-300 border-[#BFD8C8] dark:border-emerald-700/60'
+                  : 'bg-[#FCFBF7] dark:bg-slate-800/80 text-[#7A5918] dark:text-[#D9BD7D] border-[#DFD2B5] dark:border-[#4A4131]'
               }`}
             >
               {isDisbursed || transferEnabled ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+                <Clock className="w-3.5 h-3.5 shrink-0" />
               )}
               {isDisbursed
                 ? t('Credited to Bank ✓', 'बैंक में जमा ✓')
@@ -1885,11 +1880,11 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             </span>
           </div>
 
-          {/* Escrow Balance Box with Green Rs Amount */}
-          <div className="relative rounded-2xl bg-gradient-to-br from-[#FFFDF7] via-[#FEF9E6] to-[#FDEFC8]/85 dark:from-amber-950/35 dark:via-slate-900/90 dark:to-amber-900/25 border-2 border-amber-300/90 dark:border-amber-400/40 ring-1 ring-inset ring-white/85 dark:ring-amber-300/10 p-4 sm:p-5 space-y-2.5 shadow-xs">
+          {/* Escrow Balance Box with Calm Forest Sage Amount */}
+          <div className="relative rounded-2xl bg-[#FCFBF7] dark:bg-slate-900/80 border border-[#E5DAC2] dark:border-[#3A352A] p-4 sm:p-5 space-y-2.5 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-900 dark:text-amber-300">
-                <Landmark className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6E5423] dark:text-[#D9BD7D]">
+                <Landmark className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {isDisbursed
                     ? t('Disbursed to Linked Bank Account', 'बैंक खाते में सफलतापूर्वक ट्रांसफर')
@@ -1898,20 +1893,20 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                     : t('Escrow Balance Awaiting Transfer Release', 'बैंक ट्रांसफर रिलीज़ के लिए तैयार')}
                 </span>
               </div>
-              <span className="text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-950/60 border border-amber-300/80 dark:border-amber-500/30 px-2.5 py-0.5 rounded-lg">
+              <span className="text-[11px] font-mono font-semibold text-[#5E5545] dark:text-slate-300 bg-[#F4EEE0] dark:bg-slate-950/60 border border-[#E2D6BA] dark:border-slate-700 px-2.5 py-0.5 rounded-lg">
                 Ref: {activeBalanceApp.sanctionDetails.sanctionLetterNo}
               </span>
             </div>
 
             <div className="pt-1 space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6C6353] dark:text-slate-400 block">
                 {t('Available Sanctioned Balance', 'उपलब्ध स्वीकृत लोन बैलेंस')}
               </span>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                  Rs
+                <span className="text-sm font-bold text-[#21593F] dark:text-emerald-400">
+                  ₹
                 </span>
-                <strong className="text-2xl sm:text-[34px] font-black font-mono text-emerald-700 dark:text-emerald-400 tabular-nums tracking-tight leading-none">
+                <strong className="text-2xl sm:text-[34px] font-extrabold font-mono text-[#21593F] dark:text-emerald-300 tabular-nums tracking-tight leading-none">
                   {sanctionedAmt.toLocaleString('en-IN')}
                 </strong>
               </div>
@@ -2101,7 +2096,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 <button
                   type="submit"
                   disabled={balBankBusy}
-                  className="w-full min-h-[44px] py-2 bg-gradient-to-r from-[#FBBF24] via-[#F59E0B] to-[#D97706] hover:from-[#F59E0B] hover:to-[#B45309] border border-amber-500/50 text-slate-950 font-black rounded-xl transition-all shadow-xs"
+                  className="w-full min-h-[44px] py-2 bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 font-bold rounded-xl transition-colors shadow-2xs"
                 >
                   {balBankBusy ? 'Verifying via NPCI...' : 'Save & Verify Receiving Bank Account ✓'}
                 </button>
@@ -2198,55 +2193,55 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
             </div>
 
             {/* Fee Calculation Breakdown Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-gradient-to-r from-[#FFFDF7] via-[#FFF8E4] to-[#FEF2C7]/80 dark:from-amber-950/35 dark:to-slate-900 border border-amber-300/80 dark:border-amber-500/35">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-[#FAF6EC] dark:bg-slate-800/70 border border-[#E5DAC2] dark:border-slate-700">
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 block">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-[#6C6353] dark:text-slate-400 block">
                   Loan Balance
                 </span>
-                <strong className="font-mono font-bold text-sm text-slate-900 dark:text-white tabular-nums">
+                <strong className="font-mono font-bold text-sm text-[#1E242B] dark:text-white tabular-nums">
                   {formatINR(sanctionedAmt)}
                 </strong>
               </div>
-              <div className="sm:border-l sm:border-amber-200/80 dark:sm:border-amber-800/40 sm:pl-3">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 block">
+              <div className="sm:border-l sm:border-[#E2D6BA] dark:sm:border-slate-700 sm:pl-3">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-[#6C6353] dark:text-slate-400 block">
                   Processing (3%)
                 </span>
-                <strong className="font-mono font-bold text-sm text-slate-900 dark:text-white tabular-nums">
+                <strong className="font-mono font-bold text-sm text-[#1E242B] dark:text-white tabular-nums">
                   {formatINR(procFeeBase)}
                 </strong>
               </div>
-              <div className="sm:border-l sm:border-amber-200/80 dark:sm:border-amber-800/40 sm:pl-3">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 block">
+              <div className="sm:border-l sm:border-[#E2D6BA] dark:sm:border-slate-700 sm:pl-3">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-[#6C6353] dark:text-slate-400 block">
                   GST (18% on Fee)
                 </span>
-                <strong className="font-mono font-bold text-sm text-slate-900 dark:text-white tabular-nums">
+                <strong className="font-mono font-bold text-sm text-[#1E242B] dark:text-white tabular-nums">
                   {formatINR(procFeeGst)}
                 </strong>
               </div>
-              <div className="sm:border-l sm:border-amber-300/80 dark:sm:border-amber-700/50 sm:pl-3">
-                <span className="text-[10px] font-black uppercase tracking-wide text-amber-900 dark:text-amber-300 block">
+              <div className="sm:border-l sm:border-[#D9C9A3] dark:sm:border-slate-600 sm:pl-3">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-[#7A5918] dark:text-[#D9BD7D] block">
                   Total Payable QR
                 </span>
-                <strong className="font-mono font-black text-base text-slate-950 dark:text-amber-300 tabular-nums">
+                <strong className="font-mono font-extrabold text-base text-[#1E242B] dark:text-[#E5C989] tabular-nums">
                   {formatINR(procFeeTotal)}
                 </strong>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-              {/* Official Company Payment QR Pedestal */}
-              <div className="lg:col-span-5 bg-gradient-to-br from-[#FFFDF8] via-[#FDF4D7] to-[#FAE29C]/90 dark:from-slate-950 dark:to-slate-900 text-slate-950 dark:text-white rounded-2xl p-4 border border-amber-300/90 dark:border-amber-500/40 ring-1 ring-inset ring-white/80 dark:ring-amber-300/10 space-y-3 shadow-xs">
+              {/* Official Company Payment QR Pedestal (Calm Ghee Cream) */}
+              <div className="lg:col-span-5 bg-gradient-to-br from-[#FBF8EE] via-[#F5EEE0] to-[#EDE3CC] dark:from-slate-950 dark:to-slate-900 text-[#1E242B] dark:text-white rounded-2xl p-4 border border-[#DFD2B5] dark:border-[#3A352A] space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-black tracking-wider text-amber-900 dark:text-amber-400 flex items-center gap-1.5">
+                  <span className="font-bold tracking-wider text-[#7A5918] dark:text-[#D9BD7D] flex items-center gap-1.5">
                     <QrCode className="w-3.5 h-3.5" />
                     <span>OFFICIAL TREASURY QR</span>
                   </span>
-                  <span className="font-mono font-black text-slate-950 dark:text-white tabular-nums">
+                  <span className="font-mono font-extrabold text-[#1E242B] dark:text-white tabular-nums">
                     {formatINR(procFeeTotal)}
                   </span>
                 </div>
 
-                <div className="w-40 h-40 mx-auto bg-white rounded-2xl p-2.5 flex items-center justify-center border-2 border-amber-400/90 overflow-hidden shadow-sm">
+                <div className="w-40 h-40 mx-auto bg-white rounded-2xl p-2.5 flex items-center justify-center border border-[#D9C9A3] overflow-hidden shadow-2xs">
                   {appCfg.companyPaymentQrImage ? (
                     <img
                       src={appCfg.companyPaymentQrImage}
@@ -2382,7 +2377,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                     <button
                       type="submit"
                       disabled={procFeeBusy}
-                      className="w-full min-h-[46px] py-2.5 bg-gradient-to-r from-[#FBBF24] via-[#F59E0B] to-[#D97706] hover:from-[#F59E0B] hover:to-[#B45309] border border-amber-500/45 text-slate-950 font-black text-xs rounded-xl transition-all shadow-xs"
+                      className="w-full min-h-[46px] py-2.5 bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 font-bold text-xs rounded-xl transition-colors shadow-2xs"
                     >
                       {procFeeBusy
                         ? 'Submitting UTR...'
@@ -2743,10 +2738,10 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       if (rows.length === 0) return null;
       return (
         <section className="space-y-2">
-          <h3 className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <h3 className="px-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-900/80 dark:text-amber-300/90">
             {heading}
           </h3>
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden shadow-2xs">
+          <div className="bg-gradient-to-r from-[#FFFDF7] via-[#FFF6D6]/85 to-[#FDE68A]/45 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 rounded-2xl border border-amber-300/85 dark:border-amber-400/35 divide-y divide-amber-200/70 dark:divide-slate-800/80 overflow-hidden shadow-xs">
             {rows.map((row) => {
               const Icon = row.icon;
               return (
@@ -2754,23 +2749,23 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                   key={row.id}
                   type="button"
                   onClick={() => handleHubRowClick(row.id)}
-                  className="group w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left"
+                  className="group w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FEF3C7]/70 dark:hover:bg-slate-800/60 transition-colors text-left"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-slate-800 text-amber-800 dark:text-amber-400 border border-amber-200/70 dark:border-slate-700 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100/90 dark:bg-slate-800 text-amber-900 dark:text-amber-300 border border-amber-300/80 dark:border-slate-700 flex items-center justify-center shrink-0">
                       <Icon className="w-4 h-4" />
                     </div>
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    <span className="text-sm font-bold text-slate-950 dark:text-slate-100 truncate">
                       {row.label}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {row.rightNote && (
-                      <span className="text-xs font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <span className="text-xs font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-400">
                         {row.rightNote}
                       </span>
                     )}
-                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all" />
+                    <ChevronRight className="w-4 h-4 text-amber-700/70 group-hover:text-amber-900 group-hover:translate-x-0.5 transition-all" />
                   </div>
                 </button>
               );
@@ -2782,49 +2777,51 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
     return (
       <div className="max-w-2xl mx-auto space-y-5 pb-12 sm:pb-6">
-        {/* Clean Midnight Navy Member Identity Card */}
+        {/* Calm Warm Ivory & Sage Member Identity Card (Apple-style typography) */}
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
-          className="rounded-3xl bg-gradient-to-br from-[#07142B] via-[#0B1E3E] to-[#122952] text-white border border-amber-400/30 shadow-lg overflow-hidden"
+          className="font-apple rounded-[24px] bg-gradient-to-br from-[#FBF8EE] via-[#F6EFE0] to-[#EFE6D2] dark:from-[#211E18] dark:via-[#26221B] dark:to-[#1C1A15] text-[#1D1D1F] dark:text-[#F5F5F7] border border-[#E4D9C2] dark:border-[#3A3327] shadow-[0_1px_2px_rgba(30,24,14,0.04),0_8px_24px_rgba(120,96,50,0.07)] overflow-hidden"
         >
-          <div className="p-5 space-y-4">
+          <div className="p-5 sm:p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FDE047] via-[#FBBF24] to-[#D97706] text-[#07142B] font-black text-base flex items-center justify-center shadow-xs shrink-0">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#2B6E52] to-[#1D4E39] text-[#FBF8EE] font-semibold tracking-tight text-[16px] flex items-center justify-center shadow-[0_2px_8px_rgba(35,94,69,0.22)] shrink-0">
                   {(client.firstName?.[0] || 'U').toUpperCase()}
                   {(client.lastName?.[0] || '').toUpperCase()}
                 </div>
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base sm:text-lg font-black text-white truncate">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h2 className="text-[19px] sm:text-[21px] font-semibold tracking-[-0.022em] leading-tight text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
                       {`${client.firstName} ${client.lastName || ''}`.trim()}
                     </h2>
                     <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-bold shrink-0 ${
-                        client.kycStatus === 'Verified' ? 'text-emerald-300' : 'text-amber-300'
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-[-0.005em] border shrink-0 ${
+                        client.kycStatus === 'Verified'
+                          ? 'text-[#1E563E] bg-[#E3EFE8] border-[#C6DEC9] dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/60'
+                          : 'text-[#8B6218] bg-[#EFE3C4]/80 border-[#DFCFA8] dark:text-amber-300 dark:bg-amber-950/40 dark:border-amber-800/50'
                       }`}
                     >
                       {client.kycStatus === 'Verified' ? (
                         <>
-                          <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+                          <BadgeCheck className="w-3 h-3 shrink-0" strokeWidth={2} />
                           <span>{t('Verified', 'वेरिफाइड')}</span>
                         </>
                       ) : (
                         <>
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <Clock className="w-3 h-3 shrink-0" strokeWidth={2} />
                           <span>{t('KYC Pending', 'KYC बाकी')}</span>
                         </>
                       )}
                     </span>
                   </div>
-                  <p className="text-xs font-mono text-slate-300 truncate">
+                  <p className="text-[13px] font-normal tracking-[-0.01em] tabular-nums text-[#5C564C] dark:text-[#BEB7A8] truncate">
                     +91 {client.phone}
                     {client.panNumber ? ` · ${client.panNumber}` : ''}
                     {client.city ? ` · ${client.city}` : ''}
                   </p>
-                  <p className="text-[11px] text-slate-400 truncate">
+                  <p className="text-[12px] font-normal tracking-[-0.005em] tabular-nums text-[#7C7567] dark:text-[#9E9789] truncate">
                     {client.email} · ID {client.id}
                   </p>
                 </div>
@@ -2834,9 +2831,9 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                 <button
                   type="button"
                   onClick={() => setIsEditing((p) => !p)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-amber-300 font-bold text-xs inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                  className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-white/85 hover:bg-white border border-[#DDD1B8] dark:bg-white/10 dark:hover:bg-white/15 dark:border-white/15 text-[#1D1D1F] dark:text-[#F5F5F7] font-medium text-[12.5px] tracking-[-0.01em] inline-flex items-center gap-1.5 shrink-0 transition-colors shadow-[0_1px_2px_rgba(30,24,14,0.04)]"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
+                  <Edit3 className="w-3.5 h-3.5 text-[#7A5D28] dark:text-amber-300" strokeWidth={1.9} />
                   <span>
                     {isEditing
                       ? t('Close', 'बंद करें')
@@ -2846,8 +2843,8 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
                   </span>
                 </button>
               ) : (
-                <span className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-[11px] font-semibold text-slate-300 inline-flex items-center gap-1 shrink-0">
-                  <Lock className="w-3 h-3 text-emerald-300" />
+                <span className="min-h-[34px] px-3 py-1 rounded-full bg-white/60 border border-[#DDD1B8] dark:bg-white/5 dark:border-white/10 text-[11.5px] font-medium text-[#5C564C] dark:text-slate-300 inline-flex items-center gap-1 shrink-0">
+                  <Lock className="w-3 h-3 text-[#235E45] dark:text-emerald-300" strokeWidth={2} />
                   <span>{t('Locked', 'लॉक')}</span>
                 </span>
               )}
@@ -2858,29 +2855,29 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
               <button
                 type="button"
                 onClick={() => setScreen('my_balance')}
-                className="w-full pt-3.5 border-t border-white/12 flex items-center justify-between gap-3 text-left group"
+                className="w-full pt-4 border-t border-[#E2D7BE] dark:border-white/10 flex items-center justify-between gap-3 text-left group"
               >
-                <div className="min-w-0 space-y-0.5">
-                  <span className="text-[11px] font-semibold text-amber-200/90 block">
+                <div className="min-w-0 space-y-1">
+                  <span className="text-[12.5px] font-medium tracking-[-0.01em] text-[#6B6456] dark:text-[#B8B1A2] block">
                     {headerBalanceIsDisbursed
                       ? t('Disbursed Loan Account', 'जमा लोन खाता')
                       : t('Sanctioned Loan Ready', 'स्वीकृत लोन बैलेंस')}{' '}
                     · {deriveLoanAccountId(headerBalApp)}
                   </span>
-                  <strong className="text-2xl font-black font-mono text-white tabular-nums tracking-tight block">
+                  <strong className="text-[30px] sm:text-[34px] font-semibold tracking-[-0.032em] leading-none text-[#1D1D1F] dark:text-white tabular-nums block">
                     {formatINR(headerBalanceAmt)}
                   </strong>
                 </div>
-                <span className="min-h-[40px] px-4 py-2 bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#D97706] group-hover:brightness-105 text-[#07142B] font-black text-xs rounded-xl shrink-0 inline-flex items-center gap-1 shadow-sm transition-all">
+                <span className="min-h-[42px] px-5 py-2 bg-[#235E45] hover:bg-[#1C4D38] group-hover:bg-[#1C4D38] text-white font-medium text-[13.5px] tracking-[-0.01em] rounded-full shrink-0 inline-flex items-center gap-1.5 shadow-[0_2px_10px_rgba(35,94,69,0.22)] transition-all">
                   <span>{t('Transfer', 'ट्रांसफर')}</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" strokeWidth={2} />
                 </span>
               </button>
             )}
           </div>
 
           {savedBanner && (
-            <div className="mx-4 mb-4 p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">
+            <div className="mx-5 mb-5 p-3 rounded-xl bg-[#E4F0E9] border border-[#C2DBC9] text-[12.5px] font-medium text-[#1D4E39] dark:bg-emerald-950/50 dark:border-emerald-800/60 dark:text-emerald-200">
               {savedBanner}
             </div>
           )}

@@ -1192,6 +1192,12 @@ export const AdminAppControlsPanel: React.FC = () => {
                 title: 'Show Instant Bank Fetch (AA OTP)',
                 desc: 'OFF: Sirf clean PDF/Photo Bank upload dikhaye; ON: AA OTP tab bhi dikhaye.',
               },
+              {
+                key: 'showFooterInApp',
+                defaultTrue: false,
+                title: 'Show Bottom Blue Footer Inside App',
+                desc: 'OFF (Default): Login ke baad App ke andar neeche wala bada blue box hide rakhe (Website par hamesha dikhega). ON: App ke andar bhi show kare.',
+              },
             ] as const
           ).map((ctrl) => {
             const isOn = ctrl.defaultTrue ? config[ctrl.key] !== false : config[ctrl.key] === true;

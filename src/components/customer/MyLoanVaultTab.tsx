@@ -265,11 +265,11 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
   const eMandateStatus = checklist?.eMandateStatus;
 
   return (
-    <div className="space-y-5">
+    <div className="my-loan-sf-pro space-y-5">
       {/* Multi-loan Switcher (shown only when borrower has 2+ loans) */}
       {myLoanApps.length > 1 && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-slate-600 dark:text-slate-400 px-1">
+        <div className="bg-[#FAF6EC] dark:bg-slate-900 rounded-2xl border border-[#E5DAC2] dark:border-slate-800 p-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[#665C48] dark:text-slate-400 px-1">
             {t('Loan Account:', 'लोन खाता चुनें:')}
           </span>
           {myLoanApps.map((a) => {
@@ -282,8 +282,8 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 onClick={() => setSelectedId(a.id)}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 border ${
                   active
-                    ? 'bg-[#07142B] dark:bg-amber-400 text-white dark:text-slate-950 border-[#07142B] dark:border-amber-400'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    ? 'bg-[#8B6A2A] dark:bg-[#C6A254] text-white dark:text-slate-950 border-[#7A5C22] dark:border-[#C6A254]'
+                    : 'bg-[#FCFBF6] dark:bg-slate-800 text-[#3F3A30] dark:text-slate-300 border-[#E5DAC2] dark:border-slate-700 hover:bg-[#F3ECD9] dark:hover:bg-slate-700'
                 }`}
               >
                 <span className="font-mono">{itemLoanId}</span>
@@ -300,22 +300,22 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
         </div>
       )}
 
-      {/* ==================== MAIN LOAN ACCOUNT SUMMARY CARD (SIMPLE, CLEAN, BANK-GRADE) ==================== */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#07142B] via-[#0B1E3D] to-[#10264C] text-white border border-amber-400/35 shadow-xl overflow-hidden">
+      {/* ==================== MAIN LOAN ACCOUNT SUMMARY CARD (CALM GHEE / IVORY PRIVATE-BANK PASSBOOK) ==================== */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#FBF8EE] via-[#F7F2E4] to-[#EFE6D2] dark:from-[#161B22] dark:via-[#181E26] dark:to-[#1F242B] text-[#1E242B] dark:text-slate-100 border border-[#DFD2B5] dark:border-[#3A352A] shadow-sm overflow-hidden">
         <div className="p-5 sm:p-6 space-y-5">
           {/* Header Row: Partner, Account ID & Status */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="bg-white rounded-xl p-1.5 shrink-0">
+              <div className="bg-white dark:bg-slate-900 rounded-xl p-1.5 border border-[#E5DAC2] dark:border-slate-700 shrink-0 shadow-2xs">
                 <PartnerLogo partner={selectedApp.assignedPartner} size="sm" variant="icon" />
               </div>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-300/90 font-medium">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#7A6232] dark:text-[#D4B878] font-semibold">
                   <span>{selectedApp.loanRequest.loanType}</span>
-                  <span aria-hidden="true" className="text-slate-500">·</span>
-                  <span className="font-mono text-slate-200">{loanAccountId}</span>
+                  <span aria-hidden="true" className="text-[#C7B896]">·</span>
+                  <span className="font-mono text-[#524A3B] dark:text-slate-300">{loanAccountId}</span>
                 </div>
-                <h2 className="text-base sm:text-xl font-black text-white truncate">
+                <h2 className="text-base sm:text-xl font-extrabold text-[#1E242B] dark:text-white truncate tracking-tight">
                   {selectedApp.assignedPartner}
                 </h2>
               </div>
@@ -325,8 +325,8 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
                   isDisbursed
-                    ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
-                    : 'bg-amber-400/15 border-amber-300/50 text-amber-300'
+                    ? 'bg-[#EAF3ED] dark:bg-emerald-950/60 border-[#BFD8C8] dark:border-emerald-700/70 text-[#21593F] dark:text-emerald-300'
+                    : 'bg-[#F8EFE0] dark:bg-amber-950/50 border-[#E2CDA3] dark:border-amber-700/60 text-[#7A5918] dark:text-amber-200'
                 }`}
               >
                 {isDisbursed ? (
@@ -345,60 +345,60 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
           </div>
 
           {/* Primary Financial Figures: Principal + EMI + Rate/Tenure + Next EMI Date */}
-          <div className="rounded-2xl bg-slate-950/65 border border-amber-400/30 p-4 sm:p-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-2xl bg-[#FCFBF7] dark:bg-slate-900/75 border border-[#E6DAC0] dark:border-[#3A352A] p-4 sm:p-5 grid grid-cols-2 lg:grid-cols-4 gap-4 shadow-2xs">
             <div>
-              <span className="text-[11px] text-slate-400 block">
+              <span className="text-[11px] font-medium text-[#6C6353] dark:text-slate-400 block">
                 {isDisbursed
                   ? t('Active Loan Principal', 'कुल लोन राशि')
                   : t('Sanctioned Limit', 'स्वीकृत लोन सीमा')}
               </span>
               <div className="flex items-baseline gap-1 mt-1">
-                <span className="text-xs font-bold text-emerald-400">Rs</span>
-                <strong className="text-xl sm:text-2xl font-black font-mono text-emerald-400 tabular-nums">
+                <span className="text-xs font-semibold text-[#21593F] dark:text-emerald-400">₹</span>
+                <strong className="financial-amount text-xl sm:text-2xl text-[#21593F] dark:text-emerald-300 tracking-tight">
                   {formatINR(kfs.principal).replace(/^₹\s*/, '')}
                 </strong>
               </div>
             </div>
 
             <div>
-              <span className="text-[11px] text-slate-400 block">
+              <span className="text-[11px] font-medium text-[#6C6353] dark:text-slate-400 block">
                 {t('Monthly EMI', 'मासिक किस्त (EMI)')}
               </span>
-              <strong className="text-lg sm:text-xl font-black font-mono text-white tabular-nums mt-1 block">
+              <strong className="financial-amount text-lg sm:text-xl text-[#1E242B] dark:text-white mt-1 block">
                 {formatINR(kfs.monthlyEmi)}
-                <span className="text-xs font-medium text-slate-400">/mo</span>
+                <span className="text-xs font-medium text-[#7A7160] dark:text-slate-400">/mo</span>
               </strong>
             </div>
 
             <div>
-              <span className="text-[11px] text-slate-400 block">
+              <span className="text-[11px] font-medium text-[#6C6353] dark:text-slate-400 block">
                 {t('Rate & Tenure', 'ब्याज दर व अवधि')}
               </span>
-              <strong className="text-base sm:text-lg font-bold font-mono text-amber-300 tabular-nums mt-1 block">
-                {kfs.roi.toFixed(2)}% <span className="text-xs text-slate-300">· {kfs.tenureMonths}m</span>
+              <strong className="financial-amount text-base sm:text-lg text-[#7C5D1E] dark:text-[#D9BD7D] mt-1 block">
+                {kfs.roi.toFixed(2)}% <span className="text-xs text-[#6C6353] dark:text-slate-300">· {kfs.tenureMonths}m</span>
               </strong>
             </div>
 
             <div>
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                <CalendarClock className="w-3 h-3 text-amber-300 shrink-0" />
+              <span className="text-[11px] font-medium text-[#6C6353] dark:text-slate-400 flex items-center gap-1">
+                <CalendarClock className="w-3 h-3 text-[#8B6A2A] dark:text-[#D4B878] shrink-0" />
                 <span>
                   {isDisbursed
                     ? t('Next EMI Due', 'अगली EMI तारीख')
                     : t('First EMI Cycle', 'पहली EMI तारीख')}
                 </span>
               </span>
-              <strong className="text-base sm:text-lg font-bold font-mono text-white tabular-nums mt-1 block">
+              <strong className="text-base sm:text-lg font-bold font-mono text-[#1E242B] dark:text-white tabular-nums mt-1 block">
                 {isDisbursed ? dueReminderMeta.dueDateLabel : scheduleMeta.firstEmiDueDate}
               </strong>
               {isDisbursed && !isLoanFullyClosed && (
                 <span
-                  className={`text-[10px] font-bold mt-0.5 block tabular-nums ${
+                  className={`text-[10px] font-semibold mt-0.5 block tabular-nums ${
                     dueReminderMeta.isDueToday || dueReminderMeta.daysUntilDue < 0
-                      ? 'text-rose-300'
+                      ? 'text-[#9E3A32] dark:text-rose-300'
                       : dueReminderMeta.isDueSoon
-                      ? 'text-amber-300'
-                      : 'text-emerald-300/90'
+                      ? 'text-[#8C6218] dark:text-amber-300'
+                      : 'text-[#2C684C] dark:text-emerald-300'
                   }`}
                 >
                   {dueReminderMeta.isDueToday
@@ -418,25 +418,25 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
           </div>
 
           {/* Secondary Strip: Cost Breakup + Linked Bank + Primary Action */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs pt-1 border-t border-white/10">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-300">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs pt-2 border-t border-[#E2D6BA] dark:border-slate-700/70">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#5A5243] dark:text-slate-300">
               <span>
                 {t('Net Bank Credit:', 'बैंक में प्राप्त राशि:')}{' '}
-                <strong className="font-mono text-white tabular-nums">
+                <strong className="financial-amount text-[#1E242B] dark:text-white">
                   {formatINR(isDisbursed ? creditedAmount : kfs.netDisbursalAmount)}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-slate-600 hidden sm:inline">·</span>
+              <span aria-hidden="true" className="text-[#C7B896] hidden sm:inline">·</span>
               <span>
                 {t('Total Interest:', 'कुल ब्याज:')}{' '}
-                <strong className="font-mono text-slate-100 tabular-nums">
+                <strong className="financial-amount text-[#1E242B] dark:text-slate-100">
                   {formatINR(kfs.totalInterestPayable)}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-slate-600 hidden sm:inline">·</span>
+              <span aria-hidden="true" className="text-[#C7B896] hidden sm:inline">·</span>
               <span>
                 {t('Bank A/C:', 'बैंक खाता:')}{' '}
-                <strong className="font-mono text-amber-200">
+                <strong className="font-mono text-[#6E521C] dark:text-[#D9BD7D]">
                   {targetBank} ({targetAcct})
                 </strong>
               </span>
@@ -447,7 +447,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setRepayModalState({ open: true })}
-                  className="min-h-[40px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors shadow-sm"
+                  className="min-h-[40px] px-4 py-2 bg-[#235E45] hover:bg-[#1C4D38] text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors shadow-2xs"
                 >
                   <CreditCard className="w-4 h-4" />
                   <span>{t('Repay Now', 'अभी किस्त भरें')}</span>
@@ -456,7 +456,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenPdf(selectedApp)}
-                className="min-h-[40px] px-4 py-2 bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs rounded-xl inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                className="min-h-[40px] px-4 py-2 bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors shadow-2xs"
               >
                 <Printer className="w-4 h-4" />
                 <span>{t('Sanction & KFS PDF', 'सैंक्शन व KFS PDF')}</span>
@@ -567,27 +567,27 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
 
       {/* ==================== PRE-APPROVED INSTANT TOP-UP LOAN OFFER ==================== */}
       {eligibleTopUp && onApplyTopUp && (
-        <div className="rounded-2xl bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#FDE68A]/70 dark:from-amber-950/50 dark:via-slate-900 dark:to-amber-950/40 border border-amber-400/70 dark:border-amber-700 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="rounded-2xl bg-gradient-to-r from-[#FAF6EC] via-[#F7F1E2] to-[#F1E8D2] dark:from-slate-900 dark:via-slate-900 dark:to-[#242018] border border-[#DFD1B1] dark:border-[#4A4131] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 border border-amber-500/40">
+            <div className="w-10 h-10 rounded-xl bg-[#EFE4CA] dark:bg-[#3A3122] text-[#7A5918] dark:text-[#D9BD7D] flex items-center justify-center shrink-0 border border-[#DFCFA8] dark:border-[#524632]">
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="space-y-0.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider">
+                <span className="px-2 py-0.5 rounded-md bg-[#EAF3ED] dark:bg-emerald-950/60 border border-[#BFD8C8] dark:border-emerald-700 text-[#21593F] dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
                   {t('Pre-Approved Loyalty Offer', 'प्री-अप्रूव्ड टॉप-अप ऑफर')}
                 </span>
-                <span className="text-[11px] font-bold text-amber-900 dark:text-amber-300">
+                <span className="text-[11px] font-semibold text-[#6C5C3E] dark:text-slate-300">
                   {paidInstallmentSet.size} {t('EMIs Paid On-Time', 'किस्तें समय पर भरीं')}
                 </span>
               </div>
-              <strong className="text-sm sm:text-base font-black text-slate-950 dark:text-white block">
+              <strong className="text-sm sm:text-base font-extrabold text-[#1E242B] dark:text-white block">
                 {t(
                   `Instant Top-Up Limit Unlocked: ${formatINR(topUpLimit)}`,
                   `तुरंत ${formatINR(topUpLimit)} तक का टॉप-अप लोन उपलब्ध`
                 )}
               </strong>
-              <p className="text-[11px] text-slate-700 dark:text-slate-300">
+              <p className="text-[11px] text-[#5E5545] dark:text-slate-300">
                 {t(
                   `Zero branch visit · Fast-track appraisal via ${selectedApp.assignedPartner} on your active repayment track record.`,
                   `${selectedApp.assignedPartner} के साथ समय पर EMI भुगतान के आधार पर बिना दस्तावेज़ झंझट अतिरिक्त लोन पाएं।`
@@ -603,7 +603,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 selectedApp.assignedPartner === 'Unassigned' ? 'Best Match' : selectedApp.assignedPartner
               )
             }
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-950 dark:bg-amber-400 hover:bg-slate-800 dark:hover:bg-amber-300 text-amber-300 dark:text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
           >
             <span>{t(`Claim ${formatINR(topUpLimit)} Top-Up`, `${formatINR(topUpLimit)} टॉप-अप लें`)}</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -686,11 +686,11 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
 
       {/* ==================== SECTION A: IF APPROVED (PRE-DISBURSAL ACTION & LOAN DETAILS) ==================== */}
       {!isDisbursed && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xs">
+        <div className="bg-[#FCFBF7] dark:bg-slate-900 rounded-2xl border border-[#E6DAC0] dark:border-slate-800 p-5 space-y-4 shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-slate-900 dark:text-white">
-                <Landmark className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 text-xs font-extrabold text-[#1E242B] dark:text-white">
+                <Landmark className="w-4 h-4 text-[#8B6A2A] dark:text-[#D4B878] shrink-0" />
                 <span>
                   {t(
                     `Disbursal Readiness (${completedFormalities}/${totalFormalities} Formalities Completed)`,
@@ -698,7 +698,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                   )}
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs text-[#5E5545] dark:text-slate-300 leading-relaxed">
                 {checklist?.transferEnabledByAdmin
                   ? t(
                       `Your sanctioned balance of ${formatINR(kfs.principal)} is unlocked for direct bank transfer.`,
@@ -721,7 +721,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenDisbursalDesk}
-                  className="min-h-[42px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[42px] px-4 py-2 bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shadow-2xs"
                 >
                   <span>{t('Complete Disbursal Steps →', 'डिस्बर्सल चरण पूरे करें →')}</span>
                 </button>
@@ -730,9 +730,9 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenMyBalance}
-                  className="min-h-[42px] px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-xs rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[42px] px-3.5 py-2 bg-[#F3ECE0] dark:bg-slate-800 hover:bg-[#EAE0CE] dark:hover:bg-slate-700 border border-[#DFD2B5] dark:border-slate-700 text-[#2E2920] dark:text-white font-bold text-xs rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  <Banknote className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <Banknote className="w-4 h-4 text-[#235E45] dark:text-emerald-400" />
                   <span>{t('Loan Escrow Balance', 'बैलेंस ट्रांसफर')}</span>
                 </button>
               )}
@@ -780,22 +780,22 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 key={item.label}
                 className={`p-3 rounded-xl border ${
                   item.done
-                    ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800'
+                    ? 'bg-[#EAF3ED] dark:bg-emerald-950/35 border-[#BFD8C8] dark:border-emerald-800'
                     : item.warn
-                    ? 'bg-amber-50/70 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800'
-                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                    ? 'bg-[#FBF3DF] dark:bg-amber-950/35 border-[#E6D1A2] dark:border-amber-800'
+                    : 'bg-[#F6F1E6] dark:bg-slate-800/60 border-[#E5DAC2] dark:border-slate-700'
                 }`}
               >
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block truncate">
+                <span className="text-[11px] font-semibold text-[#5E5545] dark:text-slate-300 block truncate">
                   {item.label}
                 </span>
                 <strong
                   className={`text-xs font-extrabold block mt-0.5 ${
                     item.done
-                      ? 'text-emerald-700 dark:text-emerald-400'
+                      ? 'text-[#21593F] dark:text-emerald-400'
                       : item.warn
-                      ? 'text-amber-700 dark:text-amber-300'
-                      : 'text-slate-700 dark:text-slate-300'
+                      ? 'text-[#87611A] dark:text-amber-300'
+                      : 'text-[#3F3A30] dark:text-slate-300'
                   }`}
                 >
                   {item.status}
@@ -818,58 +818,58 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
 
       {/* ==================== SECTION B: IF DISBURSED (BANK CREDIT RECEIPT + OFFICIAL PDFs) ==================== */}
       {isDisbursed && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xs">
+        <div className="bg-[#FCFBF7] dark:bg-slate-900 rounded-2xl border border-[#E6DAC0] dark:border-slate-800 p-5 space-y-4 shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-slate-900 dark:text-white">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#1E242B] dark:text-white">
+              <ShieldCheck className="w-4 h-4 text-[#235E45] dark:text-emerald-400 shrink-0" />
               <span>{t('Bank Disbursal & Official Loan Documents', 'बैंक ट्रांसफर रसीद व आधिकारिक PDF')}</span>
             </div>
-            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-mono text-[#6C6353] dark:text-slate-400">
               {t('Maturity Date:', 'अंतिम किस्त:')} {scheduleMeta.maturityDate}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+            <div className="p-3.5 rounded-xl bg-[#F6F1E6] dark:bg-slate-800/60 border border-[#E5DAC2] dark:border-slate-700">
+              <span className="text-[11px] text-[#6C6353] dark:text-slate-400 block">
                 {t('Credited Bank Account', 'क्रेडिट बैंक खाता')}
               </span>
-              <strong className="font-bold text-slate-900 dark:text-white block mt-0.5 truncate">
+              <strong className="font-bold text-[#1E242B] dark:text-white block mt-0.5 truncate">
                 {targetBank}
               </strong>
-              <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 block truncate">
+              <span className="font-mono text-[11px] text-[#5E5545] dark:text-slate-400 block truncate">
                 {targetAcct}
                 {targetIfsc ? ` · ${targetIfsc}` : ''}
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+            <div className="p-3.5 rounded-xl bg-[#F6F1E6] dark:bg-slate-800/60 border border-[#E5DAC2] dark:border-slate-700">
+              <span className="text-[11px] text-[#6C6353] dark:text-slate-400 block">
                 {t('NEFT / RTGS Bank UTR', 'बैंक UTR नंबर')}
               </span>
               <div className="flex items-center justify-between gap-2 mt-0.5">
-                <strong className="font-mono font-bold text-emerald-700 dark:text-emerald-400 truncate">
+                <strong className="font-mono font-bold text-[#21593F] dark:text-emerald-400 truncate">
                   {utrNumber}
                 </strong>
                 <button
                   type="button"
                   onClick={handleCopyUtr}
-                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] inline-flex items-center gap-1 shrink-0"
+                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-[#DDD1B7] dark:border-slate-700 text-[#3F3A30] dark:text-slate-200 font-bold text-[10px] inline-flex items-center gap-1 shrink-0 hover:bg-[#FAF6EC]"
                 >
-                  {copiedUtr ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  {copiedUtr ? <Check className="w-3 h-3 text-[#21593F]" /> : <Copy className="w-3 h-3" />}
                   <span>{copiedUtr ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+            <div className="p-3.5 rounded-xl bg-[#F6F1E6] dark:bg-slate-800/60 border border-[#E5DAC2] dark:border-slate-700">
+              <span className="text-[11px] text-[#6C6353] dark:text-slate-400 block">
                 {t('Sanction Letter Ref', 'सैंक्शन लेटर नंबर')}
               </span>
-              <strong className="font-mono text-slate-900 dark:text-white block mt-0.5 truncate">
+              <strong className="font-mono text-[#1E242B] dark:text-white block mt-0.5 truncate">
                 {selectedApp.sanctionDetails.sanctionLetterNo}
               </strong>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+              <span className="text-[11px] text-[#6C6353] dark:text-slate-400 block">
                 {t('Auto-Debit Active', 'ऑटो-डेबिट सक्रिय')}
               </span>
             </div>
@@ -879,7 +879,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
             <button
               type="button"
               onClick={() => onOpenPdf(selectedApp)}
-              className="min-h-[40px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black rounded-xl inline-flex items-center gap-1.5"
+              className="min-h-[40px] px-4 py-2 bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
             >
               <Printer className="w-4 h-4" />
               <span>{t('Sanction & KFS PDF', 'सैंक्शन व KFS PDF')}</span>
@@ -890,7 +890,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 downloadOfflineHdDocument(selectedApp, cms);
                 onToast?.('Official Disbursal Advice downloaded!');
               }}
-              className="min-h-[40px] px-3.5 py-2 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-700 text-emerald-900 dark:text-emerald-300 text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+              className="min-h-[40px] px-3.5 py-2 bg-[#EAF3ED] dark:bg-emerald-950/60 hover:bg-[#DFECE3] border border-[#BFD8C8] dark:border-emerald-700 text-[#21593F] dark:text-emerald-300 text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
             >
               <Download className="w-4 h-4" />
               <span>{t('Disbursal Advice', 'डिस्बर्सल रसीद')}</span>
@@ -901,7 +901,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 downloadStatementOfAccountHd(selectedApp, cms, 1);
                 onToast?.('Official Statement of Account downloaded!');
               }}
-              className="min-h-[40px] px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-slate-200 text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+              className="min-h-[40px] px-3.5 py-2 bg-[#F3ECE0] dark:bg-slate-800 hover:bg-[#EAE0CE] border border-[#DFD2B5] dark:border-slate-700 text-[#3F3A30] dark:text-slate-200 text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
             >
               <FileText className="w-4 h-4" />
               <span>{t('Statement (SOA)', 'स्टेटमेंट PDF')}</span>
@@ -912,13 +912,13 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
 
       {/* ==================== SECTION C: REPAYMENT & EMI SCHEDULE TABLE (ADMIN REPAYMENT ENABLED ONLY) ==================== */}
       {isRepaymentEnabled && (
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
-        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-[#FCFBF7] dark:bg-slate-900 rounded-2xl border border-[#E6DAC0] dark:border-slate-800 overflow-hidden shadow-2xs">
+        <div className="px-5 py-3.5 border-b border-[#EAE0CA] dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+            <h3 className="text-xs sm:text-sm font-extrabold text-[#1E242B] dark:text-white">
               {t('Monthly EMI Repayment Schedule', 'मासिक किस्त (EMI) शेड्यूल')}
             </h3>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] text-[#6C6353] dark:text-slate-400">
               {t(
                 `Total Payable: ${formatINR(kfs.totalRepaymentAmount)} (${kfs.tenureMonths} EMIs of ${formatINR(kfs.monthlyEmi)})`,
                 `कुल देय राशि: ${formatINR(kfs.totalRepaymentAmount)} (${kfs.tenureMonths} किस्तें · ${formatINR(kfs.monthlyEmi)}/माह)`
@@ -929,7 +929,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
             <button
               type="button"
               onClick={() => setRepayModalState({ open: true })}
-              className="min-h-[34px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl inline-flex items-center gap-1.5"
+              className="min-h-[34px] px-3 py-1.5 bg-[#235E45] hover:bg-[#1C4D38] text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
             >
               <CreditCard className="w-3.5 h-3.5" />
               <span>{t('Repay Now', 'अभी भरें')}</span>
@@ -938,7 +938,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFullSchedule((v) => !v)}
-                className="text-xs font-bold text-amber-800 dark:text-amber-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                className="text-xs font-bold text-[#8B6A2A] dark:text-[#D4B878] hover:underline inline-flex items-center gap-1 shrink-0"
               >
                 <span>{showFullSchedule ? t('Show Less', 'कम देखें') : t('Show 12 EMIs', '12 किस्तें देखें')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -949,7 +949,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] text-slate-500 dark:text-slate-400">
+            <thead className="bg-[#F5EFE1] dark:bg-slate-800/70 text-[11px] text-[#665C48] dark:text-slate-400">
               <tr>
                 <th className="px-4 py-2.5 font-semibold">EMI #</th>
                 <th className="px-4 py-2.5 font-semibold">{t('Principal', 'मूलधन')}</th>
@@ -959,29 +959,29 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                 <th className="px-4 py-2.5 font-semibold text-right">{t('Action', 'भुगतान')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono tabular-nums">
+            <tbody className="divide-y divide-[#EDE4CF] dark:divide-slate-800 font-mono tabular-nums">
               {visibleInstallments.map((row) => {
                 const isRowPaid = paidInstallmentSet.has(row.month);
                 return (
-                  <tr key={row.month} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-2.5 font-bold text-slate-700 dark:text-slate-300">
+                  <tr key={row.month} className="hover:bg-[#F7F1E2]/70 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-2.5 font-bold text-[#3F3A30] dark:text-slate-300">
                       #{row.month}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">
+                    <td className="px-4 py-2.5 text-[#4A4338] dark:text-slate-300">
                       {formatINR(row.principalComponent)}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">
+                    <td className="px-4 py-2.5 text-[#6C6353] dark:text-slate-400">
                       {formatINR(row.interestComponent)}
                     </td>
-                    <td className="px-4 py-2.5 font-bold text-slate-900 dark:text-white">
+                    <td className="px-4 py-2.5 font-bold text-[#1E242B] dark:text-white">
                       {formatINR(row.emi)}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
+                    <td className="px-4 py-2.5 text-[#5E5545] dark:text-slate-300">
                       {formatINR(row.closingBalance)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-sans">
                       {isRowPaid ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 text-[10px] font-extrabold">
+                        <span className="px-2 py-0.5 rounded bg-[#EAF3ED] dark:bg-emerald-950/70 border border-[#BFD8C8] dark:border-emerald-800 text-[#21593F] dark:text-emerald-300 text-[10px] font-bold">
                           Paid ✓
                         </span>
                       ) : (
@@ -990,7 +990,7 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
                           onClick={() =>
                             setRepayModalState({ open: true, installmentNumber: row.month })
                           }
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold"
+                          className="px-2.5 py-1 rounded-lg bg-[#235E45] hover:bg-[#1C4D38] text-white text-[10px] font-bold"
                         >
                           {t('Pay', 'भरें')}
                         </button>

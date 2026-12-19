@@ -1352,7 +1352,9 @@ export default function App() {
         );
       })()}
 
-      <Footer onOpenAdminLogin={handleOpenAdminEntry} />
+      {!(currentView === 'customer' && activeCustomerTab === 'app' && loggedInClient && appConfig.showFooterInApp !== true) && (
+        <Footer onOpenAdminLogin={handleOpenAdminEntry} />
+      )}
 
       <Suspense fallback={null}>
         {isApplyModalOpen && (

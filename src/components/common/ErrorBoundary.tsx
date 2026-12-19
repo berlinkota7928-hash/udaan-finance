@@ -24,6 +24,22 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('Udaan Finance ErrorBoundary caught:', error, info.componentStack);
+    const msg = error?.message || '';
+    const isStaleBundleError =
+      /Cannot read properties of null \(reading 'use(State|Effect|Ref|Memo|Callback|Context)'\)|Invalid hook call|Failed to fetch dynamically imported module|Outdated Optimize Dep|Loading chunk/i.test(
+        msg
+      );
+    if (isStaleBundleError && typeof window !== 'undefined') {
+      try {
+        const guardKey = 'udaan_stale_bundle_reloaded';
+        if (!window.sessionStorage.getItem(guardKey)) {
+          window.sessionStorage.setItem(guardKey, '1');
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
 
   handleReload = (): void => {

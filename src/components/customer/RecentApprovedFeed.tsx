@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ShieldCheck, ArrowRight, BadgeCheck, MapPin } from 'lucide-react';
-import { LendingPartnerName, LoanType } from '../../types/loan';
+import { LendingPartnerName, LoanApplication, LoanType } from '../../types/loan';
 import { getApplications, getShowLendingPartners } from '../../utils/storage';
 import { fetchPublicPortalConfigApi, PublicRecentApprovalItem } from '../../utils/webhookClient';
 import { formatINR } from '../../utils/formatters';
@@ -10,6 +10,7 @@ import { useLanguage } from '../../utils/i18n';
 
 interface RecentApprovedFeedProps {
   variant?: 'landing' | 'app';
+  onlyClientApps?: LoanApplication[];
   onApplySimilar?: (
     loanType: LoanType,
     amount: number,
@@ -105,9 +106,11 @@ function maskFullName(fullName: string): string {
 
 export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
   variant = 'app',
+  onlyClientApps,
   onApplySimilar,
 }) => {
   const { t } = useLanguage();
+  const isPersonalMode = Array.isArray(onlyClientApps);
   const [serverFeed, setServerFeed] = useState<PublicRecentApprovalItem[]>([]);
   const [localVersion, setLocalVersion] = useState(0);
   const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
@@ -115,6 +118,7 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
   useEffect(() => {
     let active = true;
     const loadServerFeed = async () => {
+      if (isPersonalMode) return;
       const res = await fetchPublicPortalConfigApi();
       if (active && res?.recentApprovals && Array.isArray(res.recentApprovals)) {
         setServerFeed(res.recentApprovals);
@@ -132,9 +136,32 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
       active = false;
       window.removeEventListener('vittriddhi_storage_update', onStorageUpdate);
     };
-  }, []);
+  }, [isPersonalMode]);
 
   const feedItems = useMemo(() => {
+    if (isPersonalMode) {
+      return (onlyClientApps || [])
+        .filter((a) => a.status === 'approved' || a.status === 'disbursed')
+        .map((a) => ({
+          id: `ME-${a.id}`,
+          maskedName: a.customer.fullName || t('Verified Client', 'सत्यापित ग्राहक'),
+          city: a.customer.city || 'India',
+          loanType: a.loanRequest.loanType,
+          assignedPartner:
+            a.assignedPartner && a.assignedPartner !== 'Unassigned'
+              ? a.assignedPartner
+              : 'Udaan Credit Desk',
+          sanctionedAmount:
+            a.sanctionDetails?.sanctionedAmount || a.loanRequest.requestedAmount,
+          approvedRoi: a.sanctionDetails?.approvedRoi || 11.99,
+          approvedTenureMonths:
+            a.sanctionDetails?.approvedTenureMonths || a.loanRequest.requestedTenureMonths,
+          status: a.status === 'disbursed' ? ('disbursed' as const) : ('approved' as const),
+          updatedAt: a.updatedAt || a.createdAt,
+        }))
+        .filter((item) => Boolean(item.sanctionedAmount));
+    }
+
     const localApproved: PublicRecentApprovalItem[] = getApplications()
       .filter((a) => a.status === 'approved' || a.status === 'disbursed')
       .map((a) => ({
@@ -170,7 +197,11 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
     VERIFIED_SHOWCASE_APPROVALS.forEach(pushUnique);
 
     return merged.slice(0, 6);
-  }, [serverFeed, localVersion]);
+  }, [isPersonalMode, onlyClientApps, serverFeed, localVersion, t]);
+
+  if (isPersonalMode && feedItems.length === 0) {
+    return null;
+  }
 
   const cardsTrack = (
     <MobileSlideTrack
@@ -287,14 +318,22 @@ export const RecentApprovedFeed: React.FC<RecentApprovedFeedProps> = ({
         <div className="min-w-0">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('Recent Approved', 'हाल के अप्रूव्ड लोन')}</span>
+            <span>
+              {isPersonalMode
+                ? t('My Approved Loans', 'मेरे अप्रूव्ड लोन')
+                : t('Recent Approved', 'हाल के अप्रूव्ड लोन')}
+            </span>
           </div>
           <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight">
-            {t('Verified Customer Approvals & Disbursals', 'ग्राहकों के हाल के मंजूर लोन (Verified)')}
+            {isPersonalMode
+              ? t('Your Sanctioned & Disbursed Loans', 'आपके मंजूर और ट्रांसफर हुए लोन')
+              : t('Verified Customer Approvals & Disbursals', 'ग्राहकों के हाल के मंजूर लोन (Verified)')}
           </h3>
         </div>
         <span className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-lg shrink-0">
-          {t('Verified Feed', 'सत्यापित रिकॉर्ड')}
+          {isPersonalMode
+            ? t('Your Account', 'आपका अकाउंट')
+            : t('Verified Feed', 'सत्यापित रिकॉर्ड')}
         </span>
       </div>
       {cardsTrack}

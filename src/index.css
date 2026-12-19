@@ -17,6 +17,63 @@ body {
   overscroll-behavior-y: contain;
 }
 
+.font-apple {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
+    'Plus Jakarta Sans', 'Inter', 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+/* Premium SF Pro Typography — Scoped ONLY to My Loan Section */
+.my-loan-sf-pro {
+  --app-font: "SF Pro Display",
+              "SF Pro Text",
+              "Inter",
+              -apple-system,
+              BlinkMacSystemFont,
+              sans-serif;
+  font-family: var(--app-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "tnum";
+  letter-spacing: -0.02em;
+}
+
+.my-loan-sf-pro h1,
+.my-loan-sf-pro h2,
+.my-loan-sf-pro h3 {
+  font-family: var(--app-font);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+.my-loan-sf-pro p,
+.my-loan-sf-pro span,
+.my-loan-sf-pro label,
+.my-loan-sf-pro input,
+.my-loan-sf-pro button,
+.my-loan-sf-pro strong,
+.my-loan-sf-pro td,
+.my-loan-sf-pro th,
+.my-loan-sf-pro .font-mono {
+  font-family: var(--app-font);
+}
+
+.my-loan-sf-pro button {
+  font-weight: 600;
+}
+
+.my-loan-sf-pro input,
+.my-loan-sf-pro textarea {
+  font-weight: 400;
+}
+
+.my-loan-sf-pro .financial-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

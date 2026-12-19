@@ -43,6 +43,7 @@ export const DEFAULT_APP_CONFIG: AppAdminConfig = {
   skipBiometricOnFreshLogin: true,
   requireOnboardingVerificationGate: true,
   showGpsCardOnHome: false,
+  showFooterInApp: false,
   showKycDocumentWizard: true,
   showNewUserGuideChecklist: true,
   allowProfileEditAfterLogin: true,

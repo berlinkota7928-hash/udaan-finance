@@ -377,19 +377,19 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-        {/* Official Company QR Plaque */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-[#FFFDF7] via-[#FFF8E1] to-[#FEF3C7] dark:from-slate-950 dark:to-slate-900 text-slate-950 dark:text-white rounded-2xl p-4 border border-amber-300 dark:border-slate-800 space-y-3 shadow-2xs">
+        {/* Official Company QR Plaque (Calm Ghee / Ivory Cream) */}
+        <div className="lg:col-span-5 bg-gradient-to-br from-[#FBF8EE] via-[#F5EEE0] to-[#EDE3CC] dark:from-slate-950 dark:to-slate-900 text-[#1E242B] dark:text-white rounded-2xl p-4 border border-[#DFD2B5] dark:border-[#3A352A] space-y-3 shadow-2xs">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-bold text-amber-900 dark:text-amber-400 flex items-center gap-1.5">
+            <span className="font-bold text-[#7A5918] dark:text-[#D9BD7D] flex items-center gap-1.5">
               <QrCode className="w-3.5 h-3.5" />
               <span>OFFICIAL COMPANY QR</span>
             </span>
-            <span className="font-mono font-black text-slate-950 dark:text-white tabular-nums">
+            <span className="font-mono font-extrabold text-[#1E242B] dark:text-white tabular-nums">
               {formatINR(feeAmount)}
             </span>
           </div>
 
-          <div className="w-44 h-44 mx-auto bg-white rounded-2xl p-2.5 flex items-center justify-center border-2 border-amber-400 overflow-hidden shadow-2xs">
+          <div className="w-44 h-44 mx-auto bg-white rounded-2xl p-2.5 flex items-center justify-center border border-[#D9C9A3] overflow-hidden shadow-2xs">
             {appConfig.companyPaymentQrImage ? (
               <img
                 src={appConfig.companyPaymentQrImage}
@@ -440,7 +440,7 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
             <div className="pt-1.5 flex flex-wrap items-center justify-center gap-2">
               <a
                 href={upiPayUri}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-slate-950 font-extrabold text-[11px] transition-colors shadow-2xs"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#235E45] hover:bg-[#1C4D38] text-white font-bold text-[11px] transition-colors shadow-2xs"
               >
                 <Smartphone className="w-3.5 h-3.5" />
                 <span>{t(`Pay ${formatINR(feeAmount)} via UPI App`, `UPI ऐप से ₹${feeAmount} भरें`)}</span>
@@ -448,7 +448,7 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
               <button
                 type="button"
                 onClick={handleDownloadQrImage}
-                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 border border-amber-400/80 dark:border-slate-600 text-slate-900 dark:text-amber-300 font-extrabold text-[11px] transition-colors"
+                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-[#FAF6EC] dark:hover:bg-slate-700 border border-[#D9C9A3] dark:border-slate-600 text-[#3F3A30] dark:text-[#D9BD7D] font-bold text-[11px] transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{t('Save QR for Gallery', 'QR डाउनलोड करें')}</span>
@@ -640,7 +640,7 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
               <button
                 type="submit"
                 disabled={submitting || receiptBusy}
-                className="w-full min-h-[44px] py-2.5 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 border border-amber-500/60 text-slate-950 font-black rounded-xl flex items-center justify-center gap-2 transition-colors"
+                className="w-full min-h-[44px] py-2.5 bg-[#8B6A2A] hover:bg-[#755720] dark:bg-[#C6A254] dark:hover:bg-[#B89344] text-white dark:text-slate-950 font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-2xs"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
