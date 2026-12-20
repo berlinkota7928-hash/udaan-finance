@@ -61,6 +61,27 @@ export const DEFAULT_APP_CONFIG: AppAdminConfig = {
   appVersionLabel: 'v2.5.0',
   documentationFeeAmount: 999,
   documentationFeeTitle: 'Documentation, Stamp Duty & Legal File Execution Fee',
+  showDocFeeTrustCard: true,
+  docFeeTrustHeading: 'Why This ₹999 Fee? · Official Invoice & Refund Guarantee',
+  docFeePurposeNote:
+    'Covers digital loan agreement documentation, e-stamp execution, and legal file preparation against an official invoice.',
+  docFeeRefundPolicyText:
+    '100% refundable after loan disbursal (or if cancelled before final execution). Raise a refund request directly from Profile -> Refundable Deposit Balance and track live status with bank UTR.',
+  docFeeRefundSlaText: '3–5 business days',
+  docFeeGstPercent: 18,
+  companyCinNumber: '',
+  companyGstNumber: '',
+  companyOfficeAddress: '',
+  companySupportPhone: '',
+  companySupportEmail: '',
+  companyGroName: '',
+  companyGroContact: '',
+  showDisbursalReadinessBar: true,
+  readinessBarTitle: 'Disbursal Readiness Summary',
+  readinessBarSubtitle: 'Simple checklist showing when and why your loan transfers to your bank.',
+  readinessShowDepositStep: true,
+  readinessTransferRuleNote:
+    'Money transfers to your verified bank account as soon as all required steps show Verified ✓.',
   mandateProofInstructions:
     'Upload 2–4 photos: UPI AutoPay screenshot, signed NACH form, cancelled cheque, or passbook photo.',
   companyPaymentQrImage: '',

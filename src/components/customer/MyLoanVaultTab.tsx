@@ -32,6 +32,8 @@ import { fetchVerifiedPaymentsApi } from '../../utils/webhookClient';
 import { useLanguage } from '../../utils/i18n';
 import { PartnerLogo } from '../common/BankLogos';
 import { ActiveLoanServicingVault, CompanyDocFeePaymentCard } from './LoanReadinessAndServicing';
+import { DisbursalReadinessBar } from './DisbursalReadinessBar';
+import { PendingIssueFixCard } from './PendingIssueFixCard';
 import { RepayNowModal } from './RepayNowModal';
 import {
   AlertTriangle,
@@ -299,6 +301,20 @@ export const MyLoanVaultTab: React.FC<MyLoanVaultTabProps> = ({
           })}
         </div>
       )}
+
+      {/* ==================== ADMIN-HIGHLIGHTED PENDING ISSUE FIX ==================== */}
+      <PendingIssueFixCard
+        app={selectedApp}
+        lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+        onUpdated={(updated) => onAppUpdated?.(updated || selectedApp)}
+      />
+
+      {/* ==================== 1-SCREEN DISBURSAL READINESS SUMMARY ==================== */}
+      <DisbursalReadinessBar
+        app={selectedApp}
+        appConfig={getAppConfig()}
+        lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+      />
 
       {/* ==================== MAIN LOAN ACCOUNT SUMMARY CARD (CALM GHEE / IVORY PRIVATE-BANK PASSBOOK) ==================== */}
       <div className="rounded-3xl bg-gradient-to-br from-[#FBF8EE] via-[#F7F2E4] to-[#EFE6D2] dark:from-[#161B22] dark:via-[#181E26] dark:to-[#1F242B] text-[#1E242B] dark:text-slate-100 border border-[#DFD2B5] dark:border-[#3A352A] shadow-sm overflow-hidden">

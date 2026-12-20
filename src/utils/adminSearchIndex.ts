@@ -4,6 +4,7 @@ export type AdminSearchTabId =
   | 'card_orders'
   | 'refund_tools'
   | 'nach_desk'
+  | 'trust_policy'
   | 'pipeline'
   | 'collection_crm'
   | 'analytics_view'
@@ -76,6 +77,15 @@ export const ADMIN_SEARCH_CATALOG: AdminSearchEntry[] = [
     desc: 'All client NACH / UPI AutoPay details, Debit Card NACH info, 2–4 proof photos, Verify/Lock & Re-upload controls.',
     tab: 'nach_desk',
     keywords: ['nach', 'enach', 'e-nach', 'mandate', 'autopay', 'upi autopay', 'debit card nach', 'proof photo', 'umn', 'bounce', 'reupload', 'verify'],
+  },
+  {
+    id: 'tab-trust-policy',
+    kind: 'tab',
+    title: 'Trust & Invoice Tool (₹999 Policy & Legal)',
+    category: 'Workspace Tab',
+    desc: 'Dedicated tool with live preview to edit ₹999 trust card, GST %, written refund guarantee, SLA, CIN/GSTIN/GRO & Disbursal Readiness Bar.',
+    tab: 'trust_policy',
+    keywords: ['trust', 'invoice', 'policy', 'refund guarantee', 'cin', 'gst', 'gstin', 'gro', 'sla', 'why this fee', 'legal', 'pdf', 'readiness', 'progress bar', 'checklist', 'steps', 'bank transfer'],
   },
   {
     id: 'tab-pipeline',
@@ -205,6 +215,16 @@ export const ADMIN_SEARCH_CATALOG: AdminSearchEntry[] = [
     tab: 'app_config',
     focusText: 'Formal Fee Description Shown to Client',
     keywords: ['999', 'qr', 'upi', 'payment', 'fee', 'documentation', 'stamp', 'scanner', 'image', 'change qr'],
+  },
+  {
+    id: 'ctrl-doc-fee-trust-card',
+    kind: 'control',
+    title: '₹999 Trust Card, Invoice & Legal (CIN/GST/GRO)',
+    category: 'App Control · Trust & Compliance',
+    desc: 'Toggle trust explainer, edit refund guarantee policy, SLA days, GST %, CIN, GSTIN, office address & GRO contact.',
+    tab: 'app_config',
+    focusText: 'Show ₹999 Trust Card, Invoice & Refund Guarantee',
+    keywords: ['trust', 'invoice', 'pdf', 'gst', 'gstin', 'cin', 'gro', 'grievance', 'refund guarantee', 'policy', 'sla', 'why this fee', '999', 'legal'],
   },
   {
     id: 'ctrl-doc-fee-auto-enable',
@@ -569,12 +589,12 @@ export const ADMIN_SEARCH_CATALOG: AdminSearchEntry[] = [
 ];
 
 export const ADMIN_QUICK_SEARCH_CHIPS: Array<{ label: string; query: string }> = [
+  { label: 'Trust & Invoice', query: 'trust' },
   { label: 'e-NACH / Mandate', query: 'nach' },
   { label: '₹999 QR', query: '999 qr' },
   { label: 'Refund Tools', query: 'refund' },
   { label: 'Deposit Control', query: 'deposit' },
   { label: 'Blue Footer', query: 'blue footer' },
   { label: 'Credit Card', query: 'credit card' },
-  { label: 'KYC Wizard', query: 'kyc' },
   { label: 'Website CMS', query: 'cms' },
 ];

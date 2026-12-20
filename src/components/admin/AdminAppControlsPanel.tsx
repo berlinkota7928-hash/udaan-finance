@@ -2096,6 +2096,198 @@ export const AdminAppControlsPanel: React.FC<AdminAppControlsPanelProps> = ({
                     );
                   })}
                 </div>
+
+                {/* Admin Controls for ₹999 Trust Card, Written Refund Guarantee, GST & Legal Details */}
+                <div className="sm:col-span-2 p-3.5 rounded-2xl bg-[#FFFDF7] dark:bg-slate-800/60 border border-amber-300/80 dark:border-amber-700/60 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200/70 dark:border-slate-700 pb-2">
+                    <div>
+                      <strong className="text-slate-900 dark:text-white block text-xs">
+                        Show ₹999 Trust Card, Invoice &amp; Refund Guarantee
+                      </strong>
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400 block">
+                        Shown cleanly above the ₹{feeAmt} payment QR with live 4-step refund timeline &amp; printable invoice PDF.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextVal = !(config.showDocFeeTrustCard !== false);
+                        const next = { ...config, showDocFeeTrustCard: nextVal };
+                        setConfig(next);
+                        saveAppConfig(next);
+                        flashNotice(`₹${feeAmt} Trust Card & Invoice: ${nextVal ? 'ON' : 'OFF'}`);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg font-black text-[11px] shrink-0 transition-colors ${
+                        config.showDocFeeTrustCard !== false
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {config.showDocFeeTrustCard !== false ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                    <div className="sm:col-span-2">
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Trust Card Heading
+                      </label>
+                      <input
+                        type="text"
+                        value={config.docFeeTrustHeading ?? `Why This ₹${feeAmt} Fee? · Official Invoice & Refund Guarantee`}
+                        onChange={(e) => setConfig({ ...config, docFeeTrustHeading: e.target.value })}
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        GST % Included (0–28%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={28}
+                        value={config.docFeeGstPercent ?? 18}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          setConfig({
+                            ...config,
+                            docFeeGstPercent: Number.isFinite(raw) ? Math.max(0, Math.min(28, raw)) : 18,
+                          });
+                        }}
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Refund Timeline (SLA)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.docFeeRefundSlaText ?? '3–5 business days'}
+                        onChange={(e) => setConfig({ ...config, docFeeRefundSlaText: e.target.value })}
+                        placeholder="e.g. 3–5 business days"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Fee Purpose Explanation (What ₹{feeAmt} covers)
+                      </label>
+                      <input
+                        type="text"
+                        value={
+                          config.docFeePurposeNote ??
+                          'Covers digital loan agreement documentation, e-stamp execution, and legal file preparation against an official invoice.'
+                        }
+                        onChange={(e) => setConfig({ ...config, docFeePurposeNote: e.target.value })}
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Written Refund Guarantee Policy
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={
+                          config.docFeeRefundPolicyText ??
+                          '100% refundable after loan disbursal (or if cancelled before final execution). Raise a refund request directly from Profile -> Refundable Deposit Balance and track live status with bank UTR.'
+                        }
+                        onChange={(e) => setConfig({ ...config, docFeeRefundPolicyText: e.target.value })}
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Company CIN (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.companyCinNumber || ''}
+                        onChange={(e) => setConfig({ ...config, companyCinNumber: e.target.value.toUpperCase() })}
+                        placeholder="Enter real registered CIN"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Company GSTIN (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.companyGstNumber || ''}
+                        onChange={(e) => setConfig({ ...config, companyGstNumber: e.target.value.toUpperCase() })}
+                        placeholder="Enter real registered GSTIN"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Registered Office Address (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.companyOfficeAddress || ''}
+                        onChange={(e) => setConfig({ ...config, companyOfficeAddress: e.target.value })}
+                        placeholder="Enter real office address"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Support Phone (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.companySupportPhone || ''}
+                        onChange={(e) => setConfig({ ...config, companySupportPhone: e.target.value })}
+                        placeholder="+91 ..."
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        Support Email (Optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={config.companySupportEmail || ''}
+                        onChange={(e) => setConfig({ ...config, companySupportEmail: e.target.value })}
+                        placeholder="support@yourcompany.com"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        GRO Name (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.companyGroName || ''}
+                        onChange={(e) => setConfig({ ...config, companyGroName: e.target.value })}
+                        placeholder="Grievance Officer Name"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
+                        GRO Phone / Email (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={config.companyGroContact || ''}
+                        onChange={(e) => setConfig({ ...config, companyGroContact: e.target.value })}
+                        placeholder="gro@yourcompany.com"
+                        className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-amber-800 dark:text-amber-300 block">
+                    Enter only your real registered CIN/GST/GRO details — blank fields stay hidden automatically. Click &ldquo;Save All Changes&rdquo; below to publish live.
+                  </span>
+                </div>
               </div>
 
               {/* Live Customer Preview Plaque */}

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { DocFeeTrustExplainerCard } from './DocFeeTrustExplainerCard';
+import { DisbursalReadinessBar } from './DisbursalReadinessBar';
 import {
   AppAdminConfig,
   GrievanceTicket,
@@ -375,6 +377,18 @@ export const CompanyDocFeePaymentCard: React.FC<CompanyDocFeePaymentCardProps> =
             : `Payable: ${formatINR(feeAmount)}`}
         </span>
       </div>
+
+      {/* Clean Trust Explainer: Invoice, GST Breakdown, Refund Guarantee, Live Timeline & Legal/GRO */}
+      <DocFeeTrustExplainerCard
+        app={app}
+        appConfig={appConfig}
+        feeAmount={feeAmount}
+        feeTitle={feeTitle}
+        companyUpiName={companyUpiName}
+        companyUpiId={companyUpiId}
+        companyBankLabel={companyBankLabel}
+        lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
         {/* Official Company QR Plaque (Calm Ghee / Ivory Cream) */}
@@ -1173,6 +1187,13 @@ export const PostSanctionDisbursalFlow: React.FC<PostSanctionDisbursalFlowProps>
             : t('3 Steps to Bank Release', 'बैंक क्रेडिट के 3 स्टेप्स')}
         </span>
       </div>
+
+      {/* 1-SCREEN DISBURSAL READINESS SUMMARY */}
+      <DisbursalReadinessBar
+        app={app}
+        appConfig={getAppConfig()}
+        lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+      />
 
       {/* STEP 01: ₹999 OFFICIAL COMPANY QR DOCUMENTATION FEE (Visible ONLY when Admin enables post-approval) */}
       {isDocFeeEnabled && (

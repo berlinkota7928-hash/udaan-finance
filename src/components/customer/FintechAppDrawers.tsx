@@ -58,6 +58,11 @@ import { KycDocumentWizard, buildRequiredKycChecklist } from './KycDocumentWizar
 import { DevicePushAlertCard } from './DevicePushAlertCard';
 import { HelpDeskFAQView } from './HelpDeskFAQView';
 import { RefundStatusView } from './RefundStatusView';
+import { PendingIssueFixCard } from './PendingIssueFixCard';
+import {
+  getFirstAppWithActiveIssue,
+  isPendingIssueVisibleToClient,
+} from '../../utils/pendingIssueHelper';
 import { RefundableDepositView } from './RefundableDepositView';
 import {
   collectClientRefundRecords,
@@ -103,6 +108,7 @@ import {
   ShieldCheck,
   ArrowRight,
   AlertCircle,
+  AlertTriangle,
   CreditCard,
   Fingerprint,
   UploadCloud,
@@ -816,6 +822,7 @@ export type HubScreen =
   | 'lending_partners'
   | 'refund_status'
   | 'deposit_balance'
+  | 'pending_fix'
   | 'help';
 
 export interface HubViewRequest {
@@ -2582,6 +2589,40 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
     );
   }
 
+  /* ==================== DEDICATED PENDING STATUS FIX VIEW ==================== */
+  if (screen === 'pending_fix') {
+    const flaggedApps = clientApps.filter((a) => isPendingIssueVisibleToClient(a));
+    return (
+      <div className="max-w-3xl mx-auto space-y-4 pb-12 sm:pb-6">
+        {renderSubHeader(t('Pending Status Fix', 'पेंडिंग स्टेटस फिक्स'), 'account')}
+        {flaggedApps.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-2">
+            <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              {t('No Pending Loan Issues ✓', 'कोई पेंडिंग समस्या नहीं है ✓')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t(
+                'Your loan files have no active hold alerts right now.',
+                'अभी आपके किसी भी लोन पर कोई होल्ड या पेंडिंग फिक्स नहीं है।'
+              )}
+            </p>
+          </div>
+        ) : (
+          flaggedApps.map((fa) => (
+            <PendingIssueFixCard
+              key={fa.id}
+              app={fa}
+              defaultOpen
+              lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+              onUpdated={() => onAppUpdated?.()}
+            />
+          ))
+        )}
+      </div>
+    );
+  }
+
   /* ==================== CLEAN, UNCLUTTERED ACCOUNT HUB VIEW ==================== */
   if (screen === 'account') {
     const kycChecklist = buildRequiredKycChecklist(client, clientApps[0]);
@@ -2618,7 +2659,21 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
       visible: boolean;
     };
 
+    const activeIssueApp = getFirstAppWithActiveIssue(clientApps);
+    const activeIssue = activeIssueApp?.disbursalChecklist?.pendingIssueFix;
+
     const loanAndKycRows: HubMenuRow[] = ([
+      {
+        id: 'pending_fix',
+        label: t('Pending Status Fix', 'पेंडिंग स्टेटस फिक्स'),
+        sub: activeIssue?.title,
+        rightNote:
+          activeIssue?.status === 'client_submitted'
+            ? t('In Review', 'जांच में')
+            : t('Action Needed', 'अभी ठीक करें'),
+        icon: AlertTriangle,
+        visible: false,
+      },
       {
         id: 'loan_overview',
         label: t('My Loans & Applications', 'मेरे लोन व आवेदन'),
@@ -2826,6 +2881,17 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
     return (
       <div className="max-w-2xl mx-auto space-y-5 pb-12 sm:pb-6">
+        {/* Single Calm Compact Banner at top of Profile Hub (No duplicate row/form confusion!) */}
+        {activeIssueApp && (
+          <PendingIssueFixCard
+            app={activeIssueApp}
+            compact
+            onOpenDedicated={() => setScreen('pending_fix')}
+            lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+            onUpdated={() => onAppUpdated?.()}
+          />
+        )}
+
         {/* Calm Warm Ivory & Sage Member Identity Card (Apple-style typography) */}
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}

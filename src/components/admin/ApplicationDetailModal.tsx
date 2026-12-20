@@ -89,6 +89,13 @@ import {
   adminUploadClientDocument,
   detectDocSlotKey,
 } from '../../utils/adminDocUpload';
+import { DisbursalReadinessBar } from '../customer/DisbursalReadinessBar';
+import {
+  computeSmartUnderwriting,
+  decodeRiskFlag,
+} from '../../utils/adminRiskDecoder';
+import { Sparkles } from 'lucide-react';
+import { AdminPendingIssueTool } from './AdminPendingIssueTool';
 
 interface ApplicationDetailModalProps {
   application: LoanApplication;
@@ -1306,61 +1313,61 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
           </div>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="bg-slate-100 dark:bg-slate-800/80 px-6 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 text-xs shrink-0 overflow-x-auto">
+        {/* Tab Navigation (Clean wrap — zero horizontal scrollbar or clipped tabs) */}
+        <div className="bg-slate-100 dark:bg-slate-800/80 px-4 sm:px-6 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5 text-xs shrink-0">
           <button
             onClick={() => setActiveTab('decision')}
-            className={`px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'decision'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs ring-1 ring-slate-200 dark:ring-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Partner Forwarding & Decisioning
+            Decision &amp; Controls
           </button>
           <button
             onClick={() => setActiveTab('documents')}
-            className={`px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'documents'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs ring-1 ring-slate-200 dark:ring-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Document Verification ({currentApp.documents.length})
+            Docs ({currentApp.documents.length})
           </button>
           <button
             onClick={() => setActiveTab('profile')}
-            className={`px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'profile'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs ring-1 ring-slate-200 dark:ring-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Borrower Profile & CIBIL
+            Profile &amp; CIBIL
           </button>
           <button
             onClick={() => setActiveTab('notes')}
-            className={`px-3 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors whitespace-nowrap ${
               activeTab === 'notes'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs ring-1 ring-slate-200 dark:ring-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Internal Notes &amp; Timeline
+            Notes &amp; Log
           </button>
           <button
             onClick={() => {
               setDispatchedList(getClientNotifications(currentApp.id));
               setActiveTab('notifications');
             }}
-            className={`px-3 py-1.5 rounded-md font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'notifications'
                 ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950 shadow-2xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Bell className="w-3.5 h-3.5" />
-            <span>Client Mail &amp; Alerts ({dispatchedList.length})</span>
+            <span>Mail &amp; Alerts ({dispatchedList.length})</span>
           </button>
         </div>
 
@@ -1400,8 +1407,64 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                   getDuplicateLoanAttempts()
                 );
 
+                const uw = computeSmartUnderwriting(
+                  currentApp,
+                  approvedRoi,
+                  sanctionAmount,
+                  approvedTenure
+                );
+                const latestClientLog = [...clientLogs].sort(
+                  (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+                )[0];
+
                 return (
                   <div className="space-y-3">
+                    {/* 1-Screen Disbursal Readiness Summary inside Modal */}
+                    <DisbursalReadinessBar app={currentApp} appConfig={getAppConfig()} />
+
+                    {/* Quick Copy File / Mobile / PAN / Decision Brief Bar */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {[
+                        { label: `File: ${currentApp.id}`, val: currentApp.id },
+                        { label: `Mobile: ${currentApp.customer.mobile}`, val: currentApp.customer.mobile },
+                        { label: `PAN: ${currentApp.customer.panNumber}`, val: currentApp.customer.panNumber },
+                      ].map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(item.val);
+                            setDecisionSavedMsg(`Copied ${item.val}`);
+                            window.setTimeout(() => setDecisionSavedMsg(null), 2000);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-mono font-bold inline-flex items-center gap-1 border border-slate-200 dark:border-slate-700"
+                        >
+                          <Copy className="w-3 h-3 text-slate-500" />
+                          <span>{item.label}</span>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const brief = [
+                            `Loan File: ${currentApp.id} (${currentApp.customer.fullName})`,
+                            `Mobile: ${currentApp.customer.mobile} | PAN: ${currentApp.customer.panNumber}`,
+                            `Amount: ${formatINR(uw.requestedAmount)} @ ${uw.roiPercent}% for ${uw.tenureMonths}m`,
+                            `Proposed EMI: ${formatINR(uw.proposedEmi)} | Income: ${formatINR(uw.monthlyIncome)} | FOIR: ${uw.newFoirPct}% (${uw.foirTier})`,
+                            `Safe Max Loan (50% FOIR): ${formatINR(uw.safeMaxLoanAmount)}`,
+                            `Suggested Partner: ${uw.recommendedPartner} | Trust: ${trust.trustScore}/100`,
+                          ].join('\n');
+                          navigator.clipboard?.writeText(brief);
+                          setDecisionSavedMsg('Copied full Underwriting Decision Summary!');
+                          window.setTimeout(() => setDecisionSavedMsg(null), 2400);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-amber-950 dark:text-amber-200 font-bold inline-flex items-center gap-1 border border-amber-300 dark:border-amber-700"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Decision Brief</span>
+                      </button>
+                    </div>
+
                     {dupMeta.hasDuplicateFlag && (
                       <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900 dark:text-rose-200">
                         <div className="flex items-start gap-2">
@@ -1417,57 +1480,213 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                               {dupMeta.relatedAppIds.length > 0
                                 ? `Other linked File IDs: ${dupMeta.relatedAppIds.join(', ')}`
                                 : 'Same borrower identity matched.'}
+                              {' '}— Purani file check karein taaki double sanction na ho.
                             </span>
                           </div>
                         </div>
                       </div>
                     )}
-                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                          Automated Credit Trust Score &amp; Syndicate Check
+
+                    {/* Plain-Hinglish Risk Signals if client has login security flags */}
+                    {latestClientLog && latestClientLog.flags.length > 0 && (
+                      <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-800/70 space-y-2">
+                        <span className="text-[10.5px] font-black uppercase tracking-wider text-rose-800 dark:text-rose-300 block">
+                          Security Flags Decoded ({latestClientLog.flags.length} · Risk {latestClientLog.riskScore}/100)
                         </span>
-                        <strong className="text-sm font-black text-slate-900 dark:text-white">
-                          Trust Meter: {trust.trustScore}/100 · {trust.tier}
-                        </strong>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {latestClientLog.flags.slice(0, 4).map((raw, i) => {
+                            const dec = decodeRiskFlag(raw);
+                            return (
+                              <div
+                                key={`${raw}-${i}`}
+                                className="p-2 rounded-lg bg-white/90 dark:bg-slate-900 border border-rose-200 dark:border-rose-800/60 text-[10.5px]"
+                              >
+                                <strong className="text-slate-900 dark:text-white block">{dec.title}</strong>
+                                <span className="text-slate-600 dark:text-slate-300 block">{dec.meaning}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <span
-                        className={`px-3 py-1 rounded-lg font-mono text-xs font-black ${
-                          trust.tone === 'emerald'
-                            ? 'bg-emerald-600 text-white'
-                            : trust.tone === 'amber'
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'bg-rose-600 text-white'
-                        }`}
-                      >
-                        {trust.trustScore} / 100
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      {trust.factors.map((f) => (
-                        <div
-                          key={f.id}
-                          className={`p-2 rounded-lg border text-[10px] ${
-                            f.status === 'pass'
-                              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
-                              : f.status === 'warn'
-                              ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
-                              : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                    )}
+
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                            Automated Credit Trust Score &amp; Syndicate Check
+                          </span>
+                          <strong className="text-sm font-black text-slate-900 dark:text-white">
+                            Trust Meter: {trust.trustScore}/100 · {trust.tier}
+                          </strong>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-lg font-mono text-xs font-black ${
+                            trust.tone === 'emerald'
+                              ? 'bg-emerald-600 text-white'
+                              : trust.tone === 'amber'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-rose-600 text-white'
                           }`}
                         >
-                          <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
-                            <span className="truncate">{f.label}</span>
-                            <span className="font-mono">{f.score}/{f.max}</span>
+                          {trust.trustScore} / 100
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {trust.factors.map((f) => (
+                          <div
+                            key={f.id}
+                            className={`p-2 rounded-lg border text-[10px] ${
+                              f.status === 'pass'
+                                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800'
+                                : f.status === 'warn'
+                                ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
+                                : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
+                              <span className="truncate">{f.label}</span>
+                              <span className="font-mono">{f.score}/{f.max}</span>
+                            </div>
+                            <span className="text-slate-600 dark:text-slate-300 block truncate mt-0.5" title={f.detail}>
+                              {f.detail}
+                            </span>
                           </div>
-                          <span className="text-slate-600 dark:text-slate-300 block truncate mt-0.5" title={f.detail}>
-                            {f.detail}
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Advanced Smart Underwriting, FOIR & Safe Loan Calculator */}
+                    <div className="p-4 rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 text-white border border-slate-700 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                          <div>
+                            <strong className="text-xs font-extrabold uppercase tracking-wider text-amber-300 block">
+                              Smart Underwriting · EMI, FOIR &amp; Safe Limit Tool
+                            </strong>
+                            <span className="text-[10.5px] text-slate-300">
+                              Instant affordability check linked to Sanction Amount ({formatINR(uw.requestedAmount)}), ROI ({uw.roiPercent}%) &amp; Tenure ({uw.tenureMonths}m)
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
+                            uw.foirTone === 'emerald'
+                              ? 'bg-emerald-500 text-white'
+                              : uw.foirTone === 'amber'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-rose-500 text-white'
+                          }`}
+                        >
+                          FOIR {uw.newFoirPct}% · {uw.foirTier}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <div className="p-2.5 rounded-lg bg-white/10 border border-white/10">
+                          <span className="text-[10px] text-slate-300 block">Monthly Income</span>
+                          <strong className="font-mono text-sm text-white tabular-nums">
+                            {formatINR(uw.monthlyIncome)}
+                          </strong>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white/10 border border-white/10">
+                          <span className="text-[10px] text-slate-300 block">New Proposed EMI</span>
+                          <strong className="font-mono text-sm text-amber-300 tabular-nums">
+                            {formatINR(uw.proposedEmi)}
+                          </strong>
+                          <span className="text-[9.5px] text-slate-300 block">
+                            + Existing {formatINR(uw.existingEmis)}
                           </span>
                         </div>
-                      ))}
+                        <div className="p-2.5 rounded-lg bg-white/10 border border-white/10">
+                          <span className="text-[10px] text-slate-300 block">Income Left After EMI</span>
+                          <strong className="font-mono text-sm text-emerald-300 tabular-nums">
+                            {formatINR(uw.netDisposableMonthly)}
+                          </strong>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white/10 border border-white/10">
+                          <span className="text-[10px] text-slate-300 block">Safe Max Loan (50% Cap)</span>
+                          <strong className="font-mono text-sm text-white tabular-nums">
+                            {formatINR(uw.safeMaxLoanAmount)}
+                          </strong>
+                          {uw.safeMaxLoanAmount > 0 && uw.safeMaxLoanAmount < uw.requestedAmount && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSanctionAmount(uw.safeMaxLoanAmount);
+                                setDecisionSavedMsg(`Set sanction amount to safe max ${formatINR(uw.safeMaxLoanAmount)}`);
+                                window.setTimeout(() => setDecisionSavedMsg(null), 2500);
+                              }}
+                              className="mt-1 px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px]"
+                            >
+                              Apply Safe Max
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px]">
+                        <div className="space-y-0.5 min-w-0">
+                          <span className="text-slate-300 block">
+                            Best Fit Partner:{' '}
+                            <strong className="text-amber-300">{uw.recommendedPartner}</strong> @{' '}
+                            <strong className="font-mono text-white">{uw.recommendedRoi}%</strong>
+                          </span>
+                          <span className="text-[10px] text-slate-400 block">
+                            {uw.recommendedReason}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAssignedPartner(uw.recommendedPartner);
+                              setApprovedRoi(uw.recommendedRoi);
+                              setDecisionSavedMsg(
+                                `Applied ${uw.recommendedPartner} @ ${uw.recommendedRoi}% ROI`
+                              );
+                              window.setTimeout(() => setDecisionSavedMsg(null), 2500);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10.5px]"
+                          >
+                            Apply Suggested Partner
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('documents')}
+                            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-[10.5px]"
+                          >
+                            Docs: {uw.docsVerifiedCount}/{uw.docsTotalCount} Verified
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  </div>
+                );
+              })()}
+
+              {/* Admin Loan Hold & Pending Issue Highlighter (Synced live to Client Profile + Status Tracker) */}
+              {(() => {
+                const clients = getRegisteredClients();
+                const mob10 = currentApp.customer.mobile.replace(/\D/g, '').slice(-10);
+                const emLow = currentApp.customer.email.trim().toLowerCase();
+                const linkedClient = clients.find(
+                  (c) =>
+                    (currentApp.ownerUid && c.ownerUid === currentApp.ownerUid) ||
+                    (mob10.length === 10 && c.phone.replace(/\D/g, '').slice(-10) === mob10) ||
+                    (emLow && c.email.trim().toLowerCase() === emLow)
+                );
+                return (
+                  <AdminPendingIssueTool
+                    app={currentApp}
+                    client={linkedClient}
+                    onUpdated={(updated) => setCurrentApp(updated)}
+                    onToast={(msg) => {
+                      setDecisionSavedMsg(msg);
+                      window.setTimeout(() => setDecisionSavedMsg(null), 3500);
+                    }}
+                  />
                 );
               })()}
 

@@ -44,6 +44,7 @@ import type { HubScreen, HubViewRequest } from './FintechAppDrawers';
 import type { EligibilityTrackerStep } from './EligibilityJourneyView';
 import { buildRequiredKycChecklist } from './KycDocumentWizard';
 import { resolveClientHeaderTheme } from '../../utils/headerTheme';
+import { PendingIssueFixCard } from './PendingIssueFixCard';
 
 const CustomerAccount = lazy(() =>
   import('./CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
@@ -3309,6 +3310,15 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
           return (
             <div className="space-y-4">
+              {/* Highlighted Pending Issue Fix (Visible immediately when Admin flags a loan hold) */}
+              {activeLoanApp && (
+                <PendingIssueFixCard
+                  app={activeLoanApp}
+                  lang={t('en', 'hi') === 'hi' ? 'hi' : 'en'}
+                  onUpdated={() => syncLive()}
+                />
+              )}
+
               {/* Clean Top Header Bar */}
               <div className="flex items-center justify-between gap-3 px-1">
                 <div>

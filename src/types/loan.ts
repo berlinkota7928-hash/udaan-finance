@@ -163,6 +163,42 @@ export interface DisbursalChecklist {
   // Refund Tracking & Admin Refund Tools
   refundRecord?: RefundRecord;
   refundHistory?: RefundRecord[];
+  // Admin-Highlighted Pending Issue / Loan Hold Resolver (visible to Client + Helpdesk + Admin)
+  pendingIssueFix?: PendingIssueFix;
+}
+
+export type PendingIssueCategory =
+  | 'kyc_document'
+  | 'name_mismatch'
+  | 'bank_statement'
+  | 'payment_utr'
+  | 'enach_mandate'
+  | 'location_device'
+  | 'cibil_partner'
+  | 'other';
+
+export type PendingIssuePriority = 'critical' | 'normal';
+
+export type PendingIssueStatus = 'open' | 'client_submitted' | 'resolved';
+
+export interface PendingIssueFix {
+  active: boolean;
+  category: PendingIssueCategory;
+  priority: PendingIssuePriority;
+  status: PendingIssueStatus;
+  title: string;
+  reason: string;
+  requiredAction: string;
+  adminPhotoDataUrl?: string;
+  adminPhotoCaption?: string;
+  clientReplyNote?: string;
+  clientProofDataUrl?: string;
+  clientProofFileName?: string;
+  clientSubmittedAt?: string;
+  highlightedAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+  highlightedBy: string;
 }
 
 export type RefundStatus =
@@ -537,6 +573,24 @@ export interface AppAdminConfig {
   // Corporate ₹999 Documentation Fee & Admin-Updatable Company Payment QR
   documentationFeeAmount?: number;
   documentationFeeTitle?: string;
+  showDocFeeTrustCard?: boolean;
+  docFeeTrustHeading?: string;
+  docFeePurposeNote?: string;
+  docFeeRefundPolicyText?: string;
+  docFeeRefundSlaText?: string;
+  docFeeGstPercent?: number;
+  companyCinNumber?: string;
+  companyGstNumber?: string;
+  companyOfficeAddress?: string;
+  companySupportPhone?: string;
+  companySupportEmail?: string;
+  companyGroName?: string;
+  companyGroContact?: string;
+  showDisbursalReadinessBar?: boolean;
+  readinessBarTitle?: string;
+  readinessBarSubtitle?: string;
+  readinessShowDepositStep?: boolean;
+  readinessTransferRuleNote?: string;
   mandateProofInstructions?: string;
   companyPaymentQrImage?: string;
   companyUpiId?: string;

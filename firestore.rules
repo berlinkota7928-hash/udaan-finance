@@ -527,17 +527,20 @@ service cloud.firestore {
       allow list: if isAdminToken();
       allow create: if isVerifiedUser() && isValidId(docId) && isValidVerificationRecord(incoming()) &&
         (isAdmin() ||
-          exists(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)) ||
-          existsAfter(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)));
+          (exists(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)) &&
+            get(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)).data.ownerUid == request.auth.uid) ||
+          (existsAfter(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)) &&
+            getAfter(/databases/$(database)/documents/loan_applications/$(incoming().applicationId)).data.ownerUid == request.auth.uid));
       allow update: if isAdmin() && isValidId(docId) && isValidVerificationRecord(incoming());
       allow delete: if isAdmin() && isValidId(docId);
     }
 
     // Loan Applications (Strictly Owner-Isolated + Admin)
     match /loan_applications/{appId} {
-      allow get: if isSignedIn() && isValidId(appId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(appId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(appId) && isValidLoanApplication(incoming()) &&
+        incoming().id == appId &&
         incoming().serverCreatedAt == request.time &&
         (
           isAdmin() ||
@@ -553,22 +556,31 @@ service cloud.firestore {
                 (!('docFeeStatus' in incoming().disbursalChecklist) || incoming().disbursalChecklist.docFeeStatus != 'Verified Paid') &&
                 (!('processingFeeStatus' in incoming().disbursalChecklist) || incoming().disbursalChecklist.processingFeeStatus != 'Verified Paid') &&
                 (!('transferEnabledByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.transferEnabledByAdmin != true) &&
-                (!('repaymentEnabledByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.repaymentEnabledByAdmin != true)
+                (!('repaymentEnabledByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.repaymentEnabledByAdmin != true) &&
+                (!('eMandateStatus' in incoming().disbursalChecklist) || incoming().disbursalChecklist.eMandateStatus != 'Verified Active') &&
+                (!('eMandateProofStatus' in incoming().disbursalChecklist) || incoming().disbursalChecklist.eMandateProofStatus != 'Verified') &&
+                (!('depositRefundUnlockedByAdmin' in incoming().disbursalChecklist) || incoming().disbursalChecklist.depositRefundUnlockedByAdmin != true) &&
+                !('depositRefundUnlockedAt' in incoming().disbursalChecklist) &&
+                !('depositHoldNote' in incoming().disbursalChecklist) &&
+                (!('refundRecord' in incoming().disbursalChecklist) ||
+                  !(incoming().disbursalChecklist.refundRecord is map) ||
+                  !('status' in incoming().disbursalChecklist.refundRecord) ||
+                  !(incoming().disbursalChecklist.refundRecord.status in ['Approved', 'Initiated', 'Processed']))
               )
             ))
         );
       allow update: if isVerifiedUser() && isValidId(appId) && isValidLoanApplication(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().serverCreatedAt == existing().serverCreatedAt &&
         (
           isAdmin() ||
           (
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().serverCreatedAt == existing().serverCreatedAt &&
             existing().ownerUid == request.auth.uid &&
-            existing().status != 'disbursed' &&
             (
-              // Action A: Owner updates timeline or disbursal checklist
+              // Action A: Owner updates timeline or disbursal checklist (non-disbursed)
               (
+                existing().status != 'disbursed' &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'disbursalChecklist', 'updatedAt', 'serverUpdatedAt']) &&
                 (
                   !('disbursalChecklist' in incoming()) ||
@@ -593,13 +605,63 @@ service cloud.firestore {
                       ('disbursalChecklist' in existing() && 'transferEnabledByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.transferEnabledByAdmin == true)) &&
                     (!('repaymentEnabledByAdmin' in incoming().disbursalChecklist) ||
                       incoming().disbursalChecklist.repaymentEnabledByAdmin != true ||
-                      ('disbursalChecklist' in existing() && 'repaymentEnabledByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.repaymentEnabledByAdmin == true))
+                      ('disbursalChecklist' in existing() && 'repaymentEnabledByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.repaymentEnabledByAdmin == true)) &&
+                    // Lock e-Mandate Active status against client self-approval
+                    (!('eMandateStatus' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.eMandateStatus != 'Verified Active' ||
+                      ('disbursalChecklist' in existing() && 'eMandateStatus' in existing().disbursalChecklist && existing().disbursalChecklist.eMandateStatus == 'Verified Active')) &&
+                    // Lock e-Mandate Proof verification & uploaded files once Admin marks Verified
+                    (!('eMandateProofStatus' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.eMandateProofStatus != 'Verified' ||
+                      ('disbursalChecklist' in existing() && 'eMandateProofStatus' in existing().disbursalChecklist && existing().disbursalChecklist.eMandateProofStatus == 'Verified')) &&
+                    (!('disbursalChecklist' in existing()) || !('eMandateProofStatus' in existing().disbursalChecklist) || existing().disbursalChecklist.eMandateProofStatus != 'Verified' ||
+                      (('eMandateProofStatus' in incoming().disbursalChecklist) && incoming().disbursalChecklist.eMandateProofStatus == 'Verified' &&
+                        (!('eMandateProofFiles' in existing().disbursalChecklist) || (('eMandateProofFiles' in incoming().disbursalChecklist) && incoming().disbursalChecklist.eMandateProofFiles == existing().disbursalChecklist.eMandateProofFiles)))) &&
+                    // Lock Admin deposit early-unlock flags & hold note
+                    (!('depositRefundUnlockedByAdmin' in incoming().disbursalChecklist) ||
+                      incoming().disbursalChecklist.depositRefundUnlockedByAdmin != true ||
+                      ('disbursalChecklist' in existing() && 'depositRefundUnlockedByAdmin' in existing().disbursalChecklist && existing().disbursalChecklist.depositRefundUnlockedByAdmin == true)) &&
+                    (!('depositRefundUnlockedAt' in incoming().disbursalChecklist) ||
+                      ('disbursalChecklist' in existing() && 'depositRefundUnlockedAt' in existing().disbursalChecklist && incoming().disbursalChecklist.depositRefundUnlockedAt == existing().disbursalChecklist.depositRefundUnlockedAt)) &&
+                    (!('depositHoldNote' in incoming().disbursalChecklist) ||
+                      ('disbursalChecklist' in existing() && 'depositHoldNote' in existing().disbursalChecklist && incoming().disbursalChecklist.depositHoldNote == existing().disbursalChecklist.depositHoldNote)) &&
+                    // Prevent client self-approval of refundRecord
+                    (!('refundRecord' in incoming().disbursalChecklist) ||
+                      !(incoming().disbursalChecklist.refundRecord is map) ||
+                      !('status' in incoming().disbursalChecklist.refundRecord) ||
+                      !(incoming().disbursalChecklist.refundRecord.status in ['Approved', 'Initiated', 'Processed']) ||
+                      ('disbursalChecklist' in existing() && 'refundRecord' in existing().disbursalChecklist &&
+                        existing().disbursalChecklist.refundRecord is map &&
+                        'status' in existing().disbursalChecklist.refundRecord &&
+                        incoming().disbursalChecklist.refundRecord.status == existing().disbursalChecklist.refundRecord.status)) &&
+                    // Lock Admin-highlighted pendingIssueFix against client self-resolve or hiding
+                    (!('disbursalChecklist' in existing()) ||
+                      !('pendingIssueFix' in existing().disbursalChecklist) ||
+                      !(existing().disbursalChecklist.pendingIssueFix is map) ||
+                      !('active' in existing().disbursalChecklist.pendingIssueFix) ||
+                      existing().disbursalChecklist.pendingIssueFix.active != true ||
+                      (('pendingIssueFix' in incoming().disbursalChecklist) &&
+                        incoming().disbursalChecklist.pendingIssueFix is map &&
+                        incoming().disbursalChecklist.pendingIssueFix.active == true &&
+                        incoming().disbursalChecklist.pendingIssueFix.status in ['open', 'client_submitted']))
                   )
                 )
               ) ||
               // Action B: Owner requests NBFC rescue re-route on a rejected file
               (existing().status == 'rejected' && incoming().status == 'sent_to_partner' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedPartner', 'partnerRefNumber', 'timeline', 'updatedAt', 'serverUpdatedAt']))
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedPartner', 'partnerRefNumber', 'timeline', 'updatedAt', 'serverUpdatedAt'])) ||
+              // Action C: Owner submits self-service ₹999 Deposit Refund Request on a disbursed loan
+              (existing().status == 'disbursed' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'disbursalChecklist', 'updatedAt', 'serverUpdatedAt']) &&
+                ('disbursalChecklist' in existing()) &&
+                ('disbursalChecklist' in incoming()) &&
+                incoming().disbursalChecklist.diff(existing().disbursalChecklist).affectedKeys().hasOnly(['refundRecord', 'refundHistory']) &&
+                ('refundRecord' in incoming().disbursalChecklist) &&
+                incoming().disbursalChecklist.refundRecord is map &&
+                incoming().disbursalChecklist.refundRecord.status == 'Requested' &&
+                (!('refundRecord' in existing().disbursalChecklist) ||
+                  !(existing().disbursalChecklist.refundRecord is map) ||
+                  !(existing().disbursalChecklist.refundRecord.status in ['Approved', 'Initiated', 'Processed'])))
             )
           )
         );
@@ -607,7 +669,7 @@ service cloud.firestore {
 
       // Per-Document Subcollection (Server-Enforced Lock: Once Verified, client cannot overwrite or delete)
       match /documents/{docId} {
-        allow get: if isSignedIn() && isValidId(appId) && isValidId(docId) && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow get: if isSignedIn() && isValidId(appId) && isValidId(docId) && (isAdmin() || existing().ownerUid == request.auth.uid);
         allow list: if isSignedIn() && isValidId(appId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
         allow create: if isVerifiedUser() && isValidId(appId) && isValidId(docId) && isValidApplicationDocument(incoming()) &&
           incoming().id == docId &&
@@ -639,7 +701,7 @@ service cloud.firestore {
 
       // Immutable Repayment Receipts Subcollection
       match /repayments/{repayId} {
-        allow get: if isSignedIn() && isValidId(appId) && isValidId(repayId) && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow get: if isSignedIn() && isValidId(appId) && isValidId(repayId) && (isAdmin() || existing().ownerUid == request.auth.uid);
         allow list: if isSignedIn() && isValidId(appId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
         allow create: if isVerifiedUser() && isValidId(appId) && isValidId(repayId) && isValidLoanRepayment(incoming()) &&
           incoming().id == repayId &&
@@ -664,6 +726,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(clientId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(clientId) && isValidRegisteredClient(incoming()) &&
+        incoming().id == clientId &&
         incoming().serverCreatedAt == request.time &&
         (
           isAdmin() ||
@@ -775,7 +838,7 @@ service cloud.firestore {
 
       // Per-Document Profile KYC Subcollection (Aadhaar Front, Aadhaar Back, PAN, Bank Statement, Selfie)
       match /kyc_documents/{docId} {
-        allow get: if isSignedIn() && isValidId(clientId) && isValidId(docId) && (existing().ownerUid == request.auth.uid || isAdmin());
+        allow get: if isSignedIn() && isValidId(clientId) && isValidId(docId) && (isAdmin() || existing().ownerUid == request.auth.uid);
         allow list: if isSignedIn() && isValidId(clientId) && (resource.data.ownerUid == request.auth.uid || isAdminToken());
         allow create: if isVerifiedUser() && isValidId(clientId) && isValidId(docId) && isValidClientKycDocument(incoming()) &&
           incoming().id == docId &&
@@ -808,7 +871,7 @@ service cloud.firestore {
 
     // Client Notifications & Official Mail Receipts
     match /client_notifications/{notifId} {
-      allow get: if isSignedIn() && isValidId(notifId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(notifId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(notifId) && isValidClientNotification(incoming()) &&
         incoming().serverCreatedAt == request.time &&
@@ -827,7 +890,7 @@ service cloud.firestore {
 
     // RM 15-Min Callback Requests
     match /callback_requests/{cbId} {
-      allow get: if isSignedIn() && isValidId(cbId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(cbId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(cbId) && isValidCallbackRequest(incoming()) &&
         incoming().serverCreatedAt == request.time &&
@@ -846,7 +909,7 @@ service cloud.firestore {
 
     // GRO Grievance & Escalation Tickets (48-Hr SLA)
     match /grievance_tickets/{ticketId} {
-      allow get: if isSignedIn() && isValidId(ticketId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(ticketId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(ticketId) && isValidGrievanceTicket(incoming()) &&
         incoming().serverCreatedAt == request.time &&
@@ -872,7 +935,7 @@ service cloud.firestore {
 
     // Login Geolocation & Fraud Telemetry Audit Logs
     match /login_security_logs/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(logId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(logId) && isValidLoginSecurityLog(incoming()) &&
         incoming().serverCreatedAt == request.time &&
@@ -903,7 +966,7 @@ service cloud.firestore {
 
     // Blocked Duplicate Loan Application Attempts
     match /duplicate_attempts/{attemptId} {
-      allow get: if isSignedIn() && isValidId(attemptId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(attemptId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdminToken());
       allow create: if isVerifiedUser() && isValidId(attemptId) && isValidDuplicateLoanAttempt(incoming()) &&
         incoming().serverCreatedAt == request.time &&

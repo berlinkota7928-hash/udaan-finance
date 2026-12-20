@@ -56,6 +56,7 @@ import { AdminActionInboxPanel } from './AdminActionInboxPanel';
 import { AdminCardOrdersPanel } from './AdminCardOrdersPanel';
 import { AdminRefundToolsPanel } from './AdminRefundToolsPanel';
 import { AdminNachDeskPanel } from './AdminNachDeskPanel';
+import { AdminTrustPolicyPanel } from './AdminTrustPolicyPanel';
 import { collectAllRefundRecords } from '../../utils/refundHelper';
 import { buildClientWhatsAppHref } from '../../utils/whatsappHelper';
 import {
@@ -151,6 +152,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'card_orders'
     | 'refund_tools'
     | 'nach_desk'
+    | 'trust_policy'
     | 'pipeline'
     | 'collection_crm'
     | 'analytics_view'
@@ -1316,6 +1318,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('trust_policy')}
+            className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'trust_policy'
+                ? 'bg-slate-900 dark:bg-amber-400 text-amber-400 dark:text-slate-950'
+                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-600/50 hover:bg-emerald-100'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Trust &amp; Invoice Tool</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('pipeline')}
             className={`min-h-[42px] px-4 py-2 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === 'pipeline'
@@ -1955,6 +1969,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onInspectApp={(app) => setSelectedApp(app)}
           />
         )}
+
+        {/* TAB 0F: DEDICATED ₹999 TRUST CARD, INVOICE, REFUND POLICY & LEGAL (CIN/GST/GRO) TOOL */}
+        {activeTab === 'trust_policy' && <AdminTrustPolicyPanel onRefresh={loadData} />}
 
         {/* TAB 1A: LIVE COLLECTION & TELECALLER FOLLOW-UP CRM */}
         {activeTab === 'collection_crm' && (
