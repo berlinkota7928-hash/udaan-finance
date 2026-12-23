@@ -99,6 +99,24 @@ export function stripUndefinedDeep<T>(input: T): T {
   return input;
 }
 
+export function stripNullAndUndefinedDeep<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input
+      .filter((item) => item !== undefined && item !== null)
+      .map((item) => stripNullAndUndefinedDeep(item)) as unknown as T;
+  }
+  if (isPlainObject(input)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input)) {
+      if (v !== undefined && v !== null) {
+        out[k] = stripNullAndUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return input;
+}
+
 function sanitizeId(raw: string): string {
   return raw.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120) || `DOC-${Date.now()}`;
 }
@@ -367,11 +385,11 @@ export async function syncLoanApplicationToCloud(app: LoanApplication): Promise<
       ? legacyParentDocs
       : [];
 
-    const payload = stripUndefinedDeep({
+    const payload = stripNullAndUndefinedDeep({
       id: docId,
       ownerUid: resolvedOwnerUid,
       status: app.status,
-      assignedPartner: clampStr(app.assignedPartner, 80),
+      assignedPartner: clampStr(app.assignedPartner || 'Unassigned', 80),
       partnerRefNumber: app.partnerRefNumber ? clampStr(app.partnerRefNumber, 80) : undefined,
       partnerDeskNotes: app.partnerDeskNotes ? clampStr(app.partnerDeskNotes, 1000) : undefined,
       customer: app.customer,

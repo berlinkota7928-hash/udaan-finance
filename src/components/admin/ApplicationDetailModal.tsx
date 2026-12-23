@@ -96,6 +96,7 @@ import {
 } from '../../utils/adminRiskDecoder';
 import { Sparkles } from 'lucide-react';
 import { AdminPendingIssueTool } from './AdminPendingIssueTool';
+import { verifyAllDisbursalStepsForApplication } from '../../utils/adminVerifyAll';
 
 interface ApplicationDetailModalProps {
   application: LoanApplication;
@@ -1096,11 +1097,15 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
         summary: `Admin updated ${updated.id} to ${updated.status.toUpperCase()} (${updated.assignedPartner})`,
       });
       setDecisionSavedMsg(
-        autoSendNotification
+        newStatus === 'approved'
+          ? autoSendNotification
+            ? 'Loan Approved & Synced Live! Congratulations popup + Official Email armed for client.'
+            : 'Loan Approved & Synced Live! Congratulations popup armed for client app.'
+          : autoSendNotification
           ? 'Decision saved & Official Notification + Email dispatched to Client Portal!'
           : 'Decision saved! Customer "My Account" & Mobile App have been synchronized live.'
       );
-      setTimeout(() => setDecisionSavedMsg(null), 4000);
+      setTimeout(() => setDecisionSavedMsg(null), 4500);
     }
   };
 
@@ -1421,6 +1426,69 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                   <div className="space-y-3">
                     {/* 1-Screen Disbursal Readiness Summary inside Modal */}
                     <DisbursalReadinessBar app={currentApp} appConfig={getAppConfig()} />
+
+                    {/* Single-Command Master Verify All Bar */}
+                    <div className="p-2.5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-black text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Single-Command Verification (KYC → e-NACH → Bank Ready)</span>
+                        </span>
+                        <span className="text-[10.5px] text-emerald-800/90 dark:text-emerald-300/85 block">
+                          1 click me KYC, Sanction/KFS, ₹999 Deposit, Penny-Drop, e-NACH &amp; Bank Transfer sab verify karein.
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = verifyAllDisbursalStepsForApplication(currentApp, undefined, {
+                              markDisbursed: false,
+                              includeDepositPaid: true,
+                              partnerOverride:
+                                assignedPartner && assignedPartner !== 'Unassigned'
+                                  ? assignedPartner
+                                  : undefined,
+                            });
+                            if (res.updatedApp) {
+                              setCurrentApp(res.updatedApp);
+                              setTargetStatus(res.updatedApp.status);
+                              setDispatchedList(getClientNotifications(res.updatedApp.id));
+                            }
+                            setDecisionSavedMsg(res.summary);
+                            window.setTimeout(() => setDecisionSavedMsg(null), 5000);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black inline-flex items-center gap-1 shadow-xs"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          <span>Verify All Steps ✓</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = verifyAllDisbursalStepsForApplication(currentApp, undefined, {
+                              markDisbursed: true,
+                              includeDepositPaid: true,
+                              partnerOverride:
+                                assignedPartner && assignedPartner !== 'Unassigned'
+                                  ? assignedPartner
+                                  : undefined,
+                            });
+                            if (res.updatedApp) {
+                              setCurrentApp(res.updatedApp);
+                              setTargetStatus(res.updatedApp.status);
+                              setDispatchedList(getClientNotifications(res.updatedApp.id));
+                            }
+                            setDecisionSavedMsg(res.summary);
+                            window.setTimeout(() => setDecisionSavedMsg(null), 5000);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-amber-300 dark:text-slate-950 text-[11px] font-black inline-flex items-center gap-1 shadow-xs"
+                        >
+                          <Banknote className="w-3.5 h-3.5" />
+                          <span>Verify All + Mark Disbursed ✓</span>
+                        </button>
+                      </div>
+                    </div>
 
                     {/* Quick Copy File / Mobile / PAN / Decision Brief Bar */}
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">

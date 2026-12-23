@@ -363,6 +363,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
   const [celebratedApprovedApp, setCelebratedApprovedApp] = useState<LoanApplication | null>(null);
   const [approvalConfettiNonce, setApprovalConfettiNonce] = useState<number>(0);
   const prevAppStatusMapRef = useRef<Map<string, ApplicationStatus> | null>(null);
+  const lastCelebratedKeyRef = useRef<string | null>(null);
   const [eligibilityStep, setEligibilityStep] = useState<EligibilityTrackerStep>('kyc');
   const [backendEligibilityStatus, setBackendEligibilityStatus] = useState<{
     kycWebhookVerified: boolean;
@@ -767,6 +768,41 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     setCallbackBookedId(ticketId);
   };
 
+  const getApprovalSanctionKey = (app: LoanApplication): string =>
+    app.sanctionDetails?.sanctionDate ||
+    app.sanctionDetails?.sanctionLetterNo ||
+    'approved';
+
+  const readSeenApprovalPopupMap = (): Record<string, string> => {
+    try {
+      const raw = localStorage.getItem(`udaan_approved_popup_seen_${client.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed as Record<string, string>;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {};
+  };
+
+  const dismissApprovalCelebration = (app?: LoanApplication | null) => {
+    if (app) {
+      const seenMap = readSeenApprovalPopupMap();
+      seenMap[app.id] = getApprovalSanctionKey(app);
+      try {
+        localStorage.setItem(
+          `udaan_approved_popup_seen_${client.id}`,
+          JSON.stringify(seenMap)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+    lastCelebratedKeyRef.current = null;
+    setCelebratedApprovedApp(null);
+  };
+
   const syncLive = () => {
     setAppConfig(getAppConfig());
     setWebsiteCfg(getWebsiteConfig());
@@ -778,12 +814,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
       const appPhone = (a.customer.mobile || '').replace(/\D/g, '').slice(-10);
       const appEmail = (a.customer.email || '').trim().toLowerCase();
       return (
+        (Boolean(client.ownerUid) && a.ownerUid === client.ownerUid) ||
         (cleanClientPhone.length === 10 && appPhone === cleanClientPhone) ||
         (Boolean(cleanClientEmail) && appEmail === cleanClientEmail)
       );
     });
 
-    // Detect transition to 'approved' across live updates or cross-view Admin -> Customer approvals
+    // Track previous known statuses (used for push alerts & live transitions)
     const storageKey = `udaan_known_app_statuses_${client.id}`;
     let persistedStatuses: Record<string, ApplicationStatus> = {};
     try {
@@ -796,13 +833,16 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     }
 
     const inMemMap = prevAppStatusMapRef.current;
+    const seenPopupMap = readSeenApprovalPopupMap();
+
+    // Reliably show Congratulations popup whenever an approved loan hasn't been seen/dismissed yet
+    // (works across reloads, fresh logins, cross-tab approvals, and re-sanctions!)
     const newlyApproved = matched.find((app) => {
       if (app.status !== 'approved') return false;
+      const sanctionKey = getApprovalSanctionKey(app);
+      if (seenPopupMap[app.id] !== sanctionKey) return true;
       const prevInMem = inMemMap?.get(app.id);
-      const prevPersisted = persistedStatuses[app.id];
       if (prevInMem && prevInMem !== 'approved') return true;
-      if (prevPersisted && prevPersisted !== 'approved') return true;
-      if (inMemMap !== null && !prevInMem && prevPersisted !== 'approved') return true;
       return false;
     });
 
@@ -830,24 +870,37 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     }
 
     if (newlyApproved) {
+      const nextCelebrationKey = `${newlyApproved.id}::${getApprovalSanctionKey(newlyApproved)}`;
+      const isNewTrigger = lastCelebratedKeyRef.current !== nextCelebrationKey;
+      lastCelebratedKeyRef.current = nextCelebrationKey;
       setCelebratedApprovedApp(newlyApproved);
-      setApprovalConfettiNonce((n) => n + 1);
-      if (!prefersReducedMotion) {
-        fireGoldThemeConfettiBurst();
+      if (isNewTrigger) {
+        setApprovalConfettiNonce((n) => n + 1);
+        if (!prefersReducedMotion) {
+          fireGoldThemeConfettiBurst();
+        }
+        queuePushForApplicationStatusChange(
+          inMemMap?.get(newlyApproved.id) || persistedStatuses[newlyApproved.id],
+          newlyApproved,
+          {
+            activeClient: client,
+            activeCustomerId: getActiveCustomerId(),
+            isAdminSession: false,
+          }
+        );
       }
-      queuePushForApplicationStatusChange(inMemMap?.get(newlyApproved.id) || persistedStatuses[newlyApproved.id], newlyApproved, {
-        activeClient: client,
-        activeCustomerId: getActiveCustomerId(),
-        isAdminSession: false,
-      });
     }
 
     if (newlyDisbursed) {
-      queuePushForApplicationStatusChange(inMemMap?.get(newlyDisbursed.id) || persistedStatuses[newlyDisbursed.id], newlyDisbursed, {
-        activeClient: client,
-        activeCustomerId: getActiveCustomerId(),
-        isAdminSession: false,
-      });
+      queuePushForApplicationStatusChange(
+        inMemMap?.get(newlyDisbursed.id) || persistedStatuses[newlyDisbursed.id],
+        newlyDisbursed,
+        {
+          activeClient: client,
+          activeCustomerId: getActiveCustomerId(),
+          isAdminSession: false,
+        }
+      );
     }
 
     setClientApps(matched);
@@ -3545,13 +3598,23 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {isApprovedOrDisbursed ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      ) : isRejectedApp ? (
-                        <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                      )}
+                      <span className="relative flex h-4 w-4 items-center justify-center shrink-0">
+                        {!isRejectedApp && !prefersReducedMotion && (
+                          <span
+                            aria-hidden="true"
+                            className={`animate-ping absolute inline-flex h-3.5 w-3.5 rounded-full opacity-45 ${
+                              isApprovedOrDisbursed ? 'bg-emerald-500' : 'bg-amber-400'
+                            }`}
+                          />
+                        )}
+                        {isApprovedOrDisbursed ? (
+                          <CheckCircle2 className="relative w-4 h-4 text-emerald-600 shrink-0" />
+                        ) : isRejectedApp ? (
+                          <XCircle className="relative w-4 h-4 text-rose-600 shrink-0" />
+                        ) : (
+                          <Clock className="relative w-4 h-4 text-amber-600 shrink-0" />
+                        )}
+                      </span>
                       <span
                         className={`text-xs font-extrabold ${
                           isApprovedOrDisbursed
@@ -3566,75 +3629,195 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     </div>
                   </div>
 
-                  {/* Clean Vertical Stage Checklist */}
-                  <div className="space-y-2.5 text-xs">
-                    {[
-                      {
-                        step: 1,
-                        title: t('Apply', 'आवेदन दर्ज'),
-                        desc: t('Loan request & profile received', 'आपका लोन आवेदन प्राप्त हो गया है'),
-                      },
-                      {
-                        step: 2,
-                        title: t('Document Verification', 'दस्तावेज़ सत्यापन'),
-                        desc: t('PAN, Aadhaar & bank verification', 'PAN, आधार व बैंक दस्तावेज़ जांच'),
-                      },
-                      {
-                        step: 3,
-                        title: t('Under Process', 'प्रक्रिया में'),
-                        desc: t('Credit limit & eligibility assessment', 'क्रेडिट पात्रता व ऑफर मूल्यांकन'),
-                      },
-                      {
-                        step: 4,
-                        title: isRejectedApp
-                          ? t('File Update', 'आवेदन अपडेट')
-                          : activeLoanApp.status === 'disbursed'
-                          ? t('Approved & Disbursed', 'स्वीकृत व बैंक ट्रांसफर पूर्ण')
-                          : t('Approved', 'स्वीकृत'),
-                        desc: isRejectedApp
-                          ? t('Alternate lender option available', 'वैकल्पिक बैंक विकल्प उपलब्ध')
-                          : isApprovedOrDisbursed
-                          ? `${formatINR(heroDisplayAmount)} ${t('sanctioned', 'स्वीकृत')}`
-                          : t('Final decision & bank transfer readiness', 'अंतिम स्वीकृति व बैंक ट्रांसफर'),
-                      },
-                    ].map((row) => {
-                      const mappedStep = Math.min(4, Math.max(1, activeStepIdx === 5 ? 4 : activeStepIdx));
-                      const doneOrNow = row.step <= mappedStep;
-                      return (
-                        <div key={row.step} className="flex items-start gap-3">
-                          <div
-                            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-[11px] font-black ${
-                              isRejectedApp && row.step === mappedStep
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                                : doneOrNow
-                                ? 'bg-[#7ED312] text-[#112B04]'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-                            }`}
+                  {/* Animated Vertical Stage Checklist with Live Pulse on Verified KYC & Bank Transfer */}
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={`tracker-steps-${activeLoanApp.id}-${activeLoanApp.status}`}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                      className="relative space-y-3 text-xs"
+                    >
+                      {/* Background vertical connector track */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute left-[11px] top-3 bottom-3 w-[2px] rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                      >
+                        <motion.div
+                          className={`w-full rounded-full origin-top ${
+                            isRejectedApp
+                              ? 'bg-rose-400'
+                              : 'bg-gradient-to-b from-emerald-500 via-[#7ED312] to-emerald-500'
+                          }`}
+                          initial={prefersReducedMotion ? false : { height: '0%' }}
+                          animate={{
+                            height: `${Math.round(
+                              ((Math.min(4, Math.max(1, activeStepIdx === 5 ? 4 : activeStepIdx)) - 1) / 3) * 100
+                            )}%`,
+                          }}
+                          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                        />
+                      </div>
+
+                      {[
+                        {
+                          step: 1,
+                          title: t('Apply', 'आवेदन दर्ज'),
+                          desc: t('Loan request & profile received', 'आपका लोन आवेदन प्राप्त हो गया है'),
+                        },
+                        {
+                          step: 2,
+                          title: t('Document Verification', 'दस्तावेज़ सत्यापन'),
+                          desc: t('PAN, Aadhaar & bank verification', 'PAN, आधार व बैंक दस्तावेज़ जांच'),
+                        },
+                        {
+                          step: 3,
+                          title: t('Under Process', 'प्रक्रिया में'),
+                          desc: t('Credit limit & eligibility assessment', 'क्रेडिट पात्रता व ऑफर मूल्यांकन'),
+                        },
+                        {
+                          step: 4,
+                          title: isRejectedApp
+                            ? t('File Update', 'आवेदन अपडेट')
+                            : activeLoanApp.status === 'disbursed'
+                            ? t('Approved & Disbursed', 'स्वीकृत व बैंक ट्रांसफर पूर्ण')
+                            : t('Approved', 'स्वीकृत'),
+                          desc: isRejectedApp
+                            ? t('Alternate lender option available', 'वैकल्पिक बैंक विकल्प उपलब्ध')
+                            : isApprovedOrDisbursed
+                            ? `${formatINR(heroDisplayAmount)} ${t('sanctioned', 'स्वीकृत')}`
+                            : t('Final decision & bank transfer readiness', 'अंतिम स्वीकृति व बैंक ट्रांसफर'),
+                        },
+                      ].map((row, idx) => {
+                        const mappedStep = Math.min(4, Math.max(1, activeStepIdx === 5 ? 4 : activeStepIdx));
+                        const doneOrNow = row.step <= mappedStep;
+                        const isKycVerifiedPulse =
+                          row.step === 2 &&
+                          doneOrNow &&
+                          !isRejectedApp &&
+                          (activeLoanApp.status === 'docs_verified' ||
+                            activeLoanApp.status === 'sent_to_partner' ||
+                            activeLoanApp.status === 'approved' ||
+                            activeLoanApp.status === 'disbursed' ||
+                            mappedStep > 2);
+                        const isBankTransferPulse =
+                          row.step === 4 && !isRejectedApp && isApprovedOrDisbursed;
+                        const isDisbursedFinal =
+                          row.step === 4 && activeLoanApp.status === 'disbursed';
+                        const showLivePulse =
+                          (isKycVerifiedPulse || isBankTransferPulse) && !prefersReducedMotion;
+
+                        return (
+                          <motion.div
+                            key={row.step}
+                            initial={prefersReducedMotion ? false : { opacity: 0, x: -6 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{
+                              duration: 0.3,
+                              delay: prefersReducedMotion ? 0 : idx * 0.065,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            className="relative flex items-start gap-3"
                           >
-                            {doneOrNow && !(isRejectedApp && row.step === mappedStep) ? (
-                              <Check className="w-3.5 h-3.5 stroke-[3]" />
-                            ) : (
-                              row.step
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className={`font-extrabold ${
-                                doneOrNow
-                                  ? 'text-slate-900 dark:text-white'
-                                  : 'text-slate-400 dark:text-slate-500'
-                              }`}
-                            >
-                              {row.title}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {row.desc}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                            <div className="relative w-6 h-6 shrink-0 mt-0.5 flex items-center justify-center">
+                              {showLivePulse && (
+                                <motion.span
+                                  aria-hidden="true"
+                                  className={`absolute inset-0 rounded-full ${
+                                    isDisbursedFinal
+                                      ? 'bg-emerald-500'
+                                      : isBankTransferPulse
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400'
+                                  }`}
+                                  initial={{ scale: 1, opacity: 0.55 }}
+                                  animate={{ scale: 1.85, opacity: 0 }}
+                                  transition={{
+                                    duration: 1.85,
+                                    repeat: Infinity,
+                                    ease: 'easeOut',
+                                    delay: row.step === 4 ? 0.5 : 0,
+                                  }}
+                                />
+                              )}
+                              <motion.div
+                                initial={prefersReducedMotion ? false : { scale: 0.72 }}
+                                animate={{ scale: 1 }}
+                                transition={{
+                                  type: 'spring',
+                                  stiffness: 440,
+                                  damping: 22,
+                                  delay: prefersReducedMotion ? 0 : idx * 0.065,
+                                }}
+                                className={`relative w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black transition-colors duration-300 ${
+                                  isRejectedApp && row.step === mappedStep
+                                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                    : isDisbursedFinal
+                                    ? 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/35'
+                                    : doneOrNow
+                                    ? 'bg-[#7ED312] text-[#112B04]'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {doneOrNow && !(isRejectedApp && row.step === mappedStep) ? (
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                ) : (
+                                  row.step
+                                )}
+                              </motion.div>
+                            </div>
+                            <div className="min-w-0 flex-1 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p
+                                  className={`font-extrabold transition-colors duration-300 ${
+                                    doneOrNow
+                                      ? 'text-slate-900 dark:text-white'
+                                      : 'text-slate-400 dark:text-slate-500'
+                                  }`}
+                                >
+                                  {row.title}
+                                </p>
+                                {isKycVerifiedPulse && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${
+                                        prefersReducedMotion ? '' : 'animate-pulse'
+                                      }`}
+                                    />
+                                    <span>{t('KYC Verified', 'KYC वेरिफाइड')}</span>
+                                  </span>
+                                )}
+                                {isBankTransferPulse && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[10px] font-bold ${
+                                      isDisbursedFinal
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-700 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        isDisbursedFinal ? 'bg-emerald-500' : 'bg-amber-500'
+                                      } ${prefersReducedMotion ? '' : 'animate-pulse'}`}
+                                    />
+                                    <span>
+                                      {isDisbursedFinal
+                                        ? t('Live · Credited', 'लाइव · बैंक जमा')
+                                        : t('Ready for Transfer', 'ट्रांसफर के लिए तैयार')}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {row.desc}
+                              </p>
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </motion.div>
+                  </AnimatePresence>
 
                   {/* Single Primary Action + Compact Timeline/Docs Toggle */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -4703,7 +4886,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25 }}
               className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-hidden"
-              onClick={() => setCelebratedApprovedApp(null)}
+              onClick={() => dismissApprovalCelebration(celebratedApprovedApp)}
             >
               {/* Framer Motion Gold-Theme Confetti Foil & Coin Cascade */}
               {!prefersReducedMotion && (
@@ -4784,7 +4967,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setCelebratedApprovedApp(null)}
+                  onClick={() => dismissApprovalCelebration(celebratedApprovedApp)}
                   aria-label="Close approval celebration"
                   className="absolute top-3.5 right-3.5 z-20 min-h-[38px] min-w-[38px] rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
                 >
@@ -4894,7 +5077,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setCelebratedApprovedApp(null);
+                            dismissApprovalCelebration(celebratedApprovedApp);
                             openProfileTab('disbursal_desk');
                           }}
                           className="w-full min-h-[46px] px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg transition-all active:scale-[0.99]"
@@ -4911,7 +5094,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setCelebratedApprovedApp(null);
+                        dismissApprovalCelebration(celebratedApprovedApp);
                         setSubTab('my_loan');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
@@ -4926,7 +5109,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         type="button"
                         onClick={() => {
                           const target = celebratedApprovedApp;
-                          setCelebratedApprovedApp(null);
+                          dismissApprovalCelebration(target);
                           setPdfModalApp(target);
                         }}
                         className="min-h-[42px] px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"

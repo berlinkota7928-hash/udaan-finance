@@ -63,6 +63,8 @@ import {
   resolveCreditCardVisualTheme,
 } from '../../utils/creditCardTheme';
 import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
+import { verifyAllDisbursalStepsForApplication } from '../../utils/adminVerifyAll';
+import { CheckCheck, ShieldCheck, Banknote } from 'lucide-react';
 
 interface AdminAppControlsPanelProps {
   searchFocusText?: string;
@@ -98,6 +100,7 @@ export const AdminAppControlsPanel: React.FC<AdminAppControlsPanelProps> = ({
   const [customHeaderHexDraft, setCustomHeaderHexDraft] = useState<string>(
     () => normalizeHexColor(getAppConfig().clientHeaderCustomHex)
   );
+  const [quickVerifyAppId, setQuickVerifyAppId] = useState<string>('');
 
   useEffect(() => {
     const onSync = () => {
@@ -655,6 +658,91 @@ export const AdminAppControlsPanel: React.FC<AdminAppControlsPanelProps> = ({
           <span>{savedNotice}</span>
         </div>
       )}
+
+      {/* Single-Command Master Loan Verification Box (Verify All Readiness Steps) */}
+      {(() => {
+        const verifiableApps = getApplications().filter((a) => a.status !== 'rejected');
+        const selectedVerifyApp =
+          verifiableApps.find((a) => a.id === quickVerifyAppId) || verifiableApps[0];
+        return (
+          <div className="bg-gradient-to-br from-emerald-50 via-white to-teal-50/70 dark:from-emerald-950/35 dark:via-slate-900 dark:to-teal-950/25 rounded-2xl border-2 border-emerald-300/80 dark:border-emerald-800 shadow-xs p-5 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>Single-Command Verify All (KYC → Deposit → e-NACH → Bank Ready)</span>
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    Kisi bhi loan file ko select karke 1 click me saare Disbursal Readiness steps (KYC ✓, Sanction/KFS ✓, ₹999 Deposit ✓, Penny-Drop ✓, e-NACH ✓, Bank Transfer Ready ✓) ek saath verify karein.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {verifiableApps.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Abhi koi active ya pending loan application available nahi hai.
+              </p>
+            ) : (
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+                <select
+                  aria-label="Select loan application to verify all steps"
+                  value={selectedVerifyApp?.id || ''}
+                  onChange={(e) => setQuickVerifyAppId(e.target.value)}
+                  className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-950 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {verifiableApps.map((app) => (
+                    <option key={app.id} value={app.id}>
+                      {app.id} · {app.customer.fullName} · {formatINR(app.sanctionDetails?.sanctionedAmount || app.loanRequest.requestedAmount)} · [{app.status.toUpperCase()}]
+                    </option>
+                  ))}
+                </select>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!selectedVerifyApp}
+                    onClick={() => {
+                      if (!selectedVerifyApp) return;
+                      const res = verifyAllDisbursalStepsForApplication(
+                        selectedVerifyApp,
+                        undefined,
+                        { markDisbursed: false, includeDepositPaid: true }
+                      );
+                      setClientsTick((n) => n + 1);
+                      flashNotice(res.summary);
+                    }}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <CheckCheck className="w-4 h-4" />
+                    <span>Verify All Steps ✓</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectedVerifyApp}
+                    onClick={() => {
+                      if (!selectedVerifyApp) return;
+                      const res = verifyAllDisbursalStepsForApplication(
+                        selectedVerifyApp,
+                        undefined,
+                        { markDisbursed: true, includeDepositPaid: true }
+                      );
+                      setClientsTick((n) => n + 1);
+                      flashNotice(res.summary);
+                    }}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-50 text-amber-300 dark:text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Banknote className="w-4 h-4" />
+                    <span>Verify All + Disburse ✓</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Spotlight Card: Client App Top Header Color & Live Theme Switcher */}
       {(() => {

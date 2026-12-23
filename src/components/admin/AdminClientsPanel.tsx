@@ -78,6 +78,7 @@ import {
   decodeRiskFlag,
 } from '../../utils/adminRiskDecoder';
 import { AdminPendingIssueTool } from './AdminPendingIssueTool';
+import { verifyAllDisbursalStepsForApplication } from '../../utils/adminVerifyAll';
 import { DocumentItem } from '../../types/loan';
 import {
   ADMIN_STANDARD_DOC_SLOTS,
@@ -2612,6 +2613,25 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                       >
                         <FileText className="w-3.5 h-3.5" />
                         <span>Open &amp; Decide Loan ({selectedIntel.latestApp.id})</span>
+                      </button>
+                    )}
+
+                    {selectedIntel.latestApp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = verifyAllDisbursalStepsForApplication(
+                            selectedIntel.latestApp!,
+                            selectedIntel.client,
+                            { markDisbursed: false, includeDepositPaid: true }
+                          );
+                          loadAll();
+                          flash(res.summary);
+                        }}
+                        className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs border border-emerald-700"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Verify All Loan Steps ✓</span>
                       </button>
                     )}
 
