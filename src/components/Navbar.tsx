@@ -4,6 +4,8 @@ import { getWebsiteConfig, getShowLendingPartners, getAppConfig } from '../utils
 import { useLanguage } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 import { PWAInstallButton } from './common/PWAInstallButton';
+import { resolveFestiveTheme } from '../utils/festiveTheme';
+import { WebsiteCmsConfig } from '../types/loan';
 import {
   Search,
   ArrowRight,
@@ -44,7 +46,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { lang, setLang, t } = useLanguage();
   const { isDark, toggleTheme } = useTheme();
-  const [companyName, setCompanyName] = useState<string>(() => getWebsiteConfig().companyLegalName);
+  const [cms, setCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
+  const companyName = cms.companyLegalName;
   const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
   const [showCreditCard, setShowCreditCard] = useState<boolean>(
     () => getAppConfig().showCreditCardChecker !== false
@@ -52,7 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   useEffect(() => {
     const sync = () => {
-      setCompanyName(getWebsiteConfig().companyLegalName);
+      setCms(getWebsiteConfig());
       setShowPartners(getShowLendingPartners());
       setShowCreditCard(getAppConfig().showCreditCardChecker !== false);
     };
@@ -60,10 +63,19 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => window.removeEventListener('vittriddhi_storage_update', sync);
   }, []);
 
+  const festive = resolveFestiveTheme(cms.festiveThemePreset);
   const shortBrand = companyName.replace(/Private Limited|Pvt\.? Ltd\.?/gi, '').trim() || 'Udaan Finance';
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t-[3px] border-t-amber-400 border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
+    <header
+      style={festive.navbarTopBorderStyle}
+      className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t-[3px] border-t-amber-400 border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors"
+    >
+      {currentView === 'customer' && cms.showFestiveRibbon && (cms.festiveRibbonText || festive.defaultRibbonText) && (
+        <div className={`w-full px-3 py-1 text-center text-[11px] font-bold tracking-wide ${festive.ribbonClassName}`}>
+          {cms.festiveRibbonText || festive.defaultRibbonText}
+        </div>
+      )}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:gap-5 min-h-[58px] sm:h-[68px]">
           {/* Zone 1: Official Full Brand Logo */}

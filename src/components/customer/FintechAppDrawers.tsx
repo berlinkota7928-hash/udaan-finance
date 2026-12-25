@@ -63,6 +63,8 @@ import {
   getFirstAppWithActiveIssue,
   isPendingIssueVisibleToClient,
 } from '../../utils/pendingIssueHelper';
+import { AdminCongratsBannerBox } from './AdminCongratsBannerBox';
+import { getActiveAdminCongratsApp } from '../../utils/adminCongratsHelper';
 import { RefundableDepositView } from './RefundableDepositView';
 import {
   collectClientRefundRecords,
@@ -2661,6 +2663,7 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
     const activeIssueApp = getFirstAppWithActiveIssue(clientApps);
     const activeIssue = activeIssueApp?.disbursalChecklist?.pendingIssueFix;
+    const activeCongratsApp = getActiveAdminCongratsApp(clientApps);
 
     const loanAndKycRows: HubMenuRow[] = ([
       {
@@ -2881,6 +2884,15 @@ export const FintechAccountAndSettingsHub: React.FC<FintechAccountAndSettingsHub
 
     return (
       <div className="max-w-2xl mx-auto space-y-5 pb-12 sm:pb-6">
+        {/* Admin-Only Congratulations Banner Box inside Profile Hub */}
+        {activeCongratsApp && (
+          <AdminCongratsBannerBox
+            app={activeCongratsApp}
+            compact
+            onPayDocFee={() => setScreen('disbursal_desk')}
+          />
+        )}
+
         {/* Single Calm Compact Banner at top of Profile Hub (No duplicate row/form confusion!) */}
         {activeIssueApp && (
           <PendingIssueFixCard

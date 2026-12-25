@@ -97,6 +97,7 @@ import {
 import { Sparkles } from 'lucide-react';
 import { AdminPendingIssueTool } from './AdminPendingIssueTool';
 import { verifyAllDisbursalStepsForApplication } from '../../utils/adminVerifyAll';
+import { AdminCongratsControlTool } from './AdminCongratsControlTool';
 
 interface ApplicationDetailModalProps {
   application: LoanApplication;
@@ -1757,6 +1758,16 @@ export const ApplicationDetailModal: React.FC<ApplicationDetailModalProps> = ({
                   />
                 );
               })()}
+
+              {/* Admin-Controlled Loan Congratulations Popup & Banner Push */}
+              <AdminCongratsControlTool
+                app={currentApp}
+                onUpdated={(updated) => setCurrentApp(updated)}
+                onToast={(msg) => {
+                  setDecisionSavedMsg(msg);
+                  window.setTimeout(() => setDecisionSavedMsg(null), 4000);
+                }}
+              />
 
               {/* Partner Assignment Strip */}
               <div className="p-4 bg-amber-50/50 dark:bg-amber-950/25 rounded-xl border border-amber-300 dark:border-amber-800/70 space-y-3">

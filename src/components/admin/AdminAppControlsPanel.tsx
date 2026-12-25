@@ -65,6 +65,7 @@ import {
 import { UdaanBlueLogo } from '../common/UdaanBlueLogo';
 import { verifyAllDisbursalStepsForApplication } from '../../utils/adminVerifyAll';
 import { CheckCheck, ShieldCheck, Banknote } from 'lucide-react';
+import { AdminCongratsControlTool } from './AdminCongratsControlTool';
 
 interface AdminAppControlsPanelProps {
   searchFocusText?: string;
@@ -743,6 +744,13 @@ export const AdminAppControlsPanel: React.FC<AdminAppControlsPanelProps> = ({
           </div>
         );
       })()}
+
+      {/* Search & Push Admin-Controlled Congratulations Popup + Banner + Doc Fee CTA */}
+      <AdminCongratsControlTool
+        allowSearch
+        onUpdated={() => setClientsTick((n) => n + 1)}
+        onToast={(msg) => flashNotice(msg)}
+      />
 
       {/* Spotlight Card: Client App Top Header Color & Live Theme Switcher */}
       {(() => {

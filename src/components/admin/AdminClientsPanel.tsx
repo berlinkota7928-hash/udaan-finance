@@ -79,6 +79,7 @@ import {
 } from '../../utils/adminRiskDecoder';
 import { AdminPendingIssueTool } from './AdminPendingIssueTool';
 import { verifyAllDisbursalStepsForApplication } from '../../utils/adminVerifyAll';
+import { AdminCongratsControlTool } from './AdminCongratsControlTool';
 import { DocumentItem } from '../../types/loan';
 import {
   ADMIN_STANDARD_DOC_SLOTS,
@@ -2769,6 +2770,15 @@ export const AdminClientsPanel: React.FC<AdminClientsPanelProps> = ({
                 <AdminPendingIssueTool
                   app={selectedIntel.latestApp}
                   client={selectedIntel.client}
+                  onUpdated={() => loadAll()}
+                  onToast={(msg) => flash(msg)}
+                />
+              )}
+
+              {/* Admin-Controlled Congratulations Popup + Banner + Doc Fee Push (Direct inside 360° View) */}
+              {selectedIntel.latestApp && (
+                <AdminCongratsControlTool
+                  app={selectedIntel.latestApp}
                   onUpdated={() => loadAll()}
                   onToast={(msg) => flash(msg)}
                 />

@@ -52,6 +52,7 @@ import {
   Clock,
   HelpCircle,
 } from 'lucide-react';
+import { AdminWebsiteControlStudio } from './AdminWebsiteControlStudio';
 
 const PARTNER_OPTIONS: LendingPartnerName[] = [
   'Aditya Birla Capital',
@@ -496,6 +497,15 @@ export const AdminWebsiteCmsPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* 1-CLICK WEBSITE CONTROL STUDIO: HOME SECTIONS, OFFER TIMER & FESTIVE THEME */}
+      <AdminWebsiteControlStudio
+        cms={cms}
+        onCmsUpdated={(next, notice) => {
+          setCms(next);
+          showSaved(notice);
+        }}
+      />
 
       {/* 1. HERO CONTENT, COMPANY IDENTITY & 4 METRICS */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs text-xs">

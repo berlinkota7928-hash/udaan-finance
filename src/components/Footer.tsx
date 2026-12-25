@@ -9,6 +9,7 @@ import {
   sanitizeCustomerCopy,
   shouldShowRbi,
 } from '../utils/presentationFilter';
+import { resolveFestiveTheme } from '../utils/festiveTheme';
 
 const FOOTER_PARTNERS: LendingPartnerName[] = [
   'Aditya Birla Capital',
@@ -37,9 +38,13 @@ export const Footer: React.FC<FooterProps> = ({ onOpenAdminLogin }) => {
   const showPartners = cms.showLendingPartners === true;
   const showRbi = shouldShowRbi(cms);
   const zeroFee = isZeroProcessingFeeActive(cms);
+  const festive = resolveFestiveTheme(cms.festiveThemePreset);
 
   return (
-    <footer className="bg-[#051630] text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t-2 border-amber-400/80 no-print">
+    <footer
+      style={festive.footerTopBorderStyle}
+      className="bg-[#051630] text-slate-300 pt-10 sm:pt-12 pb-24 lg:pb-8 border-t-2 border-amber-400/80 no-print transition-colors"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className={`grid grid-cols-1 ${showPartners ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-8 pb-10 border-b border-white/10`}>
           {/* Col 1 */}

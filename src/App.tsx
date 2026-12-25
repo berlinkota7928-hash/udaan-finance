@@ -50,7 +50,8 @@ const AdminLoginModal = lazy(() =>
 );
 import { OnboardingWelcomeScreen } from './components/customer/OnboardingWelcomeScreen';
 import { CreditCardLimitChecker } from './components/customer/CreditCardLimitChecker';
-import { LendingPartnerName, LoanType, RegisteredClient } from './types/loan';
+import { LendingPartnerName, LoanType, RegisteredClient, WebsiteCmsConfig } from './types/loan';
+import { resolveFestiveTheme } from './utils/festiveTheme';
 import {
   applyCloudSnapshotAppConfig,
   applyCloudSnapshotPartners,
@@ -133,6 +134,7 @@ export default function App() {
   const [showAutoInstallBanner, setShowAutoInstallBanner] = useState<boolean>(false);
   const [showPartners, setShowPartners] = useState<boolean>(() => getShowLendingPartners());
   const [appConfig, setAppConfig] = useState(() => getAppConfig());
+  const [websiteCms, setWebsiteCms] = useState<WebsiteCmsConfig>(() => getWebsiteConfig());
   const [isFullDisplay, setIsFullDisplay] = useState<boolean>(() => {
     try {
       return localStorage.getItem('udaan_full_display_view') === 'true';
@@ -145,6 +147,8 @@ export default function App() {
     const syncVisibility = () => {
       const nextVisible = getShowLendingPartners();
       setShowPartners(nextVisible);
+      setAppConfig(getAppConfig());
+      setWebsiteCms(getWebsiteConfig());
       if (!nextVisible) {
         setActiveCustomerTab((prev) => (prev === 'partners' ? 'home' : prev));
       }
@@ -152,6 +156,8 @@ export default function App() {
     window.addEventListener('vittriddhi_storage_update', syncVisibility);
     return () => window.removeEventListener('vittriddhi_storage_update', syncVisibility);
   }, []);
+
+  const activeFestiveTheme = resolveFestiveTheme(websiteCms.festiveThemePreset);
 
   // Request live GPS location smoothly when customer opens the app (without cluttering Home screen)
   useEffect(() => {
@@ -1013,51 +1019,58 @@ export default function App() {
             {/* PUBLIC LANDING VIEW */}
             {activeCustomerTab === 'home' && (
               <div className="space-y-0 pb-16 md:pb-0">
-                <Hero
-                  onOpenApply={() => {
-                    setApplyDefaultPartner('Best Match');
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                  onOpenRegister={() => handleOpenClientAuth('register')}
-                  onGoToTrack={() => setActiveCustomerTab('track')}
-                  onSelectPartner={handleApplyWithPartner}
-                  onQuickSelectProduct={(loanType, amount) => {
-                    setApplyDefaultLoanType(loanType);
-                    setApplyDefaultAmount(amount);
-                    setApplyDefaultPartner('Best Match');
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                />
+                {websiteCms.showHeroSection !== false && (
+                  <Hero
+                    onOpenApply={() => {
+                      setApplyDefaultPartner('Best Match');
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                    onOpenRegister={() => handleOpenClientAuth('register')}
+                    onGoToTrack={() => setActiveCustomerTab('track')}
+                    onSelectPartner={handleApplyWithPartner}
+                    onQuickSelectProduct={(loanType, amount) => {
+                      setApplyDefaultLoanType(loanType);
+                      setApplyDefaultAmount(amount);
+                      setApplyDefaultPartner('Best Match');
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                  />
+                )}
 
-                <PublicTrackWidget
-                  onOpenFullTrack={(q) => {
-                    if (q) setActiveCustomerSearchId(q);
-                    setActiveCustomerTab('track');
-                  }}
-                />
+                {websiteCms.showPublicTrackWidget !== false && (
+                  <PublicTrackWidget
+                    onOpenFullTrack={(q) => {
+                      if (q) setActiveCustomerSearchId(q);
+                      setActiveCustomerTab('track');
+                    }}
+                  />
+                )}
 
-                <BankingServicesHub
-                  onApplyMatchedPlan={(loanType, amount, tenure) => {
-                    setApplyDefaultLoanType(loanType);
-                    setApplyDefaultAmount(amount);
-                    setApplyDefaultTenure(tenure);
-                    setApplyDefaultPartner('Best Match');
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                  onApplyEstimatedLoan={(loanType, amount) => {
-                    setApplyDefaultLoanType(loanType);
-                    setApplyDefaultAmount(amount);
-                    setApplyDefaultPartner('Best Match');
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                  onProceedWithEmi={handleProceedWithEmi}
-                />
+                {websiteCms.showBankingServicesHub !== false && (
+                  <BankingServicesHub
+                    onApplyMatchedPlan={(loanType, amount, tenure) => {
+                      setApplyDefaultLoanType(loanType);
+                      setApplyDefaultAmount(amount);
+                      setApplyDefaultTenure(tenure);
+                      setApplyDefaultPartner('Best Match');
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                    onApplyEstimatedLoan={(loanType, amount) => {
+                      setApplyDefaultLoanType(loanType);
+                      setApplyDefaultAmount(amount);
+                      setApplyDefaultPartner('Best Match');
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                    onProceedWithEmi={handleProceedWithEmi}
+                  />
+                )}
 
                 {/* Clear 4-Step Banking Process */}
+                {websiteCms.showHowItWorksSection !== false && (
                 <section className="py-12 sm:py-16 bg-[#FFFDF6] dark:bg-slate-950 border-b border-amber-200/70 dark:border-slate-800 transition-colors">
                   <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
                     <div className="text-center max-w-2xl mx-auto space-y-2">
@@ -1149,105 +1162,125 @@ export default function App() {
                     </div>
                   </div>
                 </section>
+                )}
 
-                <BankRatesAndDeskSection
-                  onOpenApply={() => {
-                    setApplyDefaultPartner('Best Match');
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                  onOpenCreditCard={() => setIsPublicCreditCardOpen(true)}
-                />
+                {websiteCms.showBankRatesSection !== false && (
+                  <BankRatesAndDeskSection
+                    onOpenApply={() => {
+                      setApplyDefaultPartner('Best Match');
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                    onOpenCreditCard={() => setIsPublicCreditCardOpen(true)}
+                  />
+                )}
 
-                <VerifiedReviewsSection />
+                {websiteCms.showVerifiedReviews !== false && <VerifiedReviewsSection />}
 
-                <RecentApprovedFeed
-                  variant="landing"
-                  onApplySimilar={(loanType, amount, partner) => {
-                    setApplyDefaultLoanType(loanType);
-                    setApplyDefaultAmount(amount);
-                    setApplyDefaultPartner(partner);
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                />
+                {websiteCms.showRecentApprovedFeed !== false && (
+                  <RecentApprovedFeed
+                    variant="landing"
+                    onApplySimilar={(loanType, amount, partner) => {
+                      setApplyDefaultLoanType(loanType);
+                      setApplyDefaultAmount(amount);
+                      setApplyDefaultPartner(partner);
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                  />
+                )}
 
-                <TrustProofSection
-                  onOpenRegister={() => handleOpenClientAuth('register')}
-                />
+                {websiteCms.showTrustProofSection !== false && (
+                  <TrustProofSection
+                    onOpenRegister={() => handleOpenClientAuth('register')}
+                  />
+                )}
 
-                <TrustCharterSection onApplyWithKfs={handleProceedWithEmi} />
+                {websiteCms.showTrustCharterSection !== false && (
+                  <TrustCharterSection onApplyWithKfs={handleProceedWithEmi} />
+                )}
 
-                <FintechStory
-                  onOpenApply={() => {
-                    setApplyDefaultPartner('Best Match');
-                    setPrefillForApply(loggedInClient);
-                    setIsApplyModalOpen(true);
-                  }}
-                  onOpenClientLogin={() => handleOpenClientAuth('register')}
-                />
+                {websiteCms.showFintechStorySection !== false && (
+                  <FintechStory
+                    onOpenApply={() => {
+                      setApplyDefaultPartner('Best Match');
+                      setPrefillForApply(loggedInClient);
+                      setIsApplyModalOpen(true);
+                    }}
+                    onOpenClientLogin={() => handleOpenClientAuth('register')}
+                  />
+                )}
 
                 {showPartners && <PartnerShowcase onApplyWithPartner={handleApplyWithPartner} />}
 
-                <ReferAndEarnSection
-                  loggedInClient={loggedInClient}
-                  referralBonusAmount={appConfig.referralBonusAmount}
-                  showReferFeature={appConfig.showReferAndEarn}
-                  onGetReferralCode={() => handleOpenClientAuth('register')}
-                />
+                {websiteCms.showPublicReferAndEarn !== false && (
+                  <ReferAndEarnSection
+                    loggedInClient={loggedInClient}
+                    referralBonusAmount={appConfig.referralBonusAmount}
+                    showReferFeature={appConfig.showReferAndEarn}
+                    onGetReferralCode={() => handleOpenClientAuth('register')}
+                  />
+                )}
 
-                <FaqSection />
+                {websiteCms.showFaqSection !== false && <FaqSection />}
 
-                {/* Warm Golden-Accented Bottom CTA */}
-                <section className="py-12 sm:py-14 bg-gradient-to-r from-[#FFF9E6] via-[#FFFDF7] to-[#FFF6D6] dark:from-slate-950 dark:to-slate-950 text-[#082958] dark:text-white border-t-2 border-amber-400">
-                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
-                    <span className="text-xs font-extrabold text-amber-700 dark:text-amber-400 uppercase tracking-wider block">
-                      Udaan Finance Private Limited · Fast-Track Lending Desk
-                    </span>
-                    <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-balance max-w-2xl mx-auto">
-                      {t('Ready to Start Your Loan Application?', 'क्या आप अपना लोन आवेदन शुरू करने के लिए तैयार हैं?')}
-                    </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
-                      {t(
-                        'Submit one simple online application or sign in to track your existing sanction file directly with our banking desk.',
-                        'एक आसान ऑनलाइन आवेदन जमा करें या अपनी मौजूदा फाइल का स्टेटस देखने के लिए लॉगिन करें।'
-                      )}
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setApplyDefaultPartner('Best Match');
-                          setPrefillForApply(loggedInClient);
-                          setIsApplyModalOpen(true);
-                        }}
-                        className="min-h-[48px] px-7 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
+                {/* Festive / Brand-Accented Bottom CTA */}
+                {websiteCms.showBottomCtaSection !== false && (
+                  <section
+                    style={activeFestiveTheme.bottomCtaBorderStyle}
+                    className={`py-12 sm:py-14 border-t-2 transition-colors ${activeFestiveTheme.bottomCtaClassName}`}
+                  >
+                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+                      <span
+                        className={`text-xs font-extrabold uppercase tracking-wider block ${activeFestiveTheme.bottomCtaEyebrowClassName}`}
                       >
-                        <span>{t('Apply Online', 'ऑनलाइन अप्लाई करें')}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-
-                      {appConfig.showCreditCardChecker !== false && (
+                        {websiteCms.companyLegalName || 'Udaan Finance Private Limited'} · Fast-Track Lending Desk
+                      </span>
+                      <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-balance max-w-2xl mx-auto">
+                        {t('Ready to Start Your Loan Application?', 'क्या आप अपना लोन आवेदन शुरू करने के लिए तैयार हैं?')}
+                      </h2>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
+                        {t(
+                          'Submit one simple online application or sign in to track your existing sanction file directly with our banking desk.',
+                          'एक आसान ऑनलाइन आवेदन जमा करें या अपनी मौजूदा फाइल का स्टेटस देखने के लिए लॉगिन करें।'
+                        )}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                         <button
                           type="button"
-                          onClick={() => setIsPublicCreditCardOpen(true)}
-                          className="min-h-[48px] px-6 py-3 bg-[#082958] hover:bg-[#0B3570] text-white font-bold text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
+                          onClick={() => {
+                            setApplyDefaultPartner('Best Match');
+                            setPrefillForApply(loggedInClient);
+                            setIsApplyModalOpen(true);
+                          }}
+                          className={`min-h-[48px] px-7 py-3 font-black text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm ${activeFestiveTheme.primaryCtaClassName}`}
                         >
-                          <CreditCard className="w-4 h-4 text-amber-400 shrink-0" />
-                          <span>{appConfig.creditCardCtaLabel || 'Check Credit Limit →'}</span>
+                          <span>{t('Apply Online', 'ऑनलाइन अप्लाई करें')}</span>
+                          <ArrowRight className="w-4 h-4" />
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleOpenClientAuth('login')}
-                        className="min-h-[48px] px-6 py-3 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-slate-800 text-[#082958] dark:text-white font-bold text-sm rounded-xl border border-amber-300 dark:border-slate-700 transition-colors"
-                      >
-                        <span>{t('Customer Login / Track File', 'कस्टमर लॉगिन / फाइल ट्रैक')}</span>
-                      </button>
+                        {appConfig.showCreditCardChecker !== false && (
+                          <button
+                            type="button"
+                            onClick={() => setIsPublicCreditCardOpen(true)}
+                            className="min-h-[48px] px-6 py-3 bg-[#082958] hover:bg-[#0B3570] text-white font-bold text-sm rounded-xl transition-colors flex items-center gap-2 shadow-sm"
+                          >
+                            <CreditCard className="w-4 h-4 text-amber-400 shrink-0" />
+                            <span>{appConfig.creditCardCtaLabel || 'Check Credit Limit →'}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenClientAuth('login')}
+                          className="min-h-[48px] px-6 py-3 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-slate-800 text-[#082958] dark:text-white font-bold text-sm rounded-xl border border-amber-300 dark:border-slate-700 transition-colors"
+                        >
+                          <span>{t('Customer Login / Track File', 'कस्टमर लॉगिन / फाइल ट्रैक')}</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </section>
+                  </section>
+                )}
               </div>
             )}
 

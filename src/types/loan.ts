@@ -165,6 +165,23 @@ export interface DisbursalChecklist {
   refundHistory?: RefundRecord[];
   // Admin-Highlighted Pending Issue / Loan Hold Resolver (visible to Client + Helpdesk + Admin)
   pendingIssueFix?: PendingIssueFix;
+  // Admin-Controlled Loan Congratulations Popup & Banner Push (ONLY visible when Admin enables)
+  adminCongratsPush?: AdminCongratsPush;
+}
+
+export interface AdminCongratsPush {
+  enabled: boolean;
+  showPopup: boolean;
+  showBanner: boolean;
+  showDocFeePayButton: boolean;
+  docFeeAmount?: number;
+  title: string;
+  message: string;
+  amountOverride?: number;
+  ctaLabel?: string;
+  triggerNonce: number;
+  updatedAt: string;
+  sentBy?: string;
 }
 
 export type PendingIssueCategory =
@@ -831,6 +848,15 @@ export interface FaqItem {
   isEnabled: boolean;
 }
 
+export type FestiveThemePreset =
+  | 'default'
+  | 'diwali_gold'
+  | 'holi_teal'
+  | 'independence_tri'
+  | 'republic_royal'
+  | 'new_year_platinum'
+  | 'emerald_fest';
+
 export interface WebsiteCmsConfig {
   companyLegalName: string;
   brandTagline: string;
@@ -981,6 +1007,19 @@ export interface WebsiteCmsConfig {
   showRmVerification: boolean;
   showCallbackBooking: boolean;
   showCustomerAdvantage: boolean;
+
+  // 18. Admin-Controlled Home Section Visibility Master Flags & Festive Theme Accent
+  showHeroSection?: boolean;
+  showBankingServicesHub?: boolean;
+  showHowItWorksSection?: boolean;
+  showRecentApprovedFeed?: boolean;
+  showTrustProofSection?: boolean;
+  showTrustCharterSection?: boolean;
+  showFintechStorySection?: boolean;
+  showBottomCtaSection?: boolean;
+  festiveThemePreset?: FestiveThemePreset;
+  showFestiveRibbon?: boolean;
+  festiveRibbonText?: string;
 
   rmDirectory: RelationshipManager[];
   cibilJourneys: CibilJourneyItem[];

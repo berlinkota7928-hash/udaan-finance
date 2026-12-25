@@ -45,6 +45,12 @@ import type { EligibilityTrackerStep } from './EligibilityJourneyView';
 import { buildRequiredKycChecklist } from './KycDocumentWizard';
 import { resolveClientHeaderTheme } from '../../utils/headerTheme';
 import { PendingIssueFixCard } from './PendingIssueFixCard';
+import { AdminCongratsBannerBox } from './AdminCongratsBannerBox';
+import {
+  getActiveAdminCongratsApp,
+  getEffectiveCongratsAmount,
+  getEffectiveCongratsDocFee,
+} from '../../utils/adminCongratsHelper';
 
 const CustomerAccount = lazy(() =>
   import('./CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
@@ -768,10 +774,13 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     setCallbackBookedId(ticketId);
   };
 
-  const getApprovalSanctionKey = (app: LoanApplication): string =>
-    app.sanctionDetails?.sanctionDate ||
-    app.sanctionDetails?.sanctionLetterNo ||
-    'approved';
+  const getApprovalSanctionKey = (app: LoanApplication): string => {
+    const push = app.disbursalChecklist?.adminCongratsPush;
+    if (push?.enabled === true) {
+      return `admin-push-${push.triggerNonce || 1}-${push.updatedAt}`;
+    }
+    return '';
+  };
 
   const readSeenApprovalPopupMap = (): Record<string, string> => {
     try {
@@ -788,19 +797,32 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
   const dismissApprovalCelebration = (app?: LoanApplication | null) => {
     if (app) {
-      const seenMap = readSeenApprovalPopupMap();
-      seenMap[app.id] = getApprovalSanctionKey(app);
-      try {
-        localStorage.setItem(
-          `udaan_approved_popup_seen_${client.id}`,
-          JSON.stringify(seenMap)
-        );
-      } catch {
-        // ignore storage quota errors
+      const key = getApprovalSanctionKey(app);
+      if (key) {
+        const seenMap = readSeenApprovalPopupMap();
+        seenMap[app.id] = key;
+        try {
+          localStorage.setItem(
+            `udaan_approved_popup_seen_${client.id}`,
+            JSON.stringify(seenMap)
+          );
+        } catch {
+          // ignore storage quota errors
+        }
       }
     }
     lastCelebratedKeyRef.current = null;
     setCelebratedApprovedApp(null);
+  };
+
+  const openReplayCongratsPopup = (app: LoanApplication) => {
+    const nextKey = `${app.id}::replay-${Date.now()}`;
+    lastCelebratedKeyRef.current = nextKey;
+    setCelebratedApprovedApp(app);
+    setApprovalConfettiNonce((n) => n + 1);
+    if (!prefersReducedMotion) {
+      fireGoldThemeConfettiBurst();
+    }
   };
 
   const syncLive = () => {
@@ -835,15 +857,12 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
     const inMemMap = prevAppStatusMapRef.current;
     const seenPopupMap = readSeenApprovalPopupMap();
 
-    // Reliably show Congratulations popup whenever an approved loan hasn't been seen/dismissed yet
-    // (works across reloads, fresh logins, cross-tab approvals, and re-sanctions!)
+    // STRICTLY Admin-Controlled: Animated Congratulations Popup ONLY fires when Admin turns it ON!
     const newlyApproved = matched.find((app) => {
-      if (app.status !== 'approved') return false;
+      const push = app.disbursalChecklist?.adminCongratsPush;
+      if (!push || push.enabled !== true || push.showPopup !== true) return false;
       const sanctionKey = getApprovalSanctionKey(app);
-      if (seenPopupMap[app.id] !== sanctionKey) return true;
-      const prevInMem = inMemMap?.get(app.id);
-      if (prevInMem && prevInMem !== 'approved') return true;
-      return false;
+      return Boolean(sanctionKey) && seenPopupMap[app.id] !== sanctionKey;
     });
 
     const newlyDisbursed = matched.find((app) => {
@@ -2109,8 +2128,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
             return true;
           });
 
+          const homeCongratsApp = getActiveAdminCongratsApp(clientApps);
+
           return (
           <div className="space-y-4">
+
+            {/* Admin-Triggered Congratulations Banner Box (Strictly OFF until Admin enables) */}
+            {homeCongratsApp && (
+              <AdminCongratsBannerBox
+                app={homeCongratsApp}
+                onPayDocFee={() => openProfileTab('disbursal_desk')}
+                onReplayPopup={(a) => openReplayCongratsPopup(a)}
+              />
+            )}
 
             {/* 1. COMPACT SINGLE-ROW PARTNERS MARQUEE (DIRECTLY BELOW SEARCH BAR) */}
             {showPartners && (
@@ -3361,8 +3391,19 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                 cardOrderInfo.feeStatus === 'Under Verification')
           );
 
+          const loansCongratsApp = getActiveAdminCongratsApp(clientApps);
+
           return (
             <div className="space-y-4">
+              {/* Admin-Triggered Congratulations Banner Box */}
+              {loansCongratsApp && (
+                <AdminCongratsBannerBox
+                  app={loansCongratsApp}
+                  onPayDocFee={() => openProfileTab('disbursal_desk')}
+                  onReplayPopup={(a) => openReplayCongratsPopup(a)}
+                />
+              )}
+
               {/* Highlighted Pending Issue Fix (Visible immediately when Admin flags a loan hold) */}
               {activeLoanApp && (
                 <PendingIssueFixCard
@@ -5030,15 +5071,22 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                       {t('Loan Approved', 'लोन स्वीकृत')} · {loanId}
                     </span>
                     <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight text-balance">
-                      {t(
-                        'Congratulations! Your Loan Is Approved',
-                        'बधाई हो! आपका लोन अप्रूव हो गया है'
-                      )}
+                      {celebratedApprovedApp.disbursalChecklist?.adminCongratsPush?.title ||
+                        t(
+                          'Congratulations! Your Loan Is Approved',
+                          'बधाई हो! आपका लोन अप्रूव हो गया है'
+                        )}
                     </h2>
-                    <p className="text-xs text-slate-300">
-                      {showPartners ? celebratedApprovedApp.assignedPartner : 'Udaan Finance Credit Desk'} · App{' '}
-                      <span className="font-mono text-amber-200">{celebratedApprovedApp.id}</span>
-                    </p>
+                    {celebratedApprovedApp.disbursalChecklist?.adminCongratsPush?.message ? (
+                      <p className="text-xs text-slate-200 leading-relaxed pt-0.5">
+                        {celebratedApprovedApp.disbursalChecklist.adminCongratsPush.message}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-300">
+                        {showPartners ? celebratedApprovedApp.assignedPartner : 'Udaan Finance Credit Desk'} · App{' '}
+                        <span className="font-mono text-amber-200">{celebratedApprovedApp.id}</span>
+                      </p>
+                    )}
                   </div>
 
                   {/* Sanctioned Figures Grid */}
@@ -5048,7 +5096,7 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         {t('Approved Limit', 'मंज़ूर राशि')}
                       </span>
                       <strong className="font-mono text-sm sm:text-base font-black text-amber-300 tabular-nums">
-                        {formatINR(sanctionedAmt)}
+                        {formatINR(getEffectiveCongratsAmount(celebratedApprovedApp))}
                       </strong>
                     </div>
                     <div>
@@ -5071,8 +5119,10 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
 
                   {/* Primary Gold CTAs */}
                   <div className="space-y-2 pt-1">
-                    {(celebratedApprovedApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
-                      appConfig.enableDocFeePaymentPage === true) &&
+                    {celebratedApprovedApp.disbursalChecklist?.adminCongratsPush?.showDocFeePayButton !== false &&
+                      (celebratedApprovedApp.disbursalChecklist?.adminCongratsPush?.showDocFeePayButton === true ||
+                        celebratedApprovedApp.disbursalChecklist?.docFeeEnabledByAdmin === true ||
+                        appConfig.enableDocFeePaymentPage === true) &&
                       celebratedApprovedApp.disbursalChecklist?.docFeeStatus !== 'Verified Paid' && (
                         <button
                           type="button"
@@ -5084,10 +5134,11 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
                         >
                           <QrCode className="w-4 h-4 shrink-0" />
                           <span>
-                            {t(
-                              `Pay ₹${celebratedApprovedApp.disbursalChecklist?.docFeeAmount ?? appConfig.documentationFeeAmount ?? 999} Company QR Fee Now →`,
-                              `₹${celebratedApprovedApp.disbursalChecklist?.docFeeAmount ?? appConfig.documentationFeeAmount ?? 999} कंपनी QR फीस अभी भरें →`
-                            )}
+                            {celebratedApprovedApp.disbursalChecklist?.adminCongratsPush?.ctaLabel ||
+                              t(
+                                `Pay ₹${getEffectiveCongratsDocFee(celebratedApprovedApp)} Documentation Fee Now →`,
+                                `₹${getEffectiveCongratsDocFee(celebratedApprovedApp)} डॉक्यूमेंटेशन फीस अभी भरें →`
+                              )}
                           </span>
                         </button>
                       )}

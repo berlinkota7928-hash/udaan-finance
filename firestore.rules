@@ -565,7 +565,11 @@ service cloud.firestore {
                 (!('refundRecord' in incoming().disbursalChecklist) ||
                   !(incoming().disbursalChecklist.refundRecord is map) ||
                   !('status' in incoming().disbursalChecklist.refundRecord) ||
-                  !(incoming().disbursalChecklist.refundRecord.status in ['Approved', 'Initiated', 'Processed']))
+                  !(incoming().disbursalChecklist.refundRecord.status in ['Approved', 'Initiated', 'Processed'])) &&
+                (!('adminCongratsPush' in incoming().disbursalChecklist) ||
+                  !(incoming().disbursalChecklist.adminCongratsPush is map) ||
+                  !('enabled' in incoming().disbursalChecklist.adminCongratsPush) ||
+                  incoming().disbursalChecklist.adminCongratsPush.enabled != true)
               )
             ))
         );
@@ -643,7 +647,14 @@ service cloud.firestore {
                       (('pendingIssueFix' in incoming().disbursalChecklist) &&
                         incoming().disbursalChecklist.pendingIssueFix is map &&
                         incoming().disbursalChecklist.pendingIssueFix.active == true &&
-                        incoming().disbursalChecklist.pendingIssueFix.status in ['open', 'client_submitted']))
+                        incoming().disbursalChecklist.pendingIssueFix.status in ['open', 'client_submitted'])) &&
+                    // Lock Admin-controlled Congratulations popup/banner push so only Admin can turn ON or edit it
+                    (
+                      (!('disbursalChecklist' in existing()) || !('adminCongratsPush' in existing().disbursalChecklist))
+                        ? !('adminCongratsPush' in incoming().disbursalChecklist)
+                        : (('adminCongratsPush' in incoming().disbursalChecklist) &&
+                            incoming().disbursalChecklist.adminCongratsPush == existing().disbursalChecklist.adminCongratsPush)
+                    )
                   )
                 )
               ) ||
