@@ -5228,6 +5228,7 @@ async function startServer(): Promise<void> {
     const rawBase64 = String(body.audioBase64 || '').trim();
     const mimeType = String(body.mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
     const langHint = String(body.language || 'en') === 'hi' ? 'Hindi or English (Hinglish)' : 'English or Hindi';
+    const mode = String(body.mode || 'search') === 'assistant' ? 'assistant' : 'search';
 
     if (!rawBase64) {
       res.status(400).json({ ok: false, error: 'Audio recording was empty. Please speak clearly and try again.' });
@@ -5245,6 +5246,11 @@ async function startServer(): Promise<void> {
 
     try {
       const cleanData = rawBase64.includes(',') ? rawBase64.split(',').pop() || '' : rawBase64;
+      const promptText =
+        mode === 'assistant'
+          ? `Transcribe the customer's exact spoken question or app navigation request for a loan app assistant (${langHint}). Examples: "mera KYC kaise karun", "doc fee pay karni hai", "loan kahan ruka hai dikhao", "bank account add karna hai", "pending issue kya hai", "refund status check karo", "EMI kitni hogi". Return ONLY the exact spoken words in plain text without quotes, labels, or explanations.`
+          : `Transcribe the spoken search query concisely in plain text (${langHint}) for a financial loan app search box (examples: Personal Loan, Instant Cash, Axis Bank, Muthoot, CIBIL, VR-2026-8941). Return only the spoken words without quotes or trailing punctuation.`;
+
       const response = await ai.models.generateContent({
         model: 'gemini-3.5-transcribe',
         contents: {
@@ -5256,14 +5262,15 @@ async function startServer(): Promise<void> {
               },
             },
             {
-              text: `Transcribe the spoken search query concisely in plain text (${langHint}) for a financial loan app search box (examples: Personal Loan, Instant Cash, Axis Bank, Muthoot, CIBIL, VR-2026-8941). Return only the spoken words without quotes or trailing punctuation.`,
+              text: promptText,
             },
           ],
         },
       });
 
       const transcript = (response.text || '')
-        .replace(/^["'\s]+|["'\s।.?!]+$/g, '')
+        .replace(/^["'\s]+|["'\s]+$/g, '')
+        .replace(mode === 'assistant' ? /^$/ : /[।.?!]+$/g, '')
         .trim();
 
       if (!transcript) {
@@ -5279,6 +5286,395 @@ async function startServer(): Promise<void> {
       const msg = err instanceof Error ? err.message : 'Voice transcription failed';
       console.error('Voice transcribe error:', err);
       res.status(502).json({ ok: false, error: msg });
+    }
+  });
+
+  // 12B. Personal AI Loan Assistant Endpoint (Gemini Interactions API — gemini-helium + Structured ML Intent Router)
+  app.post('/api/assistant/chat', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawMessage = String(body.message || '').trim().slice(0, 800);
+    if (!rawMessage) {
+      res.status(400).json({ ok: false, error: 'Please type or speak a question before sending.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        ok: false,
+        error: 'Personal AI Assistant requires GEMINI_API_KEY in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const ctx = (body.context && typeof body.context === 'object' ? body.context : {}) as Record<string, unknown>;
+    const snap = (body.loanSnapshot && typeof body.loanSnapshot === 'object'
+      ? body.loanSnapshot
+      : {}) as Record<string, unknown>;
+    const exactStep = (snap.exactNextStep && typeof snap.exactNextStep === 'object'
+      ? snap.exactNextStep
+      : {}) as Record<string, unknown>;
+
+    const companyName = String(ctx.companyName || 'Udaan Finance Private Limited').slice(0, 120);
+    const helplinePhone = String(ctx.helplinePhone || '').slice(0, 30);
+    const supportEmail = String(ctx.supportEmail || '').slice(0, 120);
+    const officeAddress = String(ctx.officeAddress || '').slice(0, 200);
+    const zeroFee = ctx.zeroProcessingFee !== false;
+    const docFeeAmount = Math.max(0, Number(snap.docFeeAmount ?? ctx.docFeeAmount ?? 999) || 999);
+    const customerFirstName = String(snap.customerFirstName || ctx.customerFirstName || '').trim().slice(0, 40);
+    const isLoggedIn = snap.isLoggedIn === true;
+    const hasActiveApp = snap.hasActiveApp === true;
+    const applicationId = String(snap.applicationId || ctx.activeLoanId || '').trim().slice(0, 40);
+    const applicationStatus = String(snap.applicationStatus || ctx.activeLoanStatus || '').trim().slice(0, 40);
+    const kycVerified = snap.kycVerified === true;
+    const hasPendingIssue = snap.hasPendingIssue === true;
+    const pendingIssueTitle = String(snap.pendingIssueTitle || '').slice(0, 120);
+    const pendingIssueReason = String(snap.pendingIssueReason || '').slice(0, 240);
+    const pendingIssueAction = String(snap.pendingIssueAction || '').slice(0, 240);
+    const pendingIssueStatus = String(snap.pendingIssueStatus || '').slice(0, 40);
+    const docFeeEnabled = snap.docFeeEnabled === true;
+    const docFeeStatus = String(snap.docFeeStatus || 'Not Enabled').slice(0, 40);
+    const sanctionEsignDone = snap.sanctionEsignDone === true;
+    const bankVerified = snap.bankVerified === true;
+    const eMandateStatus = String(snap.eMandateStatus || 'Not Started').slice(0, 40);
+    const processingFeeEnabled = snap.processingFeeEnabled === true;
+    const processingFeeStatus = String(snap.processingFeeStatus || 'Not Enabled').slice(0, 40);
+    const transferEnabled = snap.transferEnabled === true;
+    const repaymentEnabled = snap.repaymentEnabled === true;
+    const hasRefundRecord = snap.hasRefundRecord === true;
+    const refundStatus = String(snap.refundStatus || '').slice(0, 40);
+    const depositRefundUnlocked = snap.depositRefundUnlocked === true;
+    const showPartners = snap.showPartners === true || ctx.showPartners === true;
+    const canShowCreditCard = snap.canShowCreditCard === true;
+    const exactStepTarget = String(exactStep.target || 'none').slice(0, 40);
+    const exactStepLabel = String(exactStep.shortLabel || '').slice(0, 80);
+    const exactStepExplanation = String(exactStep.explanation || '').slice(0, 240);
+    const exactProgress = String(exactStep.progressLabel || '').slice(0, 60);
+
+    const ALLOWED_TARGETS = [
+      'none',
+      'home',
+      'apply_loan',
+      'login',
+      'loans',
+      'my_loan',
+      'eligibility',
+      'calculator',
+      'profile_account',
+      'kyc_wizard',
+      'pending_fix',
+      'disbursal_desk',
+      'my_balance',
+      'refund_status',
+      'deposit_balance',
+      'repayment_desk',
+      'helpdesk_modal',
+      'grievance_policy',
+      'credit_card_checker',
+      'sanction_pdf',
+      'track_public',
+      'public_partners',
+    ] as const;
+
+    const liveStateBlock = isLoggedIn
+      ? [
+          '=== AUTHORITATIVE LIVE CUSTOMER STATE (TRUST 100% — NEVER CONTRADICT) ===',
+          `Logged In: YES${customerFirstName ? ` (${customerFirstName})` : ''}`,
+          `Active Application: ${hasActiveApp ? `${applicationId} | Stage: ${applicationStatus}` : 'NONE yet'}`,
+          `KYC Status: ${kycVerified ? 'VERIFIED' : 'PENDING'}`,
+          hasPendingIssue
+            ? `CRITICAL ADMIN-HIGHLIGHTED ISSUE: YES (${pendingIssueStatus}) — Title: "${pendingIssueTitle}" | Reason: "${pendingIssueReason}" | Required Action: "${pendingIssueAction}"`
+            : 'Admin-Highlighted Pending Issue: NONE',
+          `₹${docFeeAmount} Doc Fee: ${docFeeEnabled ? `ENABLED (${docFeeStatus})` : 'NOT ENABLED YET'}`,
+          `KFS / Sanction e-Sign: ${sanctionEsignDone ? 'DONE' : 'NOT DONE'}`,
+          `Bank Account / IMPS Verify: ${bankVerified ? 'VERIFIED' : 'PENDING'}`,
+          `NPCI e-Mandate / AutoPay: ${eMandateStatus}`,
+          `Processing Fee Desk: ${processingFeeEnabled ? `ENABLED (${processingFeeStatus})` : 'NOT ENABLED'}`,
+          `Bank Transfer Unlock: ${transferEnabled ? 'UNLOCKED & READY' : 'NOT UNLOCKED YET'}`,
+          `Repayment Desk: ${repaymentEnabled ? 'ENABLED' : 'LOCKED (not enabled yet)'}`,
+          `Refund Record: ${hasRefundRecord ? `YES (${refundStatus})` : 'NONE'} | Deposit Refund Unlocked: ${depositRefundUnlocked ? 'YES' : 'NO'}`,
+          `Credit Card Checker Enabled: ${canShowCreditCard ? 'YES' : 'NO'}`,
+          `AUTHORITATIVE EXACT NEXT STEP: target="${exactStepTarget}" | label="${exactStepLabel}" | progress="${exactProgress}" | instruction="${exactStepExplanation}"`,
+          '=== END LIVE STATE ===',
+        ].join('\n')
+      : [
+          '=== AUTHORITATIVE LIVE CUSTOMER STATE ===',
+          'Logged In: NO (Guest visitor)',
+          'To open personal file screens (KYC, pending issue fix, disbursal desk, my loan, refund, bank verify), user must login first (navigateTo="login").',
+          '=== END LIVE STATE ===',
+        ].join('\n');
+
+    const systemInstruction = [
+      `You are "Udaan Saathi", the intelligent voice-enabled Personal AI Loan Assistant & Navigation Guide for ${companyName}.`,
+      `Your TWO jobs:`,
+      `1. ANSWER warmly and highlight the genuine strengths of ${companyName}:`,
+      `   - Fast, paperless digital review (typical 2 to 24 hours).`,
+      `   - Inclusion-friendly underwriting supporting prime CIBIL as well as 500+ CIBIL profiles.`,
+      `   - Complete transparency: clear written Key Fact Statement (KFS), invoice breakdown, and 1-Screen Disbursal Readiness checklist.`,
+      `   - ${zeroFee ? 'Zero Processing Fee (₹0) offers on eligible campaigns.' : 'Clear upfront fee disclosure with zero hidden surprises.'}`,
+      `   - Refundable ₹${docFeeAmount} documentation deposit has live UTR tracking & clear refund timeline (Paid -> Verified -> Refund Eligible -> Refunded + UTR).`,
+      `   - Dedicated Helpdesk, Grievance Officer, and bank-grade security (NEVER asks for OTP, ATM PIN, card CVV, expiry date, or passwords).`,
+      showPartners
+        ? '   - Works with authorized Indian banking & NBFC partners.'
+        : '   - Do NOT mention third-party partner bank names or RBI unless the user explicitly asks.',
+      `2. INTENT CLASSIFICATION & STEP-VERIFIED NAVIGATION:`,
+      `   - Classify what the user wants to do or what problem they are facing, and pick the SINGLE BEST exact screen from the allowed navigateTo list.`,
+      `   - CRITICAL ZERO-WRONG-STEP RULES:`,
+      `     * NEVER tell the user to pay ₹${docFeeAmount} if docFeeStatus is "Under Verification" or "Verified Paid"! Reassure them calmly.`,
+      `     * NEVER tell the user to complete e-Sign/Bank/e-NACH if their file is still under review or doc fee isn't open yet; guide them strictly to AUTHORITATIVE EXACT NEXT STEP.`,
+      `     * If user asks "ab kya karu", "next step", "loan kahan ruka hai", "dikkat kya hai", "problem aa rhi hai", ALWAYS follow AUTHORITATIVE EXACT NEXT STEP!`,
+      `     * If user is logged in and has a CRITICAL ADMIN-HIGHLIGHTED ISSUE and asks about any hold/problem/issue/delay, set navigateTo="pending_fix" and explain that exact issue clearly.`,
+      `     * If user is just asking a general trust/FAQ question (e.g., "Udaan Finance best kyun hai?", "interest rate kya hai?") without wanting to open a page, set navigateTo="none" and autoNavigate=false.`,
+      `     * Set autoNavigate=true ONLY when confidence >= 0.72 AND the user clearly wants to open a page, complete a step, fix an issue, apply, track, or talk to helpdesk.`,
+      `     * Allowed navigateTo routes & meanings:`,
+      `       - none (general Q&A only)`,
+      `       - home (main dashboard/home)`,
+      `       - apply_loan (start new loan application)`,
+      `       - login (guest sign in)`,
+      `       - loans (live application status tracker)`,
+      `       - my_loan (approved/disbursed loan vault)`,
+      `       - eligibility (live eligibility checker)`,
+      `       - calculator (EMI & credit tools)`,
+      `       - profile_account (profile, personal info, settings)`,
+      `       - kyc_wizard (PAN / Aadhaar / Selfie KYC)`,
+      `       - pending_fix (resolve admin-highlighted hold/issue)`,
+      `       - disbursal_desk (₹${docFeeAmount} doc fee, KFS e-Sign, Bank verify, e-NACH AutoPay)`,
+      `       - my_balance (processing fee & final bank transfer)`,
+      `       - refund_status (refund UTR & live refund tracker)`,
+      `       - deposit_balance (refundable deposit balance view)`,
+      `       - repayment_desk (EMI repayment when enabled)`,
+      `       - helpdesk_modal (WhatsApp / RM support & FAQ)`,
+      `       - grievance_policy (grievance officer escalation)`,
+      `       - credit_card_checker (credit card eligibility)`,
+      `       - sanction_pdf (view official sanction letter PDF)`,
+      `       - track_public (guest track status by File ID)`,
+      `       - public_partners (lending partners page)`,
+      liveStateBlock,
+      helplinePhone ? `Official helpline: ${helplinePhone}.` : '',
+      supportEmail ? `Official support email: ${supportEmail}.` : '',
+      officeAddress ? `Office: ${officeAddress}.` : '',
+      'Language rule: Reply in the EXACT same language the user used (Roman Hinglish -> natural warm Roman Hinglish with NO Devanagari; Hindi Devanagari -> Hindi Devanagari; English -> English).',
+      'Honesty rule: Never promise 100% guaranteed approval without verification and never ask for OTP/PIN/CVV/passwords.',
+      'Style rule: Keep reply concise, reassuring, and easy to hear aloud (2 to 4 crisp sentences). No markdown tables or code blocks.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const rawHistory = Array.isArray(body.history) ? body.history.slice(-8) : [];
+    const safeHistory = rawHistory
+      .filter(
+        (m): m is { role: 'user' | 'assistant'; text: string } =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          ((m as Record<string, unknown>).role === 'user' ||
+            (m as Record<string, unknown>).role === 'assistant') &&
+          typeof (m as Record<string, unknown>).text === 'string' &&
+          String((m as Record<string, unknown>).text).trim().length > 0
+      )
+      .map((m) => ({
+        role: m.role,
+        text: m.text.trim().slice(0, 700),
+      }));
+
+    try {
+      const inputSteps = [
+        ...safeHistory.map((turn) =>
+          turn.role === 'user'
+            ? {
+                type: 'user_input' as const,
+                content: [{ type: 'text' as const, text: turn.text }],
+              }
+            : {
+                type: 'model_output' as const,
+                content: [{ type: 'text' as const, text: turn.text }],
+              }
+        ),
+        {
+          type: 'user_input' as const,
+          content: [{ type: 'text' as const, text: rawMessage }],
+        },
+      ];
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: safeHistory.length > 0 ? inputSteps : rawMessage,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              reply: {
+                type: 'string',
+                description:
+                  'Friendly, accurate, company-positive response grounded strictly in the live customer state.',
+              },
+              navigateTo: {
+                type: 'string',
+                enum: [...ALLOWED_TARGETS],
+                description: 'Best destination screen for the request, or none for pure FAQ.',
+              },
+              confidence: {
+                type: 'number',
+                description: 'Classification confidence between 0 and 1.',
+              },
+              autoNavigate: {
+                type: 'boolean',
+                description:
+                  'True only if the user explicitly wants to open a screen, do a step, or fix an issue with confidence >= 0.72.',
+              },
+              reasonLabel: {
+                type: 'string',
+                description: 'Short 3-6 word action label for the navigation card.',
+              },
+              detectedLanguage: {
+                type: 'string',
+                enum: ['hinglish', 'hindi', 'english'],
+              },
+            },
+            required: ['reply', 'navigateTo', 'confidence', 'autoNavigate', 'detectedLanguage'],
+          },
+        },
+        store: false,
+      });
+
+      const rawJson = (interaction.output_text || '').trim();
+      if (!rawJson) {
+        res.status(502).json({
+          ok: false,
+          error: 'Assistant could not generate a reply right now. Please try again.',
+        });
+        return;
+      }
+
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      } catch {
+        // Fallback if model returned plain text despite JSON format
+        res.json({
+          ok: true,
+          reply: rawJson,
+          navigateTo: 'none',
+          confidence: 0,
+          autoNavigate: false,
+          reasonLabel: '',
+          detectedLanguage: 'hinglish',
+        });
+        return;
+      }
+
+      const replyText = String(parsed.reply || '').trim();
+      if (!replyText) {
+        res.status(502).json({
+          ok: false,
+          error: 'Assistant could not generate a reply right now. Please try again.',
+        });
+        return;
+      }
+
+      let navigateTo = String(parsed.navigateTo || 'none') as (typeof ALLOWED_TARGETS)[number];
+      if (!ALLOWED_TARGETS.includes(navigateTo)) navigateTo = 'none';
+      const confidence = Math.max(0, Math.min(1, Number(parsed.confidence) || 0));
+      let autoNavigate = Boolean(parsed.autoNavigate) && navigateTo !== 'none' && confidence >= 0.72;
+      let reasonLabel = String(parsed.reasonLabel || '').trim().slice(0, 60);
+      let serverNote = '';
+
+      // Server-side deterministic guardrail (defense in depth against wrong-step routing)
+      if (navigateTo !== 'none') {
+        const guestLocked = [
+          'loans',
+          'my_loan',
+          'eligibility',
+          'profile_account',
+          'kyc_wizard',
+          'pending_fix',
+          'disbursal_desk',
+          'my_balance',
+          'refund_status',
+          'deposit_balance',
+          'repayment_desk',
+          'helpdesk_modal',
+          'grievance_policy',
+          'credit_card_checker',
+          'sanction_pdf',
+        ];
+        if (!isLoggedIn && guestLocked.includes(navigateTo)) {
+          navigateTo = 'login';
+          reasonLabel = 'Customer Login';
+          serverNote = 'Is screen ko kholne ke liye pehle login karein.';
+        } else if (navigateTo === 'pending_fix' && !hasPendingIssue) {
+          navigateTo = hasActiveApp ? 'loans' : 'apply_loan';
+          reasonLabel = hasActiveApp ? 'Live Status Tracker' : 'Apply New Loan';
+          serverNote = 'Aapki file par koi pending issue nahi hai.';
+        } else if (navigateTo === 'repayment_desk' && !repaymentEnabled) {
+          navigateTo = (ALLOWED_TARGETS.includes(exactStepTarget as (typeof ALLOWED_TARGETS)[number])
+            ? exactStepTarget
+            : 'my_loan') as (typeof ALLOWED_TARGETS)[number];
+          reasonLabel = exactStepLabel || 'Current Active Step';
+          serverNote = 'Repayment option abhi enabled nahi hai.';
+        } else if (
+          navigateTo === 'disbursal_desk' &&
+          !docFeeEnabled &&
+          applicationStatus !== 'approved' &&
+          applicationStatus !== 'disbursed'
+        ) {
+          navigateTo = (ALLOWED_TARGETS.includes(exactStepTarget as (typeof ALLOWED_TARGETS)[number])
+            ? exactStepTarget
+            : 'loans') as (typeof ALLOWED_TARGETS)[number];
+          reasonLabel = exactStepLabel || 'Live Status Tracker';
+          serverNote = 'Disbursal / Fee desk abhi open nahi hua hai.';
+        } else if (navigateTo === 'credit_card_checker' && !canShowCreditCard) {
+          navigateTo = 'home';
+          autoNavigate = false;
+        } else if (navigateTo === 'public_partners' && !showPartners) {
+          navigateTo = 'home';
+          autoNavigate = false;
+        } else if (
+          navigateTo === 'sanction_pdf' &&
+          (!hasActiveApp || (applicationStatus !== 'approved' && applicationStatus !== 'disbursed'))
+        ) {
+          navigateTo = hasActiveApp ? 'loans' : 'apply_loan';
+          reasonLabel = hasActiveApp ? 'Live Status Tracker' : 'Apply New Loan';
+        }
+      }
+
+      const detectedLanguage =
+        parsed.detectedLanguage === 'hindi' || parsed.detectedLanguage === 'english'
+          ? parsed.detectedLanguage
+          : 'hinglish';
+
+      res.json({
+        ok: true,
+        reply: replyText,
+        navigateTo,
+        confidence,
+        autoNavigate,
+        reasonLabel,
+        serverNote: serverNote || undefined,
+        detectedLanguage,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Assistant request failed';
+      console.error('Assistant chat error:', err);
+      const lower = msg.toLowerCase();
+      const status =
+        lower.includes('api_key') || lower.includes('permission') || lower.includes('403')
+          ? 403
+          : lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted')
+          ? 429
+          : 502;
+      res.status(status).json({
+        ok: false,
+        error:
+          status === 403
+            ? 'AI key issue detected. Please check GEMINI_API_KEY in Settings > Secrets.'
+            : status === 429
+            ? 'Too many requests right now. Please wait a moment and try again.'
+            : 'Assistant is temporarily busy. Please try again in a few seconds.',
+      });
     }
   });
 

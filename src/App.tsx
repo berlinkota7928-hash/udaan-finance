@@ -18,6 +18,8 @@ import { SmartCallbackPopup } from './components/customer/SmartCallbackPopup';
 import { LiveSanctionToast } from './components/customer/LiveSanctionToast';
 import { SideDisplayControl } from './components/common/SideDisplayControl';
 import { OfflineIndicator, PWAAutoInstallBanner } from './components/common/PWAInstallButton';
+import { UdaanAiAssistant } from './components/customer/UdaanAiAssistant';
+import type { AssistantNavTarget } from './utils/assistantNavigator';
 
 const PartnerShowcase = lazy(() =>
   import('./components/customer/PartnerShowcase').then((m) => ({ default: m.PartnerShowcase }))
@@ -1572,6 +1574,56 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {currentView === 'customer' && !isInsideClientApp && (
+        <UdaanAiAssistant
+          client={loggedInClient}
+          appConfigOverride={appConfig}
+          showPartnersOverride={showPartners}
+          canShowCreditCard={appConfig.showCreditCardChecker !== false}
+          onNavigate={(target: AssistantNavTarget) => {
+            switch (target) {
+              case 'home':
+                handleSelectCustomerTab('home');
+                break;
+              case 'apply_loan':
+                setApplyDefaultPartner('Best Match');
+                setPrefillForApply(loggedInClient);
+                setIsApplyModalOpen(true);
+                break;
+              case 'login':
+                handleOpenClientAuth('login');
+                break;
+              case 'track_public':
+                handleSelectCustomerTab('track');
+                break;
+              case 'calculator':
+                handleSelectCustomerTab('calculator');
+                break;
+              case 'public_partners':
+                if (showPartners) {
+                  handleSelectCustomerTab('partners');
+                } else {
+                  handleSelectCustomerTab('home');
+                }
+                break;
+              default:
+                if (loggedInClient) {
+                  handleSelectCustomerTab('app');
+                } else {
+                  handleOpenClientAuth('login');
+                }
+                break;
+            }
+          }}
+          onQuickApply={() => {
+            setApplyDefaultPartner('Best Match');
+            setPrefillForApply(loggedInClient);
+            setIsApplyModalOpen(true);
+          }}
+          onQuickTrack={() => handleSelectCustomerTab('track')}
+        />
       )}
 
       <OfflineIndicator />

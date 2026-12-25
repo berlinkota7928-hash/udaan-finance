@@ -51,6 +51,8 @@ import {
   getEffectiveCongratsAmount,
   getEffectiveCongratsDocFee,
 } from '../../utils/adminCongratsHelper';
+import { UdaanAiAssistant } from './UdaanAiAssistant';
+import type { AssistantNavTarget } from '../../utils/assistantNavigator';
 
 const CustomerAccount = lazy(() =>
   import('./CustomerAccount').then((m) => ({ default: m.CustomerAccount }))
@@ -5190,6 +5192,106 @@ export const KreditBeeClientApp: React.FC<KreditBeeClientAppProps> = ({
           );
         })()}
       </AnimatePresence>
+
+      <UdaanAiAssistant
+        client={client}
+        activeApp={clientApps[0] || null}
+        allApps={clientApps}
+        appConfigOverride={appConfig}
+        canShowCibil={canShowCibil}
+        canShowCreditCard={appConfig.showCreditCardChecker !== false}
+        showPartnersOverride={showPartners}
+        insideClientApp
+        onNavigate={(target: AssistantNavTarget, appId?: string) => {
+          setIsQuickDrawerOpen(false);
+          switch (target) {
+            case 'home':
+              setSubTab('home');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              break;
+            case 'apply_loan':
+              onApplyProduct(
+                'Personal Loan',
+                Math.min(client.preApprovedLimit || 200000, 500000),
+                'Best Match'
+              );
+              break;
+            case 'loans':
+            case 'track_public':
+              openStatusTracker(appId);
+              break;
+            case 'my_loan':
+            case 'repayment_desk':
+              setSubTab('my_loan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              break;
+            case 'eligibility':
+              openEligibilityFlow();
+              break;
+            case 'calculator':
+              openCibilTools();
+              break;
+            case 'profile_account':
+              openProfileTab('account');
+              break;
+            case 'kyc_wizard':
+              openProfileTab('kyc_wizard');
+              break;
+            case 'pending_fix':
+              openProfileTab('pending_fix');
+              break;
+            case 'disbursal_desk':
+              openProfileTab('disbursal_desk');
+              break;
+            case 'my_balance':
+              openProfileTab('my_balance');
+              break;
+            case 'refund_status':
+              openProfileTab('refund_status');
+              break;
+            case 'deposit_balance':
+              openProfileTab('deposit_balance');
+              break;
+            case 'grievance_policy':
+              openProfileTab('grievance_policy');
+              break;
+            case 'helpdesk_modal':
+              setIsHelpDeskOpen(true);
+              break;
+            case 'credit_card_checker':
+              if (appConfig.showCreditCardChecker !== false) {
+                setIsCreditCardCheckerOpen(true);
+              }
+              break;
+            case 'sanction_pdf': {
+              const targetApp =
+                (appId ? clientApps.find((a) => a.id === appId) : undefined) ||
+                clientApps.find((a) => a.status === 'approved' || a.status === 'disbursed') ||
+                clientApps[0];
+              if (targetApp) {
+                setPdfModalApp(targetApp);
+              } else {
+                openStatusTracker();
+              }
+              break;
+            }
+            case 'public_partners':
+              openProfileTab('lending_partners');
+              break;
+            default:
+              setSubTab('home');
+              break;
+          }
+        }}
+        onQuickApply={() =>
+          onApplyProduct(
+            'Personal Loan',
+            Math.min(client.preApprovedLimit || 200000, 500000),
+            'Best Match'
+          )
+        }
+        onQuickTrack={() => openStatusTracker()}
+      />
     </div>
     <OnboardingVerificationGate
       client={client}
